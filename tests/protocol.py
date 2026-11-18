@@ -1,0 +1,104 @@
+import asyncio
+from base64 import b64decode
+from contextlib import asynccontextmanager
+from io import BytesIO
+import os
+from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@asynccontextmanager
+async def client(server, thread, **extra):
+    env = dict(os.environ, T3CODE_THREAD_ID=thread, **extra)
+    env.pop("AGENT_DESKTOP_ID", None)
+    params = StdioServerParameters(command=sys.executable, args=["-Bu", str(server)], env=env)
+    async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
+        await session.initialize()
+        yield session
+
+
+async def call(session, code, *, error=False):
+    result = await session.call_tool("python", {"code": code})
+    assert result.isError == error, [b.text for b in result.content if b.type == "text"]
+    return result.content
+
+
+def png(block):
+    assert block.type == "image" and block.mimeType == "image/png"
+    frame = Image.open(BytesIO(b64decode(block.data, validate=True)))
+    assert frame.format == "PNG" and frame.size == (1280, 800)
+    frame.load()
+    return frame
+
+
+async def protocol(tmp):
+    server = tmp / "d-pyautogui/server.py"
+    server.parent.mkdir()
+    shutil.copy(ROOT / "d-pyautogui/server.py", server)
+    cli = tmp / "agent-desktop"
+    cli.write_text("""#!/bin/bash
+echo "$1" >> "$HOME/requests"
+case $1 in
+    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=fixture DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
+    _guard) [[ ! -e $HOME/paused ]] ;;
+    _launch) exit 1 ;;
+    *) exit 2 ;;
+esac
+""")
+    cli.chmod(0o700)
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        tools = (await session.list_tools()).tools
+        assert [tool.name for tool in tools] == ["python"] and len(tools[0].description.encode()) < 1200
+        assert not (tmp / "requests").exists() and not (tmp / ".local").exists()
+        block, = await call(session, "value = 42; display(screenshot())")
+        png(block)
+        block, = await call(session, "log((value, windows(), ui()))")
+        assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"
+        await call(session, "launch('missing')", error=True)
+        (tmp / "paused").touch()
+        block, = await call(session, "raise AssertionError('must not execute')", error=True)
+        assert "must not execute" not in block.text
+        assert (tmp / "requests").read_text().splitlines()[-1] == "_guard"
+
+
+def test_prune(tmp):
+    sys.path.insert(0, str(ROOT))
+    from prune import prune
+    root = tmp / ".local/share/agent-desktop"
+    tokens = [f"{n:012x}" for n in range(6)]
+    for token in tokens:
+        profile = root / token
+        profile.mkdir(parents=True)
+        (profile / "nested").touch()
+        for file in (profile / "nested", profile):
+            os.utime(file, (1, 1))
+    (root / tokens[1] / "nested").touch()
+    runtime = tmp / f"agent-desktop-{tokens[2]}"
+    runtime.mkdir()
+    (runtime / "lease").touch()
+    (root / tokens[4]).touch()
+    (root / "ffffffffffff").symlink_to(root / tokens[1])
+    (root / "other").mkdir()
+    manager = tmp / "systemctl"
+    manager.write_text(f'#!/bin/bash\ncase "${{!#}}" in *{tokens[3]}*) echo active;; *) echo inactive;; esac\n')
+    manager.chmod(0o700)
+    os.environ["PATH"] = str(tmp) + os.pathsep + os.environ["PATH"]
+    prune(root, tmp, 14, True)
+    assert all((root / t).is_dir() for t in tokens)
+    prune(root, tmp, 14, False)
+    assert {p.name for p in root.iterdir()} == {*tokens[1:5], "ffffffffffff", "other"}
+
+
+if __name__ == "__main__":
+    with TemporaryDirectory() as work:
+        asyncio.run(protocol(Path(work)))
+        test_prune(Path(work))
+    print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, CLI arguments and retention")
