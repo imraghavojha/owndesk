@@ -98,8 +98,8 @@ async def run(work):
                 cli(1, *args, status=3)
             cli(1, "release")
         async with client(server, ids[1]) as reattached:
-            await call(reattached, f"page = browser(); assert page.locator('input').input_value() == 'owndesk'; "
-                       f"assert {tokens[1]!r} in windows().splitlines()[0]")
+            await call(reattached, f"assert {tokens[1]!r} in windows().splitlines()[0]; "
+                       "page = browser(); assert page.locator('input').input_value() == 'owndesk'")
         cli(1, "stop")
         assert all(not path.exists() for path in groups)
     finally:

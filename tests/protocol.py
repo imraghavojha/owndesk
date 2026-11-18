@@ -5,6 +5,8 @@ from io import BytesIO
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import time
 import sys
 from tempfile import TemporaryDirectory
 
@@ -69,6 +71,30 @@ esac
         assert (tmp / "requests").read_text().splitlines()[-1] == "_guard"
 
 
+def test_launch(tmp):
+    args = ["/usr/bin/python3", ROOT / "apps.py"]
+    with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
+        try:
+            for _ in range(100):
+                if (tmp / "apps.sock").is_socket():
+                    break
+                time.sleep(.02)
+            # A launch acknowledgment must work without a readable display.
+            env = dict(os.environ, DISPLAY="")
+            def open_app(*command):
+                return subprocess.run([*args, "open", tmp, "false", *command], env=env, capture_output=True)
+            assert open_app("/usr/bin/touch", tmp / "launched").returncode == 0
+            for _ in range(100):
+                if (tmp / "launched").exists():
+                    break
+                time.sleep(.01)
+            assert (tmp / "launched").exists()
+            assert open_app("/missing/owndesk-app").returncode != 0
+            assert b"unavailable" in open_app("missing-owndesk.desktop").stderr
+        finally:
+            service.terminate()
+
+
 def test_prune(tmp):
     sys.path.insert(0, str(ROOT))
     from prune import prune
@@ -100,5 +126,6 @@ def test_prune(tmp):
 if __name__ == "__main__":
     with TemporaryDirectory() as work:
         asyncio.run(protocol(Path(work)))
+        test_launch(Path(work))
         test_prune(Path(work))
     print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, CLI arguments and retention")

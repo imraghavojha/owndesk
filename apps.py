@@ -142,8 +142,11 @@ def launch_command(app, arguments):
         return [app, "--ozone-platform=x11", "--force-renderer-accessibility", *arguments]
     if app.endswith(".desktop"):
         from gi.repository import Gio
-        entry = (Gio.DesktopAppInfo.new_from_filename(os.path.abspath(app)) if "/" in app
-                 else Gio.DesktopAppInfo.new(app))
+        try:
+            entry = (Gio.DesktopAppInfo.new_from_filename(os.path.abspath(app)) if "/" in app
+                     else Gio.DesktopAppInfo.new(app))
+        except TypeError:
+            raise ValueError(f"Desktop entry {app!r} is unavailable.") from None
         if entry is None or entry.get_is_hidden():
             raise ValueError(f"Desktop entry {app!r} is unavailable.")
         return ["gio", "launch", "--", entry.get_filename(), *arguments]
@@ -158,10 +161,12 @@ def app_windows():
 def wait_window(app, pid, before):
     from gi.repository import Gio
     name = Path(app).name.removesuffix(".desktop")
-    entry = Gio.DesktopAppInfo.new(name + ".desktop")
     classes = {name.casefold()}
-    if entry and entry.get_startup_wm_class():
-        classes.add(entry.get_startup_wm_class().casefold())
+    # PyGObject reports a missing desktop entry as a constructor error.
+    with suppress(TypeError):
+        entry = Gio.DesktopAppInfo.new(name + ".desktop")
+        if entry.get_startup_wm_class():
+            classes.add(entry.get_startup_wm_class().casefold())
     if app == "chrome":
         classes.update(("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))
     deadline = time.monotonic() + 15
@@ -182,8 +187,10 @@ def wait_window(app, pid, before):
             xid, row = targets[0]
             info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
             if xid == previous and b"Map State: IsViewable" in info.stdout:
-                print(" ".join(row))
-                return
+                kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
+                if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
+                    print(" ".join(row))
+                    return
             previous = xid
         else:
             previous = None
