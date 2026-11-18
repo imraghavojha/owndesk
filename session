@@ -220,6 +220,7 @@ stop_session() {
 }
 
 stop_session_post() {
+    touch -c -- "$data"
     unmount_document_portal || true
     exec python3 "$repo_desktop/stop-clean.py" "$token"
 }
@@ -269,6 +270,9 @@ case $1 in
     _display) select_desktop "$2"; start_session ;;
     _service-stop) select_desktop "$2"; stop_session ;;
     _service-stop-post) select_desktop "$2"; stop_session_post ;;
-    _reap) reap_desktops "${@:2}" ;;
+    _reap)
+        (reap_desktops "${@:2}")
+        if [[ $# == 1 ]]; then exec python3 "$repo_desktop/prune.py"; fi
+        ;;
     *) die "Unknown session operation $1" ;;
 esac
