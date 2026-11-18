@@ -1,0 +1,38 @@
+# Private desktop
+
+Use the `python` tool on the `pyautogui` server for this thread's screen.
+In Claude Code, load the deferred tool once with ToolSearch `select:mcp__pyautogui__python` before the first GUI action. Keep clicks in Python even when discovery takes a moment.
+Use a shared browser tab when the task specifically calls for one.
+Thread identity selects the display, clipboard and persistent profiles. Let the service set DISPLAY.
+Outside a thread, give shell commands a unique `AGENT_DESKTOP_ID`.
+
+## Read and act
+
+Open an app with `launch("app", *args)`. Check the mapped window and foreground with `log(windows())`.
+Read native controls with `log(ui())`. Pass a window ID to inspect another window.
+For private web work use `page = browser()`. Prefer text, role and label locators.
+Check responsive layouts with `page.set_viewport_size(...)` and `page.evaluate(...)` to measure overflow.
+Read visual states with `pyautogui.pixel(x, y)` or sample a saved `screenshot()`. For blinking lights, sample until both phases appear or a deadline expires.
+Use `view()` only for layout or canvas work.
+Use pyautogui for mouse and keyboard input and `paste_text(text)` for Unicode.
+Batch known inputs while the target stays focused. Check focus when a dialog opens or replaces its parent.
+On timeout, inspect the current state before repeating input. Check the file on disk or `page.url` before waiting again on a download or navigation.
+Finish GUI actions inside the tool call. Apps started with launch may persist.
+Verify the requested result on the intended screen or in the output file.
+
+## Evidence and takeover
+
+Use shell lifecycle commands with the same thread ID.
+Run `agent-desktop shot` for a PNG path and dimensions.
+Capture a demo with `agent-desktop record start`, then `agent-desktop record stop`. Use the validated MP4 path it prints.
+Stop recording before a login or private entry.
+Run `agent-desktop handoff --wait --timeout 1800 "public reason"` in a streaming shell.
+Send the URL and reason immediately. Wait for explicit release in the same turn.
+Keep credentials in the human viewer and clipboard contents out of logs.
+If the wait expires or the listener stops, have the operator resolve control with `agent-desktop release`.
+After release check the fresh screen and foreground. Resume recording once sensitive content is off screen.
+
+## Capacity and cleanup
+
+Check slots with `agent-desktop list`. If full, queue with `agent-desktop start --wait 900`.
+Clean up only with `agent-desktop stop` for your thread. Never use pkill or killall.
