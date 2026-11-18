@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/common.sh"
+select_desktop "${AGENT_DESKTOP_TOKEN:-}"
+
+# Shells using `agent-desktop env` may live outside the desktop cgroup.
+if [[ $(</proc/self/cgroup) != *"/$unit" ]]; then
+    AGENT_DESKTOP_ID=$(<"$state/thread-id") exec "$repo_desktop/agent-desktop" open chrome "$@"
+fi
+
+for argument in "$@"; do
+    [[ $argument != -- ]] || break
+    case ${argument%%=*} in
+        -user-data-dir|--user-data-dir)
+            die 'The desktop supplies the Chrome user data directory.' ;;
+        -remote-debugging-*|--remote-debugging-*)
+            die 'The desktop supplies the Chrome debugging settings.' ;;
+    esac
+done
+
+# Use the same binary for every alias, with absolute paths to avoid recursion.
+for browser in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium /usr/bin/chromium-browser; do
+    if [[ -x $browser ]]; then
+        exec "$browser" "--user-data-dir=$data/chrome" --no-first-run \
+            --password-store=basic --no-default-browser-check --disable-background-mode \
+            --disable-sync --disable-gpu \
+            --disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess \
+            --hide-crash-restore-bubble --ozone-platform=x11 \
+            --force-renderer-accessibility \
+            --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 "$@"
+    fi
+done
+die 'Chrome or Chromium is required.'

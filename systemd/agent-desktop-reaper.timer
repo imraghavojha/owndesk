@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for idle agent desktops every five minutes
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=5min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

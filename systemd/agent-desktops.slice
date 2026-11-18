@@ -1,0 +1,5 @@
+[Unit]
+Description=Agent desktops
+
+[Slice]
+MemoryMax=5G

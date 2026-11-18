@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
+
+seed_session_bus() {
+    local root entry name services=$runtime/dbus-services
+    local -a data_dirs
+    IFS=: read -r -a data_dirs <<< "$XDG_DATA_DIRS"
+    mkdir -p -- "$services"
+    shopt -s nullglob
+    # Keep desktop service activation while omitting GNOME Keyring and its prompt and portal aliases.
+    for root in "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "${data_dirs[@]}" /var/lib/snapd; do
+        for entry in "$root"/dbus-1/services/*.service; do
+            [[ -f $entry ]] || continue
+            name=${entry##*/}
+            [[ $name != org.freedesktop.systemd1.service ]] || continue
+            if grep -Eq '^[[:blank:]]*Name[[:blank:]]*=[[:blank:]]*(org\.freedesktop\.secrets|org\.gnome\.keyring(\.[^[:blank:]]+)?|org\.freedesktop\.impl\.portal\.Secret)[[:blank:]]*$' "$entry"; then
+                continue
+            fi
+            [[ -L $services/$name ]] || ln -s -- "$entry" "$services/$name"
+        done
+    done
+    cp -- "$repo_desktop/session-bus.conf" "$runtime/session-bus.conf"
+}
+
+seed_libreoffice_config() (
+    local profile=$XDG_CONFIG_HOME/libreoffice staged
+    [[ ! -e $profile && ! -L $profile ]] || return 0
+    staged=$(mktemp -d -- "$XDG_CONFIG_HOME/.libreoffice.XXXXXXXX") || return
+    trap 'rm -rf -- "$staged"' EXIT
+    install -D -m 0600 -- "$repo_desktop/libreoffice-preferences.xcu" \
+        "$staged/4/user/registrymodifications.xcu" || return
+    # Publish the complete profile only if it is still absent.
+    mv -nT -- "$staged" "$profile"
+)
+
+seed_config() {
+    local entry name channel config=$XDG_CONFIG_HOME/xfce4/xfconf/xfce-perchannel-xml
+    mkdir -p -- "$config" "$XDG_CONFIG_HOME/autostart"
+    shopt -s nullglob
+    for entry in /etc/xdg/autostart/*.desktop; do
+        name=${entry##*/}
+        case $name in
+            xfce4-power-manager.desktop|xfce4-screensaver.desktop) ;;
+            xfce4*.desktop|xfsettingsd*.desktop|at-spi-dbus-bus.desktop) continue ;;
+        esac
+        printf '[Desktop Entry]\nType=Application\nHidden=true\n' > "$XDG_CONFIG_HOME/autostart/$name"
+    done
+    for channel in "$repo_desktop"/xfce/*.xml; do
+        [[ -e $config/${channel##*/} ]] || cp -- "$channel" "$config/"
+    done
+    seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
+}
+
+seed_dialog_defaults() {
+    # Both layers supply defaults beneath the desktop's writable profile.
+    dconf compile "$runtime/chooser-defaults" "$repo_desktop/session-config/dconf"
+    ln -sfnT -- "$repo_desktop/session-config" "$runtime/config"
+    cat -- "$repo_desktop/dconf-profile" > "$runtime/dconf-profile"
+    printf 'file-db:%s\n' "$runtime/chooser-defaults" >> "$runtime/dconf-profile"
+}
+
+migrate_chrome_launcher() (
+    local generated=$1 personal=$2 staged
+    local command_pattern="^(Exec|TryExec)=$runtime/bin/google-chrome([[:blank:]]|$)"
+    [[ -f $personal && ! -L $personal ]] || return 0
+    if cmp -s -- "$personal" "$generated"; then
+        rm -- "$personal"
+    elif rg -q -- "$command_pattern" "$personal"; then
+        # Keep edits to an older generated entry and make its command portable.
+        # The session PATH resolves it to the wrapper while the desktop is running.
+        staged=$(mktemp -- "${personal%/*}/.chrome-launcher.XXXXXXXX")
+        trap 'rm -- "$staged"' EXIT
+        sed -E "s#$command_pattern#\1=google-chrome\2#" "$personal" > "$staged"
+        chmod --reference="$personal" "$staged"
+        mv -fT -- "$staged" "$personal"
+        trap - EXIT
+    fi
+)
+
+seed_chrome_launchers() {
+    local name entry generated applications=$runtime/share/applications
+    mkdir -p -- "$runtime/bin" "$applications"
+    # The distro also registers com.google.Chrome as a URL handler.
+    for name in google-chrome google-chrome-stable chromium chromium-browser com.google.Chrome; do
+        ln -sfnT -- "$repo_desktop/chrome-launch" "$runtime/bin/$name"
+        entry=/usr/share/applications/$name.desktop
+        [[ -r $entry ]] || continue
+        generated=$applications/$name.desktop
+        # Preserve the vendor entry's URL field codes and desktop actions.
+        sed -E "s#^(Exec|TryExec)=[^[:blank:]]+#\1=$runtime/bin/google-chrome#" \
+            "$entry" > "$generated"
+        migrate_chrome_launcher "$generated" "$data/share/applications/$name.desktop"
+    done
+}
+
+reclaim_display() {
+    local lock=/tmp/.X$1-lock socket=/tmp/.X11-unix/X$1 pid
+    # Called under the allocation lock. Leave foreign and ambiguous files alone.
+    [[ -f $lock && ! -L $lock && -O $lock ]] || return 0
+    pid=$(cat -- "$lock" 2>/dev/null) || return 0
+    [[ $pid =~ ^[[:blank:]]*([1-9][0-9]{0,9})[[:blank:]]*$ ]] || return 0
+    pid=${BASH_REMATCH[1]}
+    [[ ! -d /proc/$pid ]] || return 0
+    if [[ -e $socket || -L $socket ]]; then
+        [[ -S $socket && ! -L $socket && -O $socket ]] || return 0
+        rm -- "$socket"
+    fi
+    rm -- "$lock"
+}
+
+start_session() {
+    local number port server_pid session_pid apps_pid listening attempt allocation display
+    local -A reserved=()
+    local notify_socket=$DESKTOP_NOTIFY_SOCKET
+    unset DESKTOP_NOTIFY_SOCKET
+    # Run before Chrome starts, including when reusing a desktop profile.
+    python3 "$repo_desktop/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
+        log "Could not seed Chrome preferences for $token."
+    exec {display_lock}>"$manager_runtime/agent-desktop-displays.lock"
+    flock -x "$display_lock"
+    # Keep the display reserved through ExecStopPost, even after X exits.
+    for allocation in "$manager_runtime"/agent-desktop-*/display{,-reservation}; do
+        [[ -f $allocation ]] || continue
+        if IFS= read -r display 2>/dev/null < "$allocation" && [[ $display =~ ^:[2-9][0-9]$ ]]; then
+            reserved[${display#:}]=1
+        fi
+    done
+    for ((number=20; number<=99; number++)); do
+        reclaim_display "$number"
+    done
+    for ((number=20; number<=99; number++)); do
+        [[ ! ${reserved[$number]+set} && ! -e /tmp/.X$number-lock && ! -L /tmp/.X$number-lock &&
+           ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] || continue
+        port=$((5900 + number))
+        listening=$(ss -Hlt "sport = :$port")
+        [[ -z $listening ]] && break
+    done
+    (( number <= 99 )) || die 'No free X11 displays in :20 through :99.'
+    DISPLAY=:$number
+    set_desktop_env
+    install -d -m 0700 -- "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$state" "$data"
+    seed_config
+    touch -- "$XAUTHORITY"
+    xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
+    printf '%s\n' "$DISPLAY" > "$runtime/display-reservation"
+    Xtigervnc "$DISPLAY" -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
+        -localhost -rfbport "$port" -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 \
+        {display_lock}>&- &
+    server_pid=$!
+    for ((attempt=0; attempt<100; attempt++)); do
+        kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
+        if xdpyinfo >/dev/null 2>&1; then break; fi
+        sleep 0.1
+    done
+    (( attempt < 100 )) || die "Xtigervnc on $DISPLAY did not become ready."
+    exec {display_lock}>&-
+
+    dbus-update-activation-environment DISPLAY XAUTHORITY AGENT_DESKTOP_TOKEN
+    gsettings set org.gnome.desktop.interface toolkit-accessibility true
+    xset s off s noblank -dpms
+    xsetroot -solid '#243947'
+    xfce4-session &
+    session_pid=$!
+    python3 "$repo_desktop/apps.py" serve "$runtime" "$state" "${width}x${height}" &
+    apps_pid=$!
+    for ((attempt=0; attempt<150; attempt++)); do
+        kill -0 "$session_pid" "$apps_pid" 2>/dev/null || die 'XFCE or the application launcher exited.'
+        if [[ -S $runtime/apps.sock ]] && wmctrl -l -x 2>/dev/null |
+            awk '$3 == "xfce4-panel.Xfce4-panel" {panel=1}
+                 $3 == "xfdesktop.Xfdesktop" {desktop=1}
+                 END {exit !(panel && desktop)}'; then
+            break
+        fi
+        sleep 0.1
+    done
+    (( attempt < 150 )) || die 'XFCE did not become ready.'
+    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.a11y.Bus.GetAddress >/dev/null
+    printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
+    touch -- "$runtime/lease"
+    NOTIFY_SOCKET=$notify_socket systemd-notify --ready
+
+    wait -n "$server_pid" "$session_pid" "$apps_pid"
+}
+
+unmount_document_portal() {
+    local mount=$runtime/xdg/doc
+    if findmnt --nocanonicalize --mountpoint "$mount" --types fuse.portal --noheadings >/dev/null; then
+        # Detach the private FUSE mount while the document portal can still serve it.
+        timeout 2s fusermount3 -uz -- "$mount"
+    fi
+}
+
+stop_session() {
+    local matches window attempt
+    load_display || return 0
+    # Ask the browser to close its windows before systemd signals the cgroup.
+    matches=$(wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {print $1}') || true
+    if [[ -n $matches ]]; then
+        for window in $matches; do wmctrl -i -c "$window" || true; done
+    fi
+    if [[ -S $runtime/apps.sock ]]; then
+        timeout 9s python3 "$repo_desktop/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
+    fi
+    if [[ -n $matches ]]; then
+        for ((attempt=0; attempt<20; attempt++)); do
+            if ! wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {found=1} END {exit !found}'; then
+                break
+            fi
+            sleep 0.2
+        done
+    fi
+    # The panel can still finish its X11 and D-Bus work before those servers stop.
+    gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
+        --method org.xfce.Panel.Terminate false >/dev/null || true
+    unmount_document_portal || true
+}
+
+stop_session_post() {
+    unmount_document_portal || true
+    exec python3 "$repo_desktop/stop-clean.py" "$token"
+}
+
+reap_desktops() {
+    local timeout=${AGENT_DESKTOP_IDLE_SECONDS:-1800} running now last found
+    [[ $# == 0 || ( $# == 2 && $1 == --only && $2 =~ ^[a-f0-9]{12}$ ) ]] ||
+        die 'Usage: agent-desktop _reap [--only TOKEN]'
+    [[ $timeout =~ ^[1-9][0-9]{0,8}$ ]] || die 'AGENT_DESKTOP_IDLE_SECONDS must be a positive integer.'
+    lock_desktops
+    running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
+    if [[ $# == 2 ]]; then
+        [[ $'\n'$running$'\n' == *$'\n'"$2"$'\n'* ]] || return 0
+        running=$2
+    fi
+    now=$(date +%s)
+    while read -r found; do
+        [[ -n $found ]] || continue
+        select_desktop "$found"
+        if handoff_pending; then continue; fi
+        last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || continue
+        if (( now - last >= timeout )); then
+            log "Stopping idle desktop $(desktop_name "$token") ($token)."
+            userctl stop "$unit"
+        fi
+    done <<< "$running"
+}
+
+case $1 in
+    _service-start)
+        select_desktop "$2"
+        unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+        seed_chrome_launchers
+        seed_dialog_defaults
+        set_desktop_env
+        install -d -m 0700 -- "$XDG_RUNTIME_DIR"
+        seed_session_bus
+        # Only this launcher may announce readiness. Do not pass the notify
+        # socket to private D-Bus or applications it activates.
+        export DESKTOP_NOTIFY_SOCKET=$NOTIFY_SOCKET
+        unset NOTIFY_SOCKET
+        # dbus-run-session uses direct Exec= activation. Do not enable systemd
+        # activation: services need the private XDG paths and desktop cgroup.
+        exec dbus-run-session --config-file="$runtime/session-bus.conf" -- \
+            "$repo_desktop/session" _display "$token"
+        ;;
+    _display) select_desktop "$2"; start_session ;;
+    _service-stop) select_desktop "$2"; stop_session ;;
+    _service-stop-post) select_desktop "$2"; stop_session_post ;;
+    _reap) reap_desktops "${@:2}" ;;
+    *) die "Unknown session operation $1" ;;
+esac
