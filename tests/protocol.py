@@ -118,9 +118,9 @@ def test_prune(tmp):
     manager.write_text(f'#!/bin/bash\ncase "${{!#}}" in *{tokens[3]}*) echo active;; *) echo inactive;; esac\n')
     manager.chmod(0o700)
     os.environ["PATH"] = str(tmp) + os.pathsep + os.environ["PATH"]
-    prune(root, tmp, 14, True)
+    prune(root, tmp, 7, True)
     assert all((root / t).is_dir() for t in tokens)
-    prune(root, tmp, 14, False)
+    prune(root, tmp, 7, False)
     assert {p.name for p in root.iterdir()} == {*tokens[1:5], "ffffffffffff", "other"}
 
 

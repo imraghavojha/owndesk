@@ -40,7 +40,7 @@ gir1.2-atspi-2.0 libatk-adaptor libxkbcommon0 build-essential fuse3 ripgrep git
 
 `--prefix DIR` selects the parent of the revision directories and the `current` link. Drain desktops before switching revisions and reconnect clients afterwards. Set the cap (1–8) with `AGENT_DESKTOP_MAX`, or put `MAX_DESKTOPS=N` in `${AGENT_DESKTOP_CONFIG:-${XDG_CONFIG_HOME:-~/.config}/agent-desktop/config}`. The default is two.
 
-Profiles live in `~/.local/share/agent-desktop`. Preview expiry with `agent-desktop prune --dry-run`. The timer removes profiles idle for `AGENT_DESKTOP_PROFILE_DAYS` (default 14) with no running unit or lease. Set the variable on the reaper service to change scheduled retention. Screenshots and recordings live under `~/.local/state/agent-desktop`.
+Profiles live in `~/.local/share/agent-desktop`. Preview expiry with `agent-desktop prune --dry-run`. The timer removes profiles idle for `AGENT_DESKTOP_PROFILE_DAYS` (default 7) with no running unit or lease. Set the variable on the reaper service to change scheduled retention. Screenshots and recordings live under `~/.local/state/agent-desktop`.
 
 Run `tests/run.sh` with `xvfb` installed for the fast protocol and CLI checks. On an idle installed host with two slots and a human viewer, run `tests/e2e.sh ~/.local/lib/owndesk/current`.
 

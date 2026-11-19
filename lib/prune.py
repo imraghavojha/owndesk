@@ -50,7 +50,7 @@ def prune(root, runtime, days, dry_run):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="agent-desktop prune", description=__doc__)
-    parser.add_argument("--days", type=int, default=os.environ.get("AGENT_DESKTOP_PROFILE_DAYS", "14"))
+    parser.add_argument("--days", type=int, default=os.environ.get("AGENT_DESKTOP_PROFILE_DAYS", "7"))
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if not 0 <= args.days <= 365000:
