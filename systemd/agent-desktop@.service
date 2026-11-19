@@ -4,9 +4,9 @@ Description=Persistent agent desktop %i
 [Service]
 Type=notify
 NotifyAccess=all
-ExecStart=/usr/local/bin/agent-desktop _service-start %i
-ExecStop=/usr/local/bin/agent-desktop _service-stop %i
-ExecStopPost=/usr/local/bin/agent-desktop _service-stop-post %i
+ExecStart="%h/.local/lib/owndesk/current/bin/agent-desktop" _service-start %i
+ExecStop="%h/.local/lib/owndesk/current/bin/agent-desktop" _service-stop %i
+ExecStopPost="%h/.local/lib/owndesk/current/bin/agent-desktop" _service-stop-post %i
 RuntimeDirectory=agent-desktop-%i
 RuntimeDirectoryMode=0700
 Slice=agent-desktops.slice

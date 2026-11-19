@@ -3,4 +3,4 @@ Description=Stop idle agent desktops
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/agent-desktop _reap
+ExecStart="%h/.local/lib/owndesk/current/bin/agent-desktop" _reap

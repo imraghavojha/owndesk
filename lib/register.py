@@ -28,24 +28,22 @@ def register_codex(setting):
         try:
             send("initialize", {"clientInfo": {"name": "owndesk", "version": "1"}}, 1)
             send("initialized", {})
-            send("config/value/write", {"keyPath": "mcp_servers.pyautogui", "mergeStrategy": "replace",
+            send("config/value/write", {"keyPath": "mcp_servers.pyautogui", "mergeStrategy": "upsert",
                                         "value": setting}, 2)
         finally:
             process.stdin.close()
 
 
 if sys.argv[1] == "codex":
-    register_codex(json.loads(sys.argv[2]))
+    register_codex(dict(env_vars=["T3CODE_THREAD_ID"], omit_tools_from=["code_mode", "deferred"],
+                        startup_timeout_sec=60, tool_timeout_sec=120))
 else:
     release = Path(sys.argv[2])
     server = release / "mcp"
-    spec = dict(command=str(server / ".venv/bin/python"), args=["-u", str(server / "server.py")],
-                env={"LD_LIBRARY_PATH": str(server / ".venv/lib")})
-    codex = dict(spec, env_vars=["T3CODE_THREAD_ID"], omit_tools_from=["code_mode", "deferred"],
-                 startup_timeout_sec=60, tool_timeout_sec=120)
-    print("# Codex uses codex app-server --stdio to persist the thread environment allowlist.")
-    print(shlex.join(["python3", str(release / "lib/register.py"), "codex", json.dumps(codex)]))
-    spec["env"]["T3CODE_THREAD_ID"] = "${T3CODE_THREAD_ID}"
-    print("claude mcp remove --scope user pyautogui 2>/dev/null || true")
-    print(shlex.join(["claude", "mcp", "add-json", "--scope", "user", "pyautogui",
-                      json.dumps(dict(type="stdio", **spec))]))
+    env = ["--env", f"LD_LIBRARY_PATH={server}/.venv/lib"]
+    command = ["--", str(server / ".venv/bin/python"), "-u", str(server / "server.py")]
+    print(shlex.join(["codex", "mcp", "add", "pyautogui", *env, *command]))
+    print("# Allow Codex to pass each session's thread ID to the server.")
+    print(shlex.join(["python3", str(release / "lib/register.py"), "codex"]))
+    print(shlex.join(["claude", "mcp", "add", "--scope", "user", "pyautogui", *env,
+                      "--env", "T3CODE_THREAD_ID=${T3CODE_THREAD_ID}", *command]))
