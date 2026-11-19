@@ -95,12 +95,14 @@ check_args() {
                 fail_usage 'wait-release [--timeout SECONDS]' ;;
         shot) [[ $# == 0 || ( $# == 1 && $1 == --window ) ]] || fail_usage 'shot [--window]' ;;
         click|dclick)
-            [[ $# == 2 || $# == 3 ]] && position "$1" "$2" && [[ ${3:-1} =~ ^[1-3]$ ]] ||
-                fail_usage "$verb X Y [BUTTON=1|2|3]" ;;
-        move) [[ $# == 2 ]] && position "$1" "$2" || fail_usage 'move X Y' ;;
+            if [[ $# != 2 && $# != 3 ]] || ! position "$1" "$2" || [[ ! ${3:-1} =~ ^[1-3]$ ]]; then
+                fail_usage "$verb X Y [BUTTON=1|2|3]"
+            fi ;;
+        move) if [[ $# != 2 ]] || ! position "$1" "$2"; then fail_usage 'move X Y'; fi ;;
         drag)
-            [[ $# == 4 ]] && position "$1" "$2" && position "$3" "$4" ||
-                fail_usage 'drag X1 Y1 X2 Y2' ;;
+            if [[ $# != 4 ]] || ! position "$1" "$2" || ! position "$3" "$4"; then
+                fail_usage 'drag X1 Y1 X2 Y2'
+            fi ;;
         type|paste) [[ $# == 1 ]] || fail_usage "$verb TEXT" ;;
         key)
             (( $# )) || fail_usage 'key COMBO [COMBO...]'
@@ -230,8 +232,9 @@ join_desktop_cgroup() {
 
 require_current_desktop() {
     local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-}
-    userctl is-active --quiet "$unit" && load_display ||
+    if ! userctl is-active --quiet "$unit" || ! load_display; then
         die 'No running private desktop. Inspect the desktop state before retrying.'
+    fi
     [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
         die "Desktop token collision or missing ID map for $token"
     current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'

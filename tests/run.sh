@@ -7,7 +7,8 @@ export LD_LIBRARY_PATH="$venv/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tests/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null
 for invalid in 'click 1280 1' 'key -h' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do
-    if message=$(env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop $invalid 2>&1); then
+    read -r -a args <<< "$invalid"
+    if message=$(env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop "${args[@]}" 2>&1); then
         echo "Accepted $invalid" >&2; exit 1
     fi
     [[ $message == *Usage:* || $message == *"error: --days"* ]] || { echo "$message" >&2; exit 1; }

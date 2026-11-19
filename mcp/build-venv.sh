@@ -26,6 +26,7 @@ python3 -m pip --python .venv/bin/python install -r requirements.txt
 
 # Ubuntu 24.04 desktops may lack Tk. Use its matching distro build on amd64.
 if ! .venv/bin/python -c 'import tkinter' 2>/dev/null; then
+    # shellcheck source=/dev/null
     . /etc/os-release
     [[ ${UBUNTU_CODENAME:-${VERSION_CODENAME:-}} == noble && $(dpkg --print-architecture) == amd64 ]] ||
         { echo 'Install python3-tk for this Python version.' >&2; exit 1; }

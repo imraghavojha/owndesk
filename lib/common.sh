@@ -35,7 +35,6 @@ select_desktop() {
     state=$desktop_state/$token
     data=$desktop_data/$token
     handoff_unit=agent-desktop-handoff@$token.service
-    handoff_file=$state/handoff.json
 }
 
 handoff_active() {
@@ -70,7 +69,7 @@ require_agent_control() {
 
 lock_desktops() {
     exec {desktop_lock}>"$manager_runtime/agent-desktops.lock"
-    flock -x "$@" "$desktop_lock"
+    flock "$@" "$desktop_lock"
 }
 
 unlock_desktops() {

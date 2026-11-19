@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 handoff_info() {
-    python3 - "$handoff_file" "${1:-}" "${2:-}" <<'PYINFO'
+    python3 - "$state/handoff.json" "${1:-}" "${2:-}" <<'PYINFO'
 import json, sys
 from pathlib import Path
 
@@ -23,7 +23,7 @@ current_handoff_id() {
 }
 
 save_handoff() {
-    python3 - "$handoff_file" "$1" "$2" "${3:-}" "$4" <<'PY'
+    python3 - "$state/handoff.json" "$1" "$2" "${3:-}" "$4" <<'PY'
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -85,7 +85,7 @@ start_handoff() {
     local view_only=$1 reason=$2 port listeners pid attempt url websockify
     local recording_path id
 
-    if ! handoff_active || [[ ! -f $handoff_file ]]; then
+    if ! handoff_active || [[ ! -f $state/handoff.json ]]; then
         websockify=$(command -v websockify) || die 'websockify is required.'
         [[ -r /usr/share/novnc/vnc.html ]] || die 'noVNC is required.'
         stop_handoff
@@ -106,7 +106,7 @@ start_handoff() {
         XDG_RUNTIME_DIR=$manager_runtime DBUS_SESSION_BUS_ADDRESS=unix:path=$manager_runtime/bus \
             systemd-run --user --quiet --collect --unit="$handoff_unit" --slice=agent-desktops.slice \
             --property=Type=exec --property="BindsTo=$unit" --property="After=$unit" \
-            --property="ExecStopPost=/usr/bin/rm -f -- \"$handoff_file\"" \
+            --property="ExecStopPost=/usr/bin/rm -f -- \"$state/handoff.json\"" \
             -- "$websockify" --web=/usr/share/novnc "127.0.0.1:$port" "127.0.0.1:$vnc_port" ||
             die "Could not start $handoff_unit. See journalctl --user -u $handoff_unit."
 
@@ -148,7 +148,7 @@ stop_handoff() {
         [[ ! -f $runtime/lease ]] || touch -- "$runtime/lease"
         userctl stop "$handoff_unit"
     fi
-    rm -f -- "$handoff_file"
+    rm -f -- "$state/handoff.json"
 }
 
 release_handoff() {

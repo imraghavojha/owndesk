@@ -230,7 +230,7 @@ reap_desktops() {
     [[ $# == 0 || ( $# == 2 && $1 == --only && $2 =~ ^[a-f0-9]{12}$ ) ]] ||
         die 'Usage: agent-desktop _reap [--only TOKEN]'
     [[ $timeout =~ ^[1-9][0-9]{0,8}$ ]] || die 'AGENT_DESKTOP_IDLE_SECONDS must be a positive integer.'
-    lock_desktops
+    lock_desktops -x
     running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
     if [[ $# == 2 ]]; then
         [[ $'\n'$running$'\n' == *$'\n'"$2"$'\n'* ]] || return 0
@@ -260,7 +260,7 @@ case $1 in
         seed_session_bus
         # Only this launcher may announce readiness. Do not pass the notify
         # socket to private D-Bus or applications it activates.
-        export DESKTOP_NOTIFY_SOCKET=$NOTIFY_SOCKET
+        export DESKTOP_NOTIFY_SOCKET=${NOTIFY_SOCKET:?Missing systemd notification socket}
         unset NOTIFY_SOCKET
         # dbus-run-session uses direct Exec= activation. Do not enable systemd
         # activation: services need the private XDG paths and desktop cgroup.
