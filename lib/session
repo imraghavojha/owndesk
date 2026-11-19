@@ -68,7 +68,7 @@ migrate_chrome_launcher() (
     [[ -f $personal && ! -L $personal ]] || return 0
     if cmp -s -- "$personal" "$generated"; then
         rm -- "$personal"
-    elif rg -q -- "$command_pattern" "$personal"; then
+    elif grep -Eq -- "$command_pattern" "$personal"; then
         # Keep edits to an older generated entry and make its command portable.
         # The session PATH resolves it to the wrapper while the desktop is running.
         staged=$(mktemp -- "${personal%/*}/.chrome-launcher.XXXXXXXX")

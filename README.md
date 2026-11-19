@@ -31,11 +31,11 @@ Discovery allocates nothing. The first call starts a systemd user service with i
 Ubuntu 24.04 or compatible Linux, a systemd user manager with writable delegated cgroups, Chrome or Chromium, and the following packages (Ubuntu names).
 
 ```text
-xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfce4-terminal thunar
-tigervnc-standalone-server novnc websockify iproute2 dbus-x11 dconf-cli at-spi2-core
+xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar
+tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core
 xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg
-python3-dev python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0
-gir1.2-atspi-2.0 libatk-adaptor libxkbcommon0 build-essential fuse3 ripgrep git
+python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0
+gir1.2-atspi-2.0 libxkbcommon0
 ```
 
 `--prefix DIR` selects the parent of the revision directories and the `current` link. Drain desktops before switching revisions and reconnect clients afterwards. Set the cap (1–8) with `AGENT_DESKTOP_MAX`, or put `MAX_DESKTOPS=N` in `${AGENT_DESKTOP_CONFIG:-${XDG_CONFIG_HOME:-~/.config}/agent-desktop/config}`. The default is two.
