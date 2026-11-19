@@ -14,7 +14,7 @@ from uuid import uuid4
 from protocol import call, client, png
 
 release = Path(sys.argv[1])
-server = release / "d-pyautogui/server.py"
+server = release / "mcp/server.py"
 ids = [f"owndesk-test-{uuid4().hex}" for _ in range(2)]
 tokens = [sha256(name.encode()).hexdigest()[:12] for name in ids]
 units = [f"agent-desktop@{token}.service" for token in tokens]
@@ -29,7 +29,7 @@ def ctl(*args):
 def cli(index, *args, status=0):
     env = dict(os.environ, T3CODE_THREAD_ID=ids[index])
     env.pop("AGENT_DESKTOP_ID", None)
-    proc = subprocess.run([release / "agent-desktop", *args], env=env, capture_output=True, text=True, timeout=60)
+    proc = subprocess.run([release / "bin/agent-desktop", *args], env=env, capture_output=True, text=True, timeout=60)
     assert proc.returncode == status, (args, proc.returncode, proc.stderr)
     return proc.stdout.strip()
 
@@ -60,7 +60,7 @@ async def run(work):
     assert cli(0, "list") == "No agent desktops running.", "Run on an idle test host."
     command = ctl("show", "-p", "ExecStart", "--value", units[0])
     executable = re.search(r"path=(.*?) ;", command)
-    assert executable and Path(executable[1]).samefile(release / "agent-desktop"), "Select the installed units first."
+    assert executable and Path(executable[1]).samefile(release / "bin/agent-desktop"), "Select the installed units first."
     assert not any(p.exists() for p in profiles + states)
     try:
         async with client(server, ids[1]) as b:

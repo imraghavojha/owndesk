@@ -90,7 +90,7 @@ start_handoff() {
         [[ -r /usr/share/novnc/vnc.html ]] || die 'noVNC is required.'
         stop_handoff
 
-        recording_path=$(python3 "$repo_desktop/apps.py" request "$runtime" shutdown) ||
+        recording_path=$(python3 "$lib_dir/apps.py" request "$runtime" shutdown) ||
             die 'Could not verify that screen recording stopped. The handoff was not started.'
         if [[ -n $recording_path ]]; then log "Screen recording stopped: $recording_path"; fi
 

@@ -7,7 +7,7 @@
 From a checkout on a fresh host with the requirements below, run these three lines in Bash.
 
 ```bash
-./install.sh && export PATH="$HOME/.local/lib/owndesk/current:$PATH"
+./install.sh && export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"
 systemctl --user link "$HOME"/.local/lib/owndesk/current/systemd/* && systemctl --user enable --now agent-desktop-reaper.timer
 ./install.sh --print-register
 ```

@@ -18,7 +18,7 @@ for protected in "$HOME/.local/lib/t3os" "$HOME/.config/systemd/user" /usr/local
     [[ $prefix != "$protected" && $prefix != "$protected/"* ]] || { echo "Reserved path: $prefix" >&2; exit 1; }
 done
 current=$prefix/current
-if "$print_only"; then exec python3 register.py print "$current"; fi
+if "$print_only"; then exec python3 lib/register.py print "$current"; fi
 # Unit command paths can contain spaces. Keep specifiers and control characters out.
 [[ $prefix =~ ^[a-zA-Z0-9_./[:blank:]-]+$ && $prefix != *$'\t'* ]] || { echo 'Unsupported prefix' >&2; exit 1; }
 version=$(git rev-parse --short HEAD)
@@ -36,16 +36,15 @@ trap cleanup EXIT
 if [[ ! -e $release && ! -L $release ]]; then
     mkdir -- "$release"
     created=true
-    git archive HEAD -- agent-desktop session '*.sh' '*.py' d-pyautogui dconf-profile chrome-launch \
-        session-bus.conf libreoffice-preferences.xcu session-config xfce systemd |
-        tar -x -C "$release" --exclude=tests --exclude=install.sh
+    git archive HEAD -- AGENTS.md bin lib config mcp systemd |
+        tar -x -C "$release"
     python3 - "$release" "$current" <<'PY'
 from pathlib import Path
 import sys
 for unit in (Path(sys.argv[1]) / "systemd").glob("*.service"):
-    unit.write_text(unit.read_text().replace("/usr/local/bin/agent-desktop", f'"{sys.argv[2]}/agent-desktop"'))
+    unit.write_text(unit.read_text().replace("/usr/local/bin/agent-desktop", f'"{sys.argv[2]}/bin/agent-desktop"'))
 PY
-    "$release/d-pyautogui/build-venv.sh"
+    "$release/mcp/build-venv.sh"
     touch "$release/.complete"
 elif [[ -L $release || ! -f $release/.complete ]]; then
     echo "Incomplete release at $release" >&2; exit 1

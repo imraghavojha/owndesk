@@ -6,7 +6,7 @@ select_desktop "${AGENT_DESKTOP_TOKEN:-}"
 
 # Shells using `agent-desktop env` may live outside the desktop cgroup.
 if [[ $(</proc/self/cgroup) != *"/$unit" ]]; then
-    AGENT_DESKTOP_ID=$(<"$state/thread-id") exec "$repo_desktop/agent-desktop" open chrome "$@"
+    AGENT_DESKTOP_ID=$(<"$state/thread-id") exec "$lib_dir/../bin/agent-desktop" open chrome "$@"
 fi
 
 for argument in "$@"; do

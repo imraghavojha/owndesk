@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-repo_desktop=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+lib_dir=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 log() { printf '%s\n' "$*" >&2; }
 
 die() {
@@ -106,7 +106,7 @@ set_desktop_env() {
     export AGENT_DESKTOP_TOKEN=$token
     export XDG_RUNTIME_DIR=$runtime/xdg XDG_CACHE_HOME=$runtime/cache
     export XDG_CONFIG_HOME=$data/config XDG_STATE_HOME=$state XDG_DATA_HOME=$data/share
-    export DCONF_PROFILE=$repo_desktop/dconf-profile GSETTINGS_BACKEND=dconf
+    export DCONF_PROFILE=$lib_dir/../config/dconf-profile GSETTINGS_BACKEND=dconf
     export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
     # The current CLI can also attach to desktops started by an older release.
     if [[ -x $runtime/bin/google-chrome ]]; then

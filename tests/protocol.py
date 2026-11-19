@@ -42,10 +42,11 @@ def png(block):
 
 
 async def protocol(tmp):
-    server = tmp / "d-pyautogui/server.py"
+    server = tmp / "mcp/server.py"
     server.parent.mkdir()
-    shutil.copy(ROOT / "d-pyautogui/server.py", server)
-    cli = tmp / "agent-desktop"
+    shutil.copy(ROOT / "mcp/server.py", server)
+    cli = tmp / "bin/agent-desktop"
+    cli.parent.mkdir()
     cli.write_text("""#!/bin/bash
 echo "$1" >> "$HOME/requests"
 case $1 in
@@ -72,7 +73,7 @@ esac
 
 
 def test_launch(tmp):
-    args = ["/usr/bin/python3", ROOT / "apps.py"]
+    args = ["/usr/bin/python3", ROOT / "lib/apps.py"]
     with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
         try:
             for _ in range(100):
@@ -96,7 +97,7 @@ def test_launch(tmp):
 
 
 def test_prune(tmp):
-    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "lib"))
     from prune import prune
     root = tmp / ".local/share/agent-desktop"
     tokens = [f"{n:012x}" for n in range(6)]

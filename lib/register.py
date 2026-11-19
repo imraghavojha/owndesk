@@ -38,13 +38,13 @@ if sys.argv[1] == "codex":
     register_codex(json.loads(sys.argv[2]))
 else:
     release = Path(sys.argv[2])
-    server = release / "d-pyautogui"
+    server = release / "mcp"
     spec = dict(command=str(server / ".venv/bin/python"), args=["-u", str(server / "server.py")],
                 env={"LD_LIBRARY_PATH": str(server / ".venv/lib")})
     codex = dict(spec, env_vars=["T3CODE_THREAD_ID"], omit_tools_from=["code_mode", "deferred"],
                  startup_timeout_sec=60, tool_timeout_sec=120)
     print("# Codex uses codex app-server --stdio to persist the thread environment allowlist.")
-    print(shlex.join(["python3", str(release / "register.py"), "codex", json.dumps(codex)]))
+    print(shlex.join(["python3", str(release / "lib/register.py"), "codex", json.dumps(codex)]))
     spec["env"]["T3CODE_THREAD_ID"] = "${T3CODE_THREAD_ID}"
     print("claude mcp remove --scope user pyautogui 2>/dev/null || true")
     print(shlex.join(["claude", "mcp", "add-json", "--scope", "user", "pyautogui",

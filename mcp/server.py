@@ -30,7 +30,7 @@ namespace = {}
 images = []
 initialized = False
 SERVER_DIR = Path(__file__).resolve().parent
-DESKTOP_CLI = SERVER_DIR.parent / "agent-desktop"
+DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 lease = None
 bound_display = None
 bound_session_bus = None
@@ -469,7 +469,7 @@ def initialize_namespace():
 
         def paste_text(text):
             result = subprocess.run(
-                ["/usr/bin/python3", SERVER_DIR.parent / "text.py", "paste", text],
+                ["/usr/bin/python3", SERVER_DIR.parent / "lib/text.py", "paste", text],
                 capture_output=True,
             )
             checked(result)

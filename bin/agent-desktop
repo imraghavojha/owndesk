@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 077
 
-source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/common.sh"
-source "$repo_desktop/handoff.sh"
+source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../lib/common.sh"
+source "$lib_dir/handoff.sh"
 usage() {
     cat <<'HELP'
 Usage: agent-desktop VERB [ARGS]
@@ -252,9 +252,9 @@ require_current_desktop() {
 verb=${1:---help}
 case $verb in
     --help|-h|help) usage; exit 0 ;;
-    prune) shift; exec python3 "$repo_desktop/prune.py" "$@" ;;
+    prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
     _service-start|_service-stop|_service-stop-post|_reap)
-        exec "$repo_desktop/session" "$@" ;;
+        exec "$lib_dir/session" "$@" ;;
 esac
 shift
 check_args "$@"
@@ -400,7 +400,7 @@ case $verb in
         xdotool mousemove "$((10#$1))" "$((10#$2))" mousedown 1 sleep 0.1 \
             mousemove "$((10#$3))" "$((10#$4))" sleep 0.1 mouseup 1
         ;;
-    type|paste) join_desktop_cgroup; exec /usr/bin/python3 "$repo_desktop/text.py" "$verb" "$1" ;;
+    type|paste) join_desktop_cgroup; exec /usr/bin/python3 "$lib_dir/text.py" "$verb" "$1" ;;
     # xdotool ignores trailing chord separators. Keep arguments such as Sleep
     # from being parsed as chained xdotool commands instead of key names.
     key) xdotool key --clearmodifiers "${@/%/+}" ;;
@@ -413,7 +413,7 @@ case $verb in
         wait=observe
         if [[ $verb == _launch ]]; then wait=accept
         elif [[ $1 == --wait ]]; then shift; wait=strict; fi
-        if /usr/bin/python3 "$repo_desktop/apps.py" open "$runtime" "$wait" "$@"; then
+        if /usr/bin/python3 "$lib_dir/apps.py" open "$runtime" "$wait" "$@"; then
             if [[ $wait != accept ]]; then shot; fi
         else
             result=$?
@@ -421,7 +421,7 @@ case $verb in
         fi
         ;;
     windows) wmctrl -l -G ;;
-    record) exec python3 "$repo_desktop/apps.py" request "$runtime" "record-$1" ;;
+    record) exec python3 "$lib_dir/apps.py" request "$runtime" "record-$1" ;;
     env) print_env ;;
     _env) exec env -0 ;;
 esac

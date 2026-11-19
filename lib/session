@@ -22,7 +22,7 @@ seed_session_bus() {
             [[ -L $services/$name ]] || ln -s -- "$entry" "$services/$name"
         done
     done
-    cp -- "$repo_desktop/session-bus.conf" "$runtime/session-bus.conf"
+    cp -- "$lib_dir/../config/session-bus.conf" "$runtime/session-bus.conf"
 }
 
 seed_libreoffice_config() (
@@ -30,7 +30,7 @@ seed_libreoffice_config() (
     [[ ! -e $profile && ! -L $profile ]] || return 0
     staged=$(mktemp -d -- "$XDG_CONFIG_HOME/.libreoffice.XXXXXXXX") || return
     trap 'rm -rf -- "$staged"' EXIT
-    install -D -m 0600 -- "$repo_desktop/libreoffice-preferences.xcu" \
+    install -D -m 0600 -- "$lib_dir/../config/libreoffice-preferences.xcu" \
         "$staged/4/user/registrymodifications.xcu" || return
     # Publish the complete profile only if it is still absent.
     mv -nT -- "$staged" "$profile"
@@ -48,7 +48,7 @@ seed_config() {
         esac
         printf '[Desktop Entry]\nType=Application\nHidden=true\n' > "$XDG_CONFIG_HOME/autostart/$name"
     done
-    for channel in "$repo_desktop"/xfce/*.xml; do
+    for channel in "$lib_dir/../config"/xfce/*.xml; do
         [[ -e $config/${channel##*/} ]] || cp -- "$channel" "$config/"
     done
     seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
@@ -56,9 +56,9 @@ seed_config() {
 
 seed_dialog_defaults() {
     # Both layers supply defaults beneath the desktop's writable profile.
-    dconf compile "$runtime/chooser-defaults" "$repo_desktop/session-config/dconf"
-    ln -sfnT -- "$repo_desktop/session-config" "$runtime/config"
-    cat -- "$repo_desktop/dconf-profile" > "$runtime/dconf-profile"
+    dconf compile "$runtime/chooser-defaults" "$lib_dir/../config/session-config/dconf"
+    ln -sfnT -- "$lib_dir/../config/session-config" "$runtime/config"
+    cat -- "$lib_dir/../config/dconf-profile" > "$runtime/dconf-profile"
     printf 'file-db:%s\n' "$runtime/chooser-defaults" >> "$runtime/dconf-profile"
 }
 
@@ -85,7 +85,7 @@ seed_chrome_launchers() {
     mkdir -p -- "$runtime/bin" "$applications"
     # The distro also registers com.google.Chrome as a URL handler.
     for name in google-chrome google-chrome-stable chromium chromium-browser com.google.Chrome; do
-        ln -sfnT -- "$repo_desktop/chrome-launch" "$runtime/bin/$name"
+        ln -sfnT -- "$lib_dir/chrome-launch" "$runtime/bin/$name"
         entry=/usr/share/applications/$name.desktop
         [[ -r $entry ]] || continue
         generated=$applications/$name.desktop
@@ -117,7 +117,7 @@ start_session() {
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
     # Run before Chrome starts, including when reusing a desktop profile.
-    python3 "$repo_desktop/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
+    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
     exec {display_lock}>"$manager_runtime/agent-desktop-displays.lock"
     flock -x "$display_lock"
@@ -164,7 +164,7 @@ start_session() {
     xsetroot -solid '#243947'
     xfce4-session &
     session_pid=$!
-    python3 "$repo_desktop/apps.py" serve "$runtime" "$state" "${width}x${height}" &
+    python3 "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
     for ((attempt=0; attempt<150; attempt++)); do
         kill -0 "$session_pid" "$apps_pid" 2>/dev/null || die 'XFCE or the application launcher exited.'
@@ -203,7 +203,7 @@ stop_session() {
         for window in $matches; do wmctrl -i -c "$window" || true; done
     fi
     if [[ -S $runtime/apps.sock ]]; then
-        timeout 9s python3 "$repo_desktop/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
+        timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
     if [[ -n $matches ]]; then
         for ((attempt=0; attempt<20; attempt++)); do
@@ -222,7 +222,7 @@ stop_session() {
 stop_session_post() {
     touch -c -- "$data"
     unmount_document_portal || true
-    exec python3 "$repo_desktop/stop-clean.py" "$token"
+    exec python3 "$lib_dir/stop-clean.py" "$token"
 }
 
 reap_desktops() {
@@ -265,14 +265,14 @@ case $1 in
         # dbus-run-session uses direct Exec= activation. Do not enable systemd
         # activation: services need the private XDG paths and desktop cgroup.
         exec dbus-run-session --config-file="$runtime/session-bus.conf" -- \
-            "$repo_desktop/session" _display "$token"
+            "$lib_dir/session" _display "$token"
         ;;
     _display) select_desktop "$2"; start_session ;;
     _service-stop) select_desktop "$2"; stop_session ;;
     _service-stop-post) select_desktop "$2"; stop_session_post ;;
     _reap)
         (reap_desktops "${@:2}")
-        if [[ $# == 1 ]]; then exec python3 "$repo_desktop/prune.py"; fi
+        if [[ $# == 1 ]]; then exec python3 "$lib_dir/prune.py"; fi
         ;;
     *) die "Unknown session operation $1" ;;
 esac
