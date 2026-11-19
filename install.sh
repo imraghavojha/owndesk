@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")"
+repo=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
 prefix=$HOME/.local/lib/owndesk
 print_only=false
 while (( $# )); do
@@ -12,6 +12,7 @@ while (( $# )); do
     esac
 done
 prefix=$(realpath -m -- "$prefix")
+cd -- "$repo"
 for protected in "$HOME/.local/lib/t3os" "$HOME/.config/systemd/user" /usr/local/bin \
                  "$HOME/.codex" "$HOME/.claude" "$HOME/.claude-cliproxy"; do
     [[ $prefix != "$protected" && $prefix != "$protected/"* ]] || { echo "Reserved path: $prefix" >&2; exit 1; }

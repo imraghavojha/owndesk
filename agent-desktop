@@ -30,7 +30,7 @@ Coordinates are framebuffer pixels from the top-left of the 1280x800 screen.
   open [--wait] APP [ARGS...]
                          Launch a command or .desktop entry on the private desktop
                          Aliases: chrome [URL], obsidian
-                         Return on launch acceptance, or print a window and PNG with --wait
+                         Print a mapped window and PNG when available
                          With --wait, allow 15 seconds for a mapped window (124 on timeout)
   windows                List windows with position and size
   record start|stop      Record the full desktop at 15 fps (H.264) and print the MP4 path
@@ -410,10 +410,15 @@ case $verb in
         xdotool click --repeat "$2" --delay 45 "$button"
         ;;
     open|_launch)
-        wait=false
-        if [[ $verb == open && $1 == --wait ]]; then shift; wait=true; fi
-        /usr/bin/python3 "$repo_desktop/apps.py" open "$runtime" "$wait" "$@"
-        if "$wait"; then shot; fi
+        wait=observe
+        if [[ $verb == _launch ]]; then wait=accept
+        elif [[ $1 == --wait ]]; then shift; wait=strict; fi
+        if /usr/bin/python3 "$repo_desktop/apps.py" open "$runtime" "$wait" "$@"; then
+            if [[ $wait != accept ]]; then shot; fi
+        else
+            result=$?
+            [[ $wait == observe && $result == 124 ]] || exit "$result"
+        fi
         ;;
     windows) wmctrl -l -G ;;
     record) exec python3 "$repo_desktop/apps.py" request "$runtime" "record-$1" ;;

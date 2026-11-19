@@ -82,7 +82,7 @@ def test_launch(tmp):
             # A launch acknowledgment must work without a readable display.
             env = dict(os.environ, DISPLAY="")
             def open_app(*command):
-                return subprocess.run([*args, "open", tmp, "false", *command], env=env, capture_output=True)
+                return subprocess.run([*args, "open", tmp, "accept", *command], env=env, capture_output=True)
             assert open_app("/usr/bin/touch", tmp / "launched").returncode == 0
             for _ in range(100):
                 if (tmp / "launched").exists():

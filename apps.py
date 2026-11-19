@@ -158,7 +158,7 @@ def app_windows():
     return [row.split(maxsplit=5) for row in rows.splitlines() if len(row.split()) >= 5]
 
 
-def wait_window(app, pid, before):
+def wait_window(app, pid, before, timeout):
     from gi.repository import Gio
     name = Path(app).name.removesuffix(".desktop")
     classes = {name.casefold()}
@@ -169,7 +169,7 @@ def wait_window(app, pid, before):
             classes.add(entry.get_startup_wm_class().casefold())
     if app == "chrome":
         classes.update(("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))
-    deadline = time.monotonic() + 15
+    deadline = time.monotonic() + timeout
     previous = None
     while time.monotonic() < deadline:
         candidates = []
@@ -208,11 +208,11 @@ def main():
                 server.serve_forever()
         elif operation == "open":
             runtime, wait, app, *arguments = args
-            before = {row[0] for row in app_windows()} if wait == "true" else set()
+            before = {row[0] for row in app_windows()} if wait != "accept" else set()
             command = launch_command(app, arguments)
             pid = request(Path(runtime), ["open-with-pid", os.getcwd(), *command])
-            if wait == "true":
-                wait_window(app, pid, before)
+            if wait != "accept":
+                wait_window(app, pid, before, 15 if wait == "strict" else 3)
         elif operation == "request":
             output = request(Path(args[0]), args[1:])
             if output:
