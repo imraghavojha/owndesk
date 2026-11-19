@@ -137,31 +137,21 @@ describe_desktop() {
     printf 'DISPLAY=%s size=%sx%s VNC=127.0.0.1:%s\n' "$DISPLAY" "$width" "$height" "$vnc_port"
 }
 
-read_desktop_caps() {
-    local config=$1 line key value
-    local assignment='^[[:blank:]]*(T3OS_MAX_DESKTOPS|WORK_MAX_DESKTOPS)[[:blank:]]*=[[:blank:]]*(.*)$'
-    local cap_pattern='^0*([1-8])[[:blank:]]*$'
-    local -A defaults=([T3OS_MAX_DESKTOPS]=2 [WORK_MAX_DESKTOPS]=1)
-    t3os_max_desktops=${defaults[T3OS_MAX_DESKTOPS]}
-    work_max_desktops=${defaults[WORK_MAX_DESKTOPS]}
-    [[ -e $config || -L $config ]] || return 0
-    if [[ ! -f $config || ! -r $config ]]; then
-        printf 'WARNING Could not read %s. Using desktop cap defaults.\n' "$config" >&2
-        return 0
-    fi
-    while IFS= read -r line || [[ -n $line ]]; do
-        [[ ${line%%#*} =~ $assignment ]] || continue
-        key=${BASH_REMATCH[1]} value=${BASH_REMATCH[2]}
-        if [[ $value =~ $cap_pattern ]]; then
-            value=${BASH_REMATCH[1]}
-        else
-            value=${defaults[$key]}
-            printf 'WARNING Invalid %s in %s. Expected an integer from 1 to 8, using %s.\n' \
-                "$key" "$config" "$value" >&2
+desktop_cap() {
+    local config=${AGENT_DESKTOP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-desktop/config}
+    local value=${AGENT_DESKTOP_MAX:-} line assignment='^[[:blank:]]*MAX_DESKTOPS[[:blank:]]*=[[:blank:]]*(.*)$'
+    if [[ -z $value ]]; then
+        value=2
+        if [[ -f $config && -r $config ]]; then
+            while IFS= read -r line || [[ -n $line ]]; do
+                if [[ ${line%%#*} =~ $assignment ]]; then value=${BASH_REMATCH[1]}; fi
+            done < "$config"
         fi
-        case $key in
-            T3OS_MAX_DESKTOPS) t3os_max_desktops=$value ;;
-            WORK_MAX_DESKTOPS) work_max_desktops=$value ;;
-        esac
-    done < "$config"
+    fi
+    if [[ $value =~ ^0*([1-8])[[:blank:]]*$ ]]; then
+        printf '%s\n' "${BASH_REMATCH[1]}"
+    else
+        log 'WARNING Invalid desktop cap. Expected 1 to 8, using 2.'
+        echo 2
+    fi
 }

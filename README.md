@@ -38,7 +38,7 @@ python3-dev python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0
 gir1.2-atspi-2.0 libatk-adaptor libxkbcommon0 build-essential fuse3 ripgrep git
 ```
 
-`--prefix DIR` selects the parent of the revision directories and the `current` link. Drain desktops before switching revisions and reconnect clients afterwards. The default cap is two. Set `T3OS_MAX_DESKTOPS=1..8` in `/etc/t3os/desktops.conf` or point `AGENT_DESKTOP_CONFIG` at a file with that assignment. A host with `/etc/t3os/mode` set to `work` uses `WORK_MAX_DESKTOPS` (default one).
+`--prefix DIR` selects the parent of the revision directories and the `current` link. Drain desktops before switching revisions and reconnect clients afterwards. Set the cap (1–8) with `AGENT_DESKTOP_MAX`, or put `MAX_DESKTOPS=N` in `${AGENT_DESKTOP_CONFIG:-${XDG_CONFIG_HOME:-~/.config}/agent-desktop/config}`. The default is two.
 
 Profiles live in `~/.local/share/agent-desktop`. Preview expiry with `agent-desktop prune --dry-run`. The timer removes profiles idle for `AGENT_DESKTOP_PROFILE_DAYS` (default 14) with no running unit or lease. Set the variable on the reaper service to change scheduled retention. Screenshots and recordings live under `~/.local/state/agent-desktop`.
 

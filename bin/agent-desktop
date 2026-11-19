@@ -124,7 +124,7 @@ check_args() {
 
 lock_desktop_slot() {
     local wait_seconds=$1 deadline remaining next_notice=$SECONDS result
-    local mode=t3os mode_file=/etc/t3os/mode config=${AGENT_DESKTOP_CONFIG:-/etc/t3os/desktops.conf} cap running other
+    local cap running other
     local -a occupied
     local holders
     local timeout_message='Timed out waiting for a desktop slot.'
@@ -145,16 +145,7 @@ lock_desktop_slot() {
         fi
         if userctl is-active --quiet "$unit"; then return; fi
 
-        mode=t3os
-        if [[ -e $mode_file ]]; then
-            mode=$(cat -- "$mode_file") || die "Cannot read mode file $mode_file"
-        fi
-        read_desktop_caps "$config"
-        case $mode in
-            t3os) cap=$t3os_max_desktops ;;
-            work) cap=$work_max_desktops ;;
-            *) die "Invalid mode in $mode_file. Expected t3os or work." ;;
-        esac
+        cap=$(desktop_cap)
         running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
         occupied=()
         if [[ -n $running ]]; then
