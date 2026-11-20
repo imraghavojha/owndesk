@@ -1,0 +1,39 @@
+"""Check window lookup while a GTK dialog's main loop is busy."""
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk
+
+dialog = Gtk.Dialog(title="Save As")
+dialog.show_all()
+helper = Path(__file__).resolve().parents[1] / "mcp/accessibility.py"
+args = [sys.executable, "-IB", helper, str(os.getpid()), "1", "0", "0", "1280", "800", "5", "Save As"]
+context = GLib.MainContext.default()
+
+
+def observe(worker, busy_seconds):
+    reply = worker.submit(subprocess.check_output, args, text=True, timeout=3)
+    time.sleep(busy_seconds)
+    while not reply.done():
+        context.iteration(False)
+        time.sleep(.001)
+    return reply.result()
+
+
+with ThreadPoolExecutor(1) as worker:
+    # Wait for registration before simulating a file chooser blocking GTK.
+    for _ in range(10):
+        if 'dialog "Save As"' in observe(worker, 0):
+            break
+    else:
+        raise AssertionError("GTK did not register the dialog")
+    output = observe(worker, .65)
+    assert 'dialog "Save As"' in output, output
+    print("PASS busy GTK dialog lookup")

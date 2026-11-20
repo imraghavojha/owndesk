@@ -298,7 +298,7 @@ def ui(window=None, max_lines=100):
         try:
             result = subprocess.run(
                 ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
-                env=env, capture_output=True, encoding="utf-8", timeout=0.93,
+                env=env, capture_output=True, encoding="utf-8", timeout=3,
             )
         except subprocess.TimeoutExpired:
             return "The accessibility tree timed out."

@@ -39,6 +39,8 @@ def find_window(desktop, pid, title, focused, origin):
         with suppress(GLib.Error):
             if app.get_process_id() != pid:
                 continue
+            # X11 can map a file chooser while GTK is still busy opening it.
+            Atspi.set_timeout(2000, 2000)
             # GTK 4 on X11 reports (0, 0) for screen coordinates. Its
             # window-relative coordinates can be translated using X11.
             relative = ((app.get_toolkit_name() or "").casefold() == "gtk"
@@ -150,6 +152,7 @@ def main():
     if root is None:
         print("No matching accessible window.")
     else:
+        Atspi.set_timeout(120, 120)
         print(tree(root, relative, (x, y), (width, height), limit))
 
 
