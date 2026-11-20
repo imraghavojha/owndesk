@@ -1,1 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="340" viewBox="0 0 720 340" role="img" aria-labelledby="title desc">
+  <title id="title">Desktop task results for four configurations</title>
+  <desc id="desc">GPT-6 Luna Medium, five runs per task. Pass bars use a zero to one hundred percent scale. Input tokens include cached tokens.</desc>
+  <style>
+    text {font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;fill:#27332e}
+    .muted {fill:#52645b}
+    .head {font-size:12px;letter-spacing:1px}
+    .label {font-size:16px;font-weight:600}
+    .value {font-size:20px;font-weight:600}
+    .note {font-size:13px}
+    .accent {fill:#38785f}
+    .other {fill:#8f9b95}
+    .track {fill:#e6ece8}
+    @media (prefers-color-scheme:dark) {
+      text {fill:#edf3ef} .muted {fill:#adbbb2} .accent {fill:#89cbae}
+      .other {fill:#93a099} .track {fill:#36423b}
+    }
+  </style>
+  <text x="12" y="24" font-size="19" font-weight="600">Desktop task results</text>
+  <text class="muted note" x="708" y="23" text-anchor="end">GPT-6 Luna Medium · 5 runs per task</text>
+  <g class="head">
+    <text class="muted" x="12" y="56">CONFIGURATION</text>
+    <text class="muted" x="270" y="56">PASS RATE</text>
+    <text class="muted" x="708" y="56" text-anchor="end">MEDIAN INPUT TOKENS / RUN</text>
+  </g>
+  <g aria-label="D-next (8921b7d)">
+    <text class="label" x="12" y="86">owndesk</text>
+    <text class="muted note" x="12" y="104">One python tool, text-first</text>
+    <text class="value" x="270" y="86">95%</text>
+    <text class="muted note" x="438" y="86" text-anchor="end">38/40</text>
+    <rect class="track" x="270" y="96" width="168" height="5" rx="2.5"/>
+    <rect class="accent" x="270" y="96" width="159.6" height="5" rx="2.5"/>
+    <text class="value" x="708" y="86" text-anchor="end">196,978</text>
+  </g>
+  <g aria-label="D-direct">
+    <text class="label" x="12" y="135">Same tool, screenshots only</text>
+    <text class="muted note" x="12" y="153">D-direct</text>
+    <text class="value" x="270" y="135">86.7%</text>
+    <text class="muted note" x="438" y="135" text-anchor="end">26/30</text>
+    <rect class="track" x="270" y="145" width="168" height="5" rx="2.5"/>
+    <rect class="other" x="270" y="145" width="145.6" height="5" rx="2.5"/>
+    <text class="value" x="708" y="135" text-anchor="end">210,971</text>
+  </g>
+  <g aria-label="B-code">
+    <text class="label" x="12" y="184">Stock Cua driver</text>
+    <text class="muted note" x="12" y="202">B-code</text>
+    <text class="value" x="270" y="184">63.3%</text>
+    <text class="muted note" x="438" y="184" text-anchor="end">19/30</text>
+    <rect class="track" x="270" y="194" width="168" height="5" rx="2.5"/>
+    <rect class="other" x="270" y="194" width="106.4" height="5" rx="2.5"/>
+    <text class="value" x="708" y="184" text-anchor="end">2,102,825</text>
+  </g>
+  <g aria-label="A-direct">
+    <text class="label" x="12" y="233">Custom Cua wrapper</text>
+    <text class="muted note" x="12" y="251">A-direct</text>
+    <text class="value" x="270" y="233">10%</text>
+    <text class="muted note" x="438" y="233" text-anchor="end">3/30</text>
+    <rect class="track" x="270" y="243" width="168" height="5" rx="2.5"/>
+    <rect class="other" x="270" y="243" width="16.8" height="5" rx="2.5"/>
+    <text class="value" x="708" y="233" text-anchor="end">393,141</text>
+  </g>
+  <g class="note">
+    <text class="muted" x="12" y="283">owndesk (D-next, 8921b7d) ran 8 tasks and passed 28/30 on the 6 tasks shared by all four.</text>
+    <text class="muted" x="12" y="303">Token medians include cached input and cover each configuration’s full set of runs.</text>
+    <text class="muted" x="12" y="323">Codex dropped screenshots from the custom Cua wrapper during this benchmark.</text>
+  </g>
+</svg>
