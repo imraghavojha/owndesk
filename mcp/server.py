@@ -94,7 +94,7 @@ def read_chrome_endpoint(started):
 
 def chrome_endpoint():
     launched = False
-    deadline = time.monotonic() + 8
+    deadline = time.monotonic() + 20
     while True:
         process = chrome_process()
         if process:
@@ -108,7 +108,7 @@ def chrome_endpoint():
             launch("chrome", "about:blank")
             launched = True
         if time.monotonic() >= deadline:
-            raise DesktopChromeError("Chrome did not publish a debug endpoint within 8 s. Retry browser().")
+            raise DesktopChromeError("Chrome did not publish a debug endpoint within 20 s. Retry browser().")
         time.sleep(0.05)
 
 

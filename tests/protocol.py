@@ -9,6 +9,7 @@ import subprocess
 import time
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -72,6 +73,30 @@ esac
         assert (tmp / "requests").read_text().splitlines()[-1] == "_guard"
 
 
+def test_chrome_deadline():
+    sys.path.insert(0, str(ROOT / "mcp"))
+    import server
+
+    process = ("42", 1, True)
+    with (patch.object(server, "time") as clock,
+          patch.object(server, "chrome_process", return_value=process),
+          patch.object(server, "read_chrome_endpoint") as endpoint):
+        clock.monotonic.side_effect = [0, 9]
+        endpoint.side_effect = [None, "ws://ready"]
+        assert server.chrome_endpoint() == "ws://ready"
+
+        endpoint.reset_mock()
+        clock.monotonic.side_effect = [0, 19, 20]
+        endpoint.side_effect = [None, None]
+        try:
+            server.chrome_endpoint()
+        except server.DesktopChromeError as error:
+            assert "within 20 s. Retry browser()." in str(error)
+        else:
+            raise AssertionError("Missing Chrome endpoint should time out")
+        assert endpoint.call_count == 2
+
+
 def test_launch(tmp):
     args = ["/usr/bin/python3", ROOT / "lib/apps.py"]
     with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
@@ -127,6 +152,7 @@ def test_prune(tmp):
 if __name__ == "__main__":
     with TemporaryDirectory() as work:
         asyncio.run(protocol(Path(work)))
+        test_chrome_deadline()
         test_launch(Path(work))
         test_prune(Path(work))
     print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, CLI arguments and retention")
