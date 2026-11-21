@@ -8,7 +8,7 @@ Outside a thread, give shell commands a unique `AGENT_DESKTOP_ID`.
 
 ## Read and act
 
-Open an app with `launch("app", *args)`. Check the mapped window and foreground with `log(windows())`.
+`launch("app", *args)` returns before the window maps. Check for the window and its focus with `log(windows())`.
 Read native controls with `log(ui())`. Pass a window ID to inspect another window.
 For private web work use `page = browser()`. Prefer text, role and label locators.
 Check responsive layouts with `page.set_viewport_size(...)` and `page.evaluate(...)` to measure overflow.
@@ -27,7 +27,8 @@ Run `agent-desktop shot` for a PNG path and dimensions.
 Capture a demo with `agent-desktop record start`, then `agent-desktop record stop`. Use the validated MP4 path it prints.
 Stop recording before a login or private entry.
 Run `agent-desktop handoff --wait --timeout 1800 "public reason"` in a streaming shell.
-Send the URL and reason immediately. Wait for explicit release in the same turn.
+Send the URL and reason immediately. `--view-only` sets a viewer preference the human can turn off.
+Closing the tab leaves the handoff pending until `agent-desktop release`. Wait for explicit release in the same turn.
 Keep credentials in the human viewer and clipboard contents out of logs.
 If the wait expires or the listener stops, have the operator resolve control with `agent-desktop release`.
 After release check the fresh screen and foreground. Resume recording once sensitive content is off screen.

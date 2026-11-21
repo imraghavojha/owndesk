@@ -36,6 +36,8 @@ Coordinates are framebuffer pixels from the top-left of the 1280x800 screen.
   record start|stop      Record the full desktop at 15 fps (H.264) and print the MP4 path
   handoff [--view-only] [--wait [--timeout SECONDS]] [REASON]
                          Pause agent input and print a loopback noVNC URL
+                         --view-only sets a viewer preference the operator can change
+                         Closing the viewer leaves the handoff pending until release
                          With --wait, print a screenshot after release (default timeout 1800 seconds)
                          Exit 124 on timeout or 2 if the listener stops before release
   handoffs               List active handoffs across desktops
@@ -245,7 +247,7 @@ join_desktop_cgroup() {
     cgroup=$(userctl show -p ControlGroup --value "$unit") || die "Cannot query the cgroup for $unit."
     [[ $cgroup == /*/"$unit" ]] || die "No live cgroup for $unit."
     { printf '%s\n' "$pid" > "/sys/fs/cgroup$cgroup/cgroup.procs"; } 2>/dev/null ||
-        die "Cannot join the cgroup for $unit. Run the desktop tool from a T3 thread."
+        die "Cannot join the cgroup for $unit. Run the client or CLI inside the systemd user manager’s delegated cgroup."
 }
 
 require_current_desktop() {
