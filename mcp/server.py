@@ -32,6 +32,7 @@ initialized = False
 SERVER_DIR = Path(__file__).resolve().parent
 DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 lease = None
+lease_path = None
 bound_display = None
 bound_session_bus = None
 disconnected = False
@@ -358,11 +359,12 @@ def checked(result):
 
 
 def attach_desktop():
-    global lease, bound_display, chrome_profile, bound_session_bus
+    global lease, lease_path, bound_display, chrome_profile, bound_session_bus
     result = desktop_command("_env")
     checked(result)
     values = dict(item.split(b"=", 1) for item in result.stdout.split(b"\0") if item)
     lease = os.fsdecode(values[b"AGENT_DESKTOP_LEASE_ID"])
+    lease_path = Path(os.fsdecode(values[b"XDG_RUNTIME_DIR"])).parent / "lease"
     bound_display = os.fsdecode(values[b"DISPLAY"])
     chrome_profile = Path(os.fsdecode(values[b"XDG_CONFIG_HOME"])).parent / "chrome"
     bound_session_bus = os.fsdecode(values[b"DBUS_SESSION_BUS_ADDRESS"])
@@ -411,8 +413,12 @@ def run_batch(arguments):
             except BlockingIOError:
                 raise RuntimeError("The desktop is busy. Retry after the current batch or takeover.") from None
             guard_desktop()
-            initialize_namespace()
-            return run_code(arguments)
+            with lease_path.open("rb") as lease_file:
+                try:
+                    initialize_namespace()
+                    return run_code(arguments)
+                finally:
+                    os.utime(lease_file.fileno(), None)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         return CallToolResult(content=[TextContent(type="text", text=str(error))], isError=True)
 

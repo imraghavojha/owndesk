@@ -243,8 +243,14 @@ reap_desktops() {
         if handoff_pending; then continue; fi
         last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || continue
         if (( now - last >= timeout )); then
-            log "Stopping idle desktop $(desktop_name "$token") ($token)."
-            userctl stop "$unit"
+            (
+                # A finishing batch renews the lease before it releases this lock.
+                flock -n 9 || exit 0
+                last=$(stat -c %Y -- "$runtime/lease") || exit 0
+                (( now - last >= timeout )) || exit 0
+                log "Stopping idle desktop $(desktop_name "$token") ($token)."
+                userctl stop "$unit"
+            ) 9>>"$state/batch.lock"
         fi
     done <<< "$running"
 }

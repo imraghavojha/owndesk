@@ -14,6 +14,7 @@ for invalid in 'click 1280 1' 'key -h' 'start --wait xx' 'record pause' 'handoff
     [[ $message == *Usage:* || $message == *"error: --days"* ]] || { echo "$message" >&2; exit 1; }
 done
 if env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop status 2>/dev/null; then exit 1; fi
+tests/lifecycle.sh
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py
 runtime=$(mktemp -d)
 trap 'rm -rf -- "$runtime"' EXIT

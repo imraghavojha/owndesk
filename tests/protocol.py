@@ -51,7 +51,7 @@ async def protocol(tmp):
     cli.write_text("""#!/bin/bash
 echo "$1" >> "$HOME/requests"
 case $1 in
-    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=fixture DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
+    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=fixture XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
     _guard) [[ ! -e $HOME/paused ]] ;;
     _launch) exit 1 ;;
     *) exit 2 ;;
@@ -62,11 +62,15 @@ esac
         tools = (await session.list_tools()).tools
         assert [tool.name for tool in tools] == ["python"] and len(tools[0].description.encode()) < 1200
         assert not (tmp / "requests").exists() and not (tmp / ".local").exists()
+        lease = tmp / "lease"
+        lease.touch()
         block, = await call(session, "value = 42; display(screenshot())")
         png(block)
         block, = await call(session, "log((value, windows(), ui()))")
         assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"
+        os.utime(lease, (1, 1))
         await call(session, "launch('missing')", error=True)
+        assert lease.stat().st_mtime > 1
         (tmp / "paused").touch()
         block, = await call(session, "raise AssertionError('must not execute')", error=True)
         assert "must not execute" not in block.text
