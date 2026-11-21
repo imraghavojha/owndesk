@@ -90,12 +90,12 @@ def test_chrome_deadline():
         assert server.chrome_endpoint() == "ws://ready"
 
         endpoint.reset_mock()
-        clock.monotonic.side_effect = [0, 19, 20]
+        clock.monotonic.side_effect = [0, 44, 45]
         endpoint.side_effect = [None, None]
         try:
             server.chrome_endpoint()
         except server.DesktopChromeError as error:
-            assert "within 20 s. Retry browser()." in str(error)
+            assert "within 45 s. Retry browser()." in str(error)
         else:
             raise AssertionError("Missing Chrome endpoint should time out")
         assert endpoint.call_count == 2
