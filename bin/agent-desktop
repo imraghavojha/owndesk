@@ -149,6 +149,8 @@ lock_desktop_slot() {
 
         cap=$(desktop_cap)
         running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
+        # A caller can join its own pending start even at capacity.
+        if [[ $'\n'$running$'\n' == *$'\n'"$token"$'\n'* ]]; then return; fi
         occupied=()
         if [[ -n $running ]]; then
             mapfile -t occupied <<< "$running"
@@ -184,7 +186,23 @@ start_desktop() {
         printf '%s\n' "$thread_id" > "$state/thread-id"
     fi
     if ! userctl is-active --quiet "$unit"; then
-        userctl start "$unit" || die "Could not start the desktop. See journalctl --user -u $unit."
+        local properties reserved=false failure="Could not start the desktop. See journalctl --user -u $unit."
+        userctl start --no-block "$unit" || die "$failure"
+        while :; do
+            properties=$(userctl show -p ActiveState -p Job "$unit") || die "$failure"
+            case $'\n'$properties$'\n' in
+                *$'\nActiveState=active\n'*) break ;;
+                *$'\nJob=\n'*) die "$failure" ;;
+                *$'\nActiveState=activating\n'*)
+                    # live_desktops now counts this unit against the cap.
+                    if ! "$reserved"; then unlock_desktops; reserved=true; fi ;;
+            esac
+            sleep 0.2
+        done
+        if "$reserved"; then
+            lock_desktops
+            userctl is-active --quiet "$unit" || die "$failure"
+        fi
     fi
     load_display || die "Desktop $token is missing its private display or D-Bus session."
     touch -- "$runtime/lease"
