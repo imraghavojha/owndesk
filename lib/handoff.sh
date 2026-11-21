@@ -97,11 +97,8 @@ start_handoff() {
         port=$(allocate_handoff_port) || die 'Could not allocate a handoff port.'
         url="http://127.0.0.1:$port/vnc.html?autoconnect=1&resize=scale&reconnect=1$view_only"
 
-        # Invalidate older observations even if the listener later disappears
-        # without a release marker.
         read -r id < /proc/sys/kernel/random/uuid || die 'Could not generate a handoff ID.'
         id=${id//-/}
-        printf '%s\n' "$id" > "$state/last-handoff" || die 'Could not record the change of control.'
 
         XDG_RUNTIME_DIR=$manager_runtime DBUS_SESSION_BUS_ADDRESS=unix:path=$manager_runtime/bus \
             systemd-run --user --quiet --collect --unit="$handoff_unit" --slice=agent-desktops.slice \
@@ -157,7 +154,6 @@ release_handoff() {
     if [[ $id =~ ^[a-f0-9]{32}$ ]]; then
         mkdir -p -- "$state/handoff-releases"
         lease=$(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) || lease=''
-        printf '%s\n' "$id" > "$state/last-handoff"
     fi
     stop_handoff
     if [[ $id =~ ^[a-f0-9]{32}$ ]]; then printf '%s\n' "$lease" > "$state/handoff-releases/$id"; fi
