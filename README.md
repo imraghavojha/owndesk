@@ -6,10 +6,9 @@
 
 <p align="center">Every AI agent gets its own Linux desktop.</p>
 
-<!-- Place the recorded demo at assets/demo.gif. -->
-<p align="center"><img src="assets/demo.gif" width="720" alt="Demo of an agent using its private Linux desktop in owndesk."></p>
+<p align="center"><img src="assets/demo.gif" width="720" alt="Four agents working at once on one laptop, each on its own desktop: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 3.5x."></p>
 
-<p align="center"><img src="assets/comparison.svg" width="720" alt="Passes and median input tokens per run. owndesk passed 38/40 overall (28/30 on the six shared tasks), with 196,978 median input tokens. On those six tasks, screenshots only passed 26/30 with 210,971 tokens, stock Cua passed 19/30 with 2,102,825 tokens, and the custom Cua wrapper passed 3/30 with 393,141 tokens. Codex dropped screenshots for the custom wrapper."></p>
+<p align="center"><img src="assets/comparison.svg" width="720" alt="One python tool passed 29/30 runs at 183,506 median input tokens, the stock Cua driver 19/30 at 2,102,825, and a custom Cua wrapper 3/30. Text-first reads raised passes from 34/40 to 38/40 and cut median time from 80.8 s to 61.0 s."></p>
 
 ## Quick start
 
@@ -41,7 +40,7 @@ Discovery allocates nothing. The first tool call starts a systemd user service w
 
 Handoff pauses managed input and observation. `agent-desktop handoff --view-only` prints a noVNC URL with the View Only preference enabled. The viewer can turn it off and the server accepts input. Closing the viewer tab leaves the handoff pending and exempts the desktop from idle cleanup. Run `agent-desktop release` with the same desktop ID to return control.
 
-**Why one python tool.** The tool batches actions and reads window, accessibility or browser text before requesting a screenshot. On six shared tasks it passed 28/30 trials, compared with 19/30 for stock Cua and 3/30 for the custom Cua wrapper. Across each configuration’s full run set, median input tokens were 196,978, 2,102,825 and 393,141 respectively. [Benchmark comparison](assets/comparison.svg)
+**Why one python tool.** On six shared desktop tasks, one `python` tool passed 29/30 runs at 184k median input tokens. The stock Cua driver passed 19/30 at 2.1M. Reading text before taking screenshots then cut median task time from 81 s to 61 s and raised passes from 34/40 to 38/40 on eight tasks. [Benchmark](assets/comparison.svg)
 
 **Trust model.** Python runs as the host user and can access that account’s files, processes and network. Local users can reach the unauthenticated loopback viewer ports. Use a trusted host and forward the viewer port over SSH for remote handoff.
 
