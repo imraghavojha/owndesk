@@ -13,12 +13,12 @@ Read native controls with `log(ui())`. Pass a window ID to inspect another windo
 For private web work use `page = browser()`. Prefer text, role and label locators.
 Check responsive layouts with `page.set_viewport_size(...)` and `page.evaluate(...)` to measure overflow.
 Read visual states with `pyautogui.pixel(x, y)` or sample a saved `screenshot()`. For blinking lights, sample until both phases appear or a deadline expires.
-Use `view()` only for layout or canvas work.
+Use `view()` only for layout or canvas work. For a small target, `display(screenshot().crop(box))` and add the crop origin back to click coordinates.
 Use pyautogui for mouse and keyboard input and `paste_text(text)` for Unicode.
-Batch known inputs while the target stays focused. Check focus when a dialog opens or replaces its parent.
-On timeout, inspect the current state before repeating input. Check the file on disk or `page.url` before waiting again on a download or navigation.
+Batch known inputs while the target stays focused. End the batch when a dialog opens or another app takes over, and check the foreground before typing again.
+On timeout, inspect the current state before repeating input. If the same step fails twice, confirm the window and switch between text reads and a screenshot. Check the file on disk or `page.url` before waiting again on a download or navigation.
 Finish GUI actions inside the tool call. Apps started with launch may persist.
-Verify the requested result on the intended screen or in the output file.
+Verify the result by reading it back: reopen or parse the saved file, or reload the page or setting.
 
 ## Evidence and takeover
 
