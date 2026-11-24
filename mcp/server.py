@@ -61,7 +61,7 @@ def display(img):
 
 
 def launch(*argv):
-    checked(desktop_command("_launch", *argv))
+    checked(desktop_command("_launch", *argv, cwd=Path.home()))
 
 
 def chrome_process():
@@ -345,13 +345,13 @@ def batch_lock():
     return os.fdopen(os.open(state / "batch.lock", os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600), "rb")
 
 
-def desktop_command(*args):
+def desktop_command(*args, cwd=None):
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
     if lease:
         env["AGENT_DESKTOP_EXPECTED_LEASE"] = lease
         env["AGENT_DESKTOP_EXPECTED_DISPLAY"] = bound_display
-    return subprocess.run([DESKTOP_CLI, *args], env=env, capture_output=True, timeout=55)
+    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=55)
 
 
 def checked(result):
