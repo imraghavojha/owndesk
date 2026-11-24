@@ -141,8 +141,6 @@ start_handoff() {
 
 stop_handoff() {
     if handoff_active; then
-        # The timer must allow a fresh lease after the human hands control back.
-        [[ ! -f $runtime/lease ]] || touch -- "$runtime/lease"
         userctl stop "$handoff_unit"
     fi
     rm -f -- "$state/handoff.json"
@@ -150,6 +148,7 @@ stop_handoff() {
 
 release_handoff() {
     local id='' lease=''
+    if handoff_pending; then touch -c -- "$runtime/lease"; fi
     if [[ -r $runtime/last-handoff ]]; then id=$(current_handoff_id); fi
     if [[ $id =~ ^[a-f0-9]{32}$ ]]; then
         mkdir -p -- "$state/handoff-releases"

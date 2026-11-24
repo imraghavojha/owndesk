@@ -57,6 +57,16 @@ flock -x 8
 "$cli" _reap --only "$healthy"
 [[ -f $unit ]]
 exec 8>&-
+generation=123456789abcdef0123456789abcdef0
+echo "$generation" > "$fixture/agent-desktop-$healthy/last-handoff"
+AGENT_DESKTOP_ID=healthy "$cli" handoff-active
+AGENT_DESKTOP_ID=healthy "$cli" release
+[[ $(<"$fixture/state/$healthy/handoff-releases/$generation") == "$(stat -c '%d:%i' -- "$lease")" ]]
+AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
+[[ -f $unit ]]
+echo 'PASS release after listener failure renews the lease before reaping'
+
+touch -d @1 "$lease"
 "$cli" _reap --only "$healthy"
 [[ ! -e $unit ]]
 echo 'PASS reaping skips a locked batch and stops an expired idle desktop'
