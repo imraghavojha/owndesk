@@ -230,7 +230,6 @@ reap_desktops() {
     [[ $# == 0 || ( $# == 2 && $1 == --only && $2 =~ ^[a-f0-9]{12}$ ) ]] ||
         die 'Usage: agent-desktop _reap [--only TOKEN]'
     [[ $timeout =~ ^[1-9][0-9]{0,8}$ ]] || die 'AGENT_DESKTOP_IDLE_SECONDS must be a positive integer.'
-    lock_desktops -x
     running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
     if [[ $# == 2 ]]; then
         [[ $'\n'$running$'\n' == *$'\n'"$2"$'\n'* ]] || return 0
@@ -240,18 +239,19 @@ reap_desktops() {
     while read -r found; do
         [[ -n $found ]] || continue
         select_desktop "$found"
-        if handoff_pending; then continue; fi
-        last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || continue
-        if (( now - last >= timeout )); then
-            (
-                # A finishing batch renews the lease before it releases this lock.
-                flock -n 9 || exit 0
-                last=$(stat -c %Y -- "$runtime/lease") || exit 0
-                (( now - last >= timeout )) || exit 0
-                log "Stopping idle desktop $(desktop_name "$token") ($token)."
-                userctl stop "$unit"
-            ) 9>>"$state/batch.lock"
-        fi
+        (
+            lock_desktops
+            last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
+            (( now - last >= timeout )) || exit 0
+            if desktop_stopping || handoff_pending; then exit 0; fi
+            # A finishing batch renews the lease before it releases this lock.
+            exec 9>>"$state/batch.lock"
+            flock -n 9 || exit 0
+            last=$(stat -c %Y -- "$runtime/lease") || exit 0
+            (( now - last >= timeout )) || exit 0
+            log "Stopping idle desktop $(desktop_name "$token") ($token)."
+            stop_desktop
+        )
     done <<< "$running"
 }
 

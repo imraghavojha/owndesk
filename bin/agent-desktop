@@ -147,6 +147,15 @@ lock_desktop_slot() {
         else
             lock_desktops
         fi
+        if desktop_stopping; then
+            unlock_desktops
+            if [[ -n $wait_seconds ]] && (( SECONDS >= deadline )); then
+                log "$timeout_message"
+                exit 124
+            fi
+            sleep 0.2
+            continue
+        fi
         if userctl is-active --quiet "$unit"; then return; fi
 
         cap=$(desktop_cap)
@@ -203,7 +212,7 @@ start_desktop() {
         done
         if "$reserved"; then
             lock_desktops
-            userctl is-active --quiet "$unit" || die "$failure"
+            ! desktop_stopping && userctl is-active --quiet "$unit" || die "$failure"
         fi
     fi
     load_display || die "Desktop $token is missing its private display or D-Bus session."
@@ -252,7 +261,7 @@ join_desktop_cgroup() {
 
 require_current_desktop() {
     local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-}
-    if ! userctl is-active --quiet "$unit" || ! load_display; then
+    if desktop_stopping || ! userctl is-active --quiet "$unit" || ! load_display; then
         die 'No running private desktop. Inspect the desktop state before retrying.'
     fi
     [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
@@ -330,10 +339,9 @@ if [[ $verb == stop ]]; then
             [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
                 die "Desktop token collision or missing ID map for $token"
             [[ ! -f $runtime/lease ]] || touch -- "$runtime/lease"
-            userctl stop "$unit"
+            stop_desktop
             ;;
     esac
-    unlock_desktops
     printf 'Stopped %s (%s).\n' "$thread_id" "$token"
     exit 0
 fi

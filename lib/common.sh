@@ -76,6 +76,31 @@ unlock_desktops() {
     exec {desktop_lock}>&-
 }
 
+desktop_stopping() {
+    local jobs name type
+    jobs=$(userctl list-jobs --no-legend --plain "$unit") || die "Cannot query jobs for $unit."
+    read -r _ name type _ <<< "$jobs"
+    [[ $name == "$unit" && $type == stop ]]
+}
+
+stop_desktop() {
+    local invocation properties
+    invocation=$(userctl show -p InvocationID --value "$unit")
+    userctl stop --no-block "$unit"
+    # live_desktops counts the unit until systemd finishes deactivation.
+    unlock_desktops
+    while :; do
+        properties=$(userctl show -p ActiveState -p Job -p InvocationID "$unit")
+        case $'\n'$properties$'\n' in
+            *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;;
+            *$'\nInvocationID='"$invocation"$'\n'*) ;;
+            *) return 0 ;; # Another caller has already started a new desktop.
+        esac
+        [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] || die "Could not stop $unit."
+        sleep 0.2
+    done
+}
+
 live_desktops() {
     local output name rest
     output=$(userctl list-units 'agent-desktop@*.service' --type=service \

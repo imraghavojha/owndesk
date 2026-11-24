@@ -17,6 +17,8 @@ userctl() {
     if [[ -f $file ]]; then status=$(<"$file"); fi
     case $1 in
         list-units) (cd "$fixture/units" && printf '%s\n' agent-desktop@*.service) ;;
+        list-jobs)
+            if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi ;;
         is-active) [[ $status == active ]] ;;
         start)
             echo activating > "$file"
@@ -26,11 +28,22 @@ userctl() {
         show)
             if [[ $* == *'-p Job'* ]]; then
                 echo "ActiveState=$status"
-                if [[ $status == activating ]]; then echo Job=42; else echo Job=; fi
+                if [[ $* == *'-p InvocationID'* ]]; then echo InvocationID=fixture; fi
+                if [[ $status == activating || $status == deactivating ]]; then echo Job=42; else echo Job=; fi
+            elif [[ $* == *'-p InvocationID'* ]]; then
+                echo fixture
             else
                 echo "$status"
             fi ;;
-        stop) rm "$file" ;;
+        stop)
+            if [[ -e $fixture/slow-stop ]]; then
+                echo deactivating > "$file"
+                if [[ $2 != --no-block ]]; then
+                    while [[ -e $file ]]; do sleep 0.1; done
+                fi
+            else
+                rm "$file"
+            fi ;;
         *) return 1 ;;
     esac
 }
@@ -93,3 +106,29 @@ wait "$starter"
 trap 'rm -rf -- "$fixture"' EXIT
 [[ $(<"$fixture/start.log") == DISPLAY=:20* ]]
 echo 'PASS an activating desktop reserves its slot while another worker runs'
+
+touch "$fixture/slow-stop"
+for args in stop "_reap --only $cold"; do
+    echo active > "$cold_unit"
+    touch -d @1 "$fixture/agent-desktop-$cold/lease"
+    read -r -a command <<< "$args"
+    AGENT_DESKTOP_ID=cold timeout 15 "$cli" "${command[@]}" > "$fixture/stop.log" &
+    stopper=$!
+    trap 'rm -f -- "$cold_unit"; wait "$stopper" || true; rm -rf -- "$fixture"' EXIT
+    for ((i=0; i<100; i++)); do
+        [[ $(<"$cold_unit") == deactivating ]] && break
+        sleep 0.05
+    done
+    [[ $(<"$cold_unit") == deactivating ]]
+    AGENT_DESKTOP_ID=healthy "$cli" _guard
+    for id in third cold; do
+        status=0
+        AGENT_DESKTOP_ID=$id "$cli" start --wait 0 || status=$?
+        [[ $status == 124 ]]
+    done
+    kill -0 "$stopper"
+    rm "$cold_unit"
+    wait "$stopper"
+    trap 'rm -rf -- "$fixture"' EXIT
+done
+echo 'PASS manual and idle stops reserve their slots while another worker runs'
