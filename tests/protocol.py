@@ -101,6 +101,14 @@ def test_chrome_deadline():
         assert endpoint.call_count == 2
 
 
+def test_output_cap():
+    import server
+
+    result = server.run_code({"code": "print('x' * 100_000)"})
+    text = result.content[0].text
+    assert len(text) < 41_000 and "characters omitted" in text, len(text)
+
+
 def test_launch(tmp):
     args = ["/usr/bin/python3", ROOT / "lib/apps.py"]
     with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
@@ -157,6 +165,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as work:
         asyncio.run(protocol(Path(work)))
         test_chrome_deadline()
+        test_output_cap()
         test_launch(Path(work))
         test_prune(Path(work))
-    print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, CLI arguments and retention")
+    print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, output cap, CLI arguments and retention")

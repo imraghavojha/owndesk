@@ -27,6 +27,7 @@ from PIL import Image
 
 server = Server("pyautogui")
 namespace = {}
+MAX_OUTPUT = 40_000
 images = []
 initialized = False
 SERVER_DIR = Path(__file__).resolve().parent
@@ -446,6 +447,10 @@ def run_code(arguments):
                 os.dup2(stderr.fileno(), 2)
         output.seek(0)
         text = output.read().decode("utf-8", errors="replace")
+    if len(text) > MAX_OUTPUT:
+        # An accidental page or tree dump would otherwise fill the model's context.
+        omitted = len(text) - MAX_OUTPUT
+        text = f"{text[:MAX_OUTPUT * 3 // 4]}\n[{omitted} characters omitted]\n{text[-MAX_OUTPUT // 4:]}"
     content = [TextContent(type="text", text=text)] if text else []
     content.extend(images)
     images.clear()
