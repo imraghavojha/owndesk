@@ -21,14 +21,13 @@ def old_tree(path, cutoff):
 def prune(root, runtime, days, dry_run):
     cutoff = time.time() - days * 86400
     count = 0
-    mounts = [Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
-              for line in Path("/proc/self/mountinfo").read_text().splitlines()]
+    root = root.resolve()
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
     for path in sorted(root.iterdir()) if root.is_dir() else ():
         if not re.fullmatch("[a-f0-9]{12}", path.name) or path.is_symlink() or not path.is_dir():
             continue
         lease = runtime / f"agent-desktop-{path.name}" / "lease"
-        if os.path.lexists(lease) or any(mount.is_relative_to(path) for mount in mounts):
+        if os.path.lexists(lease):
             continue
         if path.stat().st_mtime >= cutoff:
             continue
@@ -36,6 +35,10 @@ def prune(root, runtime, days, dry_run):
         with (runtime / "agent-desktops.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             if path.is_symlink() or not path.is_dir() or os.path.lexists(lease):
+                continue
+            mounts = [Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
+                      for line in Path("/proc/self/mountinfo").read_text().splitlines()]
+            if any(mount.is_relative_to(path) for mount in mounts):
                 continue
             active = subprocess.check_output(["systemctl", "--user", "show", "-p", "ActiveState",
                                               "--value", f"agent-desktop@{path.name}.service"], env=env, text=True)

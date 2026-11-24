@@ -137,7 +137,7 @@ def test_prune(tmp):
     sys.path.insert(0, str(ROOT / "lib"))
     from prune import prune
     root = tmp / ".local/share/agent-desktop"
-    tokens = [f"{n:012x}" for n in range(6)]
+    tokens = [f"{n:012x}" for n in range(7)]
     for token in tokens:
         profile = root / token
         profile.mkdir(parents=True)
@@ -157,8 +157,12 @@ def test_prune(tmp):
     os.environ["PATH"] = str(tmp) + os.pathsep + os.environ["PATH"]
     prune(root, tmp, 7, True)
     assert all((root / t).is_dir() for t in tokens)
-    prune(root, tmp, 7, False)
-    assert {p.name for p in root.iterdir()} == {*tokens[1:5], "ffffffffffff", "other"}
+    alias = tmp / "profile root"
+    alias.symlink_to(root, target_is_directory=True)
+    mountinfo = f"1 0 0:1 / {root / tokens[6] / 'nested'} rw - tmpfs tmpfs rw"
+    with patch.object(Path, "read_text", return_value=mountinfo):
+        prune(alias, tmp, 7, False)
+    assert {p.name for p in root.iterdir()} == {*tokens[1:5], tokens[6], "ffffffffffff", "other"}
 
 
 if __name__ == "__main__":
