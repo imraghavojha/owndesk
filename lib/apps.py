@@ -31,11 +31,11 @@ class DesktopApps(socketserver.UnixStreamServer):
         )
 
     def dispatch(self, action, *args):
-        if action in ("open", "open-with-pid"):
+        if action == "open-with-pid":
             cwd, command, *arguments = args
             app = self.run_app([command, *arguments], cwd)
             self.apps.append(app)
-            return app.pid if action == "open-with-pid" else ""
+            return app.pid
         if action == "record-start":
             return self.start_recording()
         if action in ("record-stop", "shutdown"):
