@@ -3,7 +3,6 @@ set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 venv=$PWD/mcp/.venv
 [[ -x $venv/bin/python ]] || ./mcp/build-venv.sh
-export LD_LIBRARY_PATH="$venv/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tests/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null
 for invalid in 'click 1280 1' 'key -h' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do

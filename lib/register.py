@@ -40,10 +40,9 @@ if sys.argv[1] == "codex":
 else:
     release = Path(sys.argv[2])
     server = release / "mcp"
-    env = ["--env", f"LD_LIBRARY_PATH={server}/.venv/lib"]
     command = ["--", str(server / ".venv/bin/python"), "-u", str(server / "server.py")]
-    print(shlex.join(["codex", "mcp", "add", "pyautogui", *env, *command]))
+    print(shlex.join(["codex", "mcp", "add", "pyautogui", *command]))
     print("# Allow Codex to pass each session's thread ID to the server.")
     print(shlex.join(["python3", str(release / "lib/register.py"), "codex"]))
-    print(shlex.join(["claude", "mcp", "add", "--scope", "user", "pyautogui", *env,
+    print(shlex.join(["claude", "mcp", "add", "--scope", "user", "pyautogui",
                       "--env", "T3CODE_THREAD_ID=${T3CODE_THREAD_ID}", *command]))

@@ -5,7 +5,7 @@ export PIP_DISABLE_PIP_VERSION_CHECK=1
 
 check_runtime() {
     python3 -m pip --python .venv/bin/python check
-    LD_LIBRARY_PATH="$PWD/.venv/lib" .venv/bin/python -c \
+    .venv/bin/python -c \
         'import PIL, Xlib, tkinter; print("PASS Pillow, Xlib and Tkinter imports")'
 }
 
