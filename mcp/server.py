@@ -1,6 +1,7 @@
 import asyncio
 import fcntl
 import json
+import math
 import os
 import re
 import stat
@@ -60,8 +61,23 @@ def display(img):
     )
 
 
-def launch(*argv):
+def launch(*argv, wait=15):
+    if not math.isfinite(wait) or wait < 0:
+        raise ValueError("wait must be a finite, nonnegative number of seconds.")
+    before = window_lines() if wait else {}
     checked(desktop_command("_launch", *argv, cwd=Path.home()))
+    if not wait:
+        return
+
+    deadline = time.monotonic() + wait
+    while True:
+        for xid, line in window_lines().items():
+            if xid not in before:
+                return line
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
+        time.sleep(min(0.1, remaining))
 
 
 def chrome_process():
@@ -107,7 +123,7 @@ def chrome_endpoint():
             if endpoint and chrome_process() == process:
                 return endpoint
         elif not launched:
-            launch("chrome", "about:blank")
+            launch("chrome", "about:blank", wait=0)
             launched = True
         if time.monotonic() >= deadline:
             raise DesktopChromeError("Chrome did not publish a debug endpoint within 45 s. Retry browser().")
@@ -192,7 +208,7 @@ def desktop_clients(connection):
     return root, clients, active[0] if active else None
 
 
-def windows():
+def window_lines():
     from Xlib import Xatom
     from Xlib.error import BadDrawable, BadWindow
 
@@ -201,8 +217,8 @@ def windows():
         excluded = {connection.intern_atom(name) for name in (
             "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
         )}
-        lines = []
-        for xid in clients:
+        lines = {}
+        for xid in sorted(clients, key=lambda xid: xid != focused):
             window = connection.create_resource_object("window", xid)
             try:
                 kind = x11_property(connection, window, "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
@@ -218,11 +234,12 @@ def windows():
             line = (f"{xid:#010x} {json.dumps(app_class, ensure_ascii=False)} "
                     f"{json.dumps(name, ensure_ascii=False)} "
                     f"{size.width}x{size.height}{origin.x:+d}{origin.y:+d}")
-            if xid == focused:
-                lines.insert(0, f"{line} [focused]")
-            else:
-                lines.append(line)
-    return "\n".join(lines) or "No app windows."
+            lines[xid] = f"{line} [focused]" if xid == focused else line
+    return lines
+
+
+def windows():
+    return "\n".join(window_lines().values()) or "No app windows."
 
 
 def filter_ui_coordinates(connection, root, target, bounds, focused, tree):
@@ -317,7 +334,8 @@ async def list_tools():
             "Run Python on this thread's private desktop. Variables persist for this connection. "
             "Use browser() for a Playwright Page in private Chrome, or log(windows()) and log(ui()) "
             "to read a native window. view() attaches a screenshot. Use pyautogui for input, "
-            "paste_text(text) for UTF-8, and launch(*argv) to open an app. screenshot() returns "
+            "paste_text(text) for UTF-8, and log(launch(*argv, wait=15)) for the new window. "
+            "Use wait=0 for commands without a window. screenshot() returns "
             "a PIL image and display(img) attaches it. Finish GUI actions in this call. "
             "Use the shell CLI for recording, takeover or stop.\n"
             "Read pyautogui.pixel(x, y) or screenshot().getpixel((x, y)) to check a state like "

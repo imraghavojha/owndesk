@@ -110,6 +110,21 @@ def test_output_cap():
     assert len(text) < 41_000 and "characters omitted" in text, len(text)
 
 
+def test_launch_wait():
+    import server
+
+    with (patch.object(server, "desktop_command", return_value=subprocess.CompletedProcess([], 0)),
+          patch.object(server, "window_lines") as read):
+        read.side_effect = [{1: "old"}, {1: "renamed"}, {2: "new [focused]", 1: "renamed"}]
+        assert server.launch("app") == "new [focused]"
+        read.side_effect = None
+        read.return_value = {1: "old"}
+        assert server.launch("app", wait=.01) == "old\nNo new app window appeared within 0.01 seconds."
+        read.reset_mock()
+        assert server.launch("app", wait=0) is None
+        read.assert_not_called()
+
+
 def test_launch(tmp):
     args = ["/usr/bin/python3", ROOT / "lib/apps.py"]
     with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
@@ -171,6 +186,7 @@ if __name__ == "__main__":
         asyncio.run(protocol(Path(work)))
         test_chrome_deadline()
         test_output_cap()
+        test_launch_wait()
         test_launch(Path(work))
         test_prune(Path(work))
     print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, output cap, CLI arguments and retention")

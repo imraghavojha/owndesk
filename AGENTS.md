@@ -8,7 +8,7 @@ Outside a thread, give shell commands a unique `AGENT_DESKTOP_ID`.
 
 ## Read and act
 
-`launch("app", *args)` returns before the window maps. In the same call, poll `windows()` until it appears, then `log(windows())` for focus.
+`log(launch("app", *args, wait=15))` returns the new window’s line, or the current windows and a timeout note. Use `wait=0` for commands without a window.
 Read native controls with `log(ui())`. Pass a window ID to inspect another window.
 For private web work use `page = browser()`. Prefer text, role and label locators. Read one region, such as a dialog, with `page.locator(...).aria_snapshot()`.
 Check responsive layouts with `page.set_viewport_size(...)` and `page.evaluate(...)` to measure overflow.
