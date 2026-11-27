@@ -240,7 +240,7 @@ reap_desktops() {
         [[ -n $found ]] || continue
         select_desktop "$found"
         (
-            lock_desktops
+            lock_desktops -x
             last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
             (( now - last >= timeout )) || exit 0
             if desktop_stopping || handoff_pending; then exit 0; fi

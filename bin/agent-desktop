@@ -212,7 +212,7 @@ start_desktop() {
         done
         if "$reserved"; then
             lock_desktops
-            ! desktop_stopping && userctl is-active --quiet "$unit" || die "$failure"
+            if desktop_stopping || ! userctl is-active --quiet "$unit"; then die "$failure"; fi
         fi
     fi
     load_display || die "Desktop $token is missing its private display or D-Bus session."
