@@ -1,6 +1,6 @@
 import asyncio
 from base64 import b64decode
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from io import BytesIO
 import os
 from pathlib import Path
@@ -149,6 +149,36 @@ def test_launch(tmp):
             service.terminate()
 
 
+def test_popup_coordinates():
+    import server
+    from Xlib import X, Xatom
+    from Xlib.display import Display
+
+    with closing(Display()) as connection:
+        root = connection.screen().root
+        target = root.create_window(0, 0, 100, 100, 0, X.CopyFromParent)
+        target.map()
+        root.change_property(connection.intern_atom("_NET_ACTIVE_WINDOW"), Xatom.WINDOW, 32, [target.id])
+        # The popup overlaps the target and extends past its right edge.
+        popup = root.create_window(50, 0, 100, 100, 0, X.CopyFromParent, override_redirect=True)
+        popup.map()
+        pid = connection.intern_atom("_NET_WM_PID")
+        tree = "target (10, 20)\nmenu (60, 20)\nsubmenu (140, 20)"
+
+        def filtered():
+            return server.filter_ui_coordinates(connection, root, target, 10, (0, 0, 100, 100), True, tree)
+
+        popup.change_property(pid, Xatom.CARDINAL, 32, [11])
+        assert filtered().endswith("target (10, 20)\nmenu -\nsubmenu -")
+        popup.change_property(pid, Xatom.CARDINAL, 32, [10])
+        assert filtered() == tree
+        popup.delete_property(pid)
+        popup.change_property(Xatom.WM_TRANSIENT_FOR, Xatom.WINDOW, 32, [target.id])
+        assert filtered() == tree
+        popup.change_attributes(override_redirect=False)
+        assert filtered().endswith("target (10, 20)\nmenu -\nsubmenu -")
+
+
 def test_prune(tmp):
     sys.path.insert(0, str(ROOT / "lib"))
     from prune import prune
@@ -188,5 +218,6 @@ if __name__ == "__main__":
         test_output_cap()
         test_launch_wait()
         test_launch(Path(work))
+        test_popup_coordinates()
         test_prune(Path(work))
     print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, output cap, CLI arguments and retention")

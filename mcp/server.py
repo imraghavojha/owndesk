@@ -12,6 +12,7 @@ import traceback
 from base64 import b64encode
 from concurrent.futures import Future
 from contextlib import contextmanager, suppress
+from functools import cache
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -242,7 +243,7 @@ def windows():
     return "\n".join(window_lines().values()) or "No app windows."
 
 
-def filter_ui_coordinates(connection, root, target, bounds, focused, tree):
+def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     from Xlib import X, Xatom
     from Xlib.error import BadDrawable, BadWindow
 
@@ -263,13 +264,25 @@ def filter_ui_coordinates(connection, root, target, bounds, focused, tree):
 
     left, top, width, height = bounds
 
+    @cache
+    def owned_popup(window):
+        return (window.get_attributes().override_redirect
+                and (window.get_wm_transient_for() == target
+                     or pid in x11_property(connection, window, "_NET_WM_PID", Xatom.CARDINAL)[:1]))
+
     def visible_point(match):
         x, y = map(int, match.groups())
-        # Follow X's topmost child at the point through the window manager's frame.
+        if not path:
+            return " -"
         with suppress(BadWindow):
-            if (path and left <= x < left + width and top <= y < top + height
-                    and all(parent.translate_coords(root, x, y).child == child
-                            for parent, child in reversed(path))):
+            for parent, child in reversed(path):
+                topmost = parent.translate_coords(root, x, y).child
+                if topmost != child:
+                    # Menus can extend beyond the app window and bypass its frame.
+                    if parent == root and topmost and owned_popup(topmost):
+                        return match[0]
+                    return " -"
+            if left <= x < left + width and top <= y < top + height:
                 return match[0]
         return " -"
 
@@ -323,7 +336,7 @@ def ui(window=None, max_lines=100):
             return "The accessibility tree timed out."
         if result.returncode:
             return "The accessibility tree is unavailable."
-        return filter_ui_coordinates(connection, root, target, bounds, focused, result.stdout.strip())
+        return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, result.stdout.strip())
 
 
 @server.list_tools()
