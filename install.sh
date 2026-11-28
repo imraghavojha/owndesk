@@ -22,52 +22,77 @@ unit_dir=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 for protected in "$unit_dir" "$HOME/.codex" "$HOME/.claude" "$HOME/.claude-cliproxy" /usr/local/bin; do
     [[ $prefix != "$protected" && $prefix != "$protected/"* ]] || { echo "Reserved path: $prefix" >&2; exit 1; }
 done
-ctl() { systemctl --user "$@"; }
-# Serialize selection and unit changes with CLI starts, including queued starts.
-exec {lock}>"${XDG_RUNTIME_DIR:-/run/user/$UID}/agent-desktops.lock"
-flock -x "$lock"
-running=$(ctl list-units 'agent-desktop@*.service' --state=active,activating,reloading,deactivating --plain --no-legend --no-pager)
-[[ -z $running ]] || { echo "Stop running desktops before $action." >&2; exit 1; }
-if "$link"; then
-    for unit in systemd/*; do
-        path=$unit_dir/${unit##*/}
-        if [[ -e $path || -L $path ]]; then
-            [[ -L $path && $path -ef $current/$unit ]] || { echo "Unit belongs to another installation: $path" >&2; exit 1; }
+source "$repo/lib/common.sh"
+# Follow the installing session's user manager and allocation lock.
+manager_runtime=${XDG_RUNTIME_DIR:-$manager_runtime}
+userctl() { systemctl --user "$@"; }
+
+is_release() {
+    [[ ${1##*/} =~ ^[0-9a-f]{4,64}$ && -d $1 && ! -L $1 &&
+        -f $1/.complete && -f $1/systemd/agent-desktop@.service ]]
+}
+
+check_installation() {
+    local running selected unit path
+    running=$(occupied_desktop_units) || die 'Cannot list desktops from the systemd user manager.'
+    [[ -z $running ]] || die "Stop running desktops before $action."
+    if [[ -e $current || -L $current ]]; then
+        if ! selected=$(readlink -- "$current") || [[ $selected == */* ]] || ! is_release "$prefix/$selected"; then
+            die "Unexpected release selector: $current"
         fi
-    done
-fi
+    fi
+    if "$link"; then
+        for unit in systemd/*; do
+            path=$unit_dir/${unit##*/}
+            if [[ -e $path || -L $path ]]; then
+                [[ -L $path && $path -ef $current/$unit ]] || die "Unit belongs to another installation: $path"
+            fi
+        done
+    fi
+}
+
+# One installer owns this prefix while it prepares or removes releases.
+mkdir -p -- "$prefix"
+exec {prefix_lock}<"$prefix"
+flock -x "$prefix_lock"
+lock_desktops -x
+check_installation
 if [[ $action == uninstall ]]; then
     if "$link"; then
-        if [[ -L $unit_dir/agent-desktop-reaper.timer ]]; then ctl disable --now agent-desktop-reaper.timer; fi
+        if [[ -L $unit_dir/agent-desktop-reaper.timer ]]; then userctl disable --now agent-desktop-reaper.timer; fi
         for unit in systemd/*; do rm -f -- "$unit_dir/${unit##*/}"; done
-        ctl daemon-reload
+        userctl daemon-reload
     fi
+    rm -f -- "$current"
+    unlock_desktops
+    for release in "$prefix"/*; do
+        if is_release "$release"; then rm -rf -- "$release"; fi
+    done
     exit 0
 fi
-if [[ -e $current || -L $current ]]; then
-    [[ -L $current && -f $current/.complete ]] || { echo "Unexpected release selector: $current" >&2; exit 1; }
-fi
+unlock_desktops
 version=$(git rev-parse --short HEAD)
 release=$prefix/$version
-mkdir -p -- "$prefix"
 staging=$(mktemp -d -- "$prefix/.link-XXXXXXXX")
 trap 'rm -rf -- "$staging"' EXIT
 if [[ ! -e $release && ! -L $release ]]; then
     mkdir -- "$release"
     trap 'rm -rf -- "$staging" "$release"' EXIT
-    git archive HEAD -- AGENTS.md bin lib config mcp systemd | tar -x -C "$release"
+    git archive "$version" -- AGENTS.md bin lib config mcp systemd | tar -x -C "$release"
     sed -i "s|%h/.local/lib/owndesk/current|$current|g" "$release"/systemd/*.service
     "$release/mcp/build-venv.sh"
     touch "$release/.complete"
     trap 'rm -rf -- "$staging"' EXIT
-elif [[ -L $release || ! -f $release/.complete ]]; then
+elif ! is_release "$release"; then
     echo "Incomplete release at $release" >&2; exit 1
 fi
 ln -s -- "$version" "$staging/current"
+lock_desktops -x
+check_installation
 mv -Tf -- "$staging/current" "$current"
 if "$link"; then
-    ctl link --no-reload "$current"/systemd/*
-    ctl daemon-reload
-    ctl enable --now agent-desktop-reaper.timer
+    userctl link --no-reload "$current"/systemd/*
+    userctl daemon-reload
+    userctl enable --now agent-desktop-reaper.timer
 fi
 echo "$release"

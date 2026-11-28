@@ -50,6 +50,13 @@ userctl() {
             else
                 rm "$file"
             fi ;;
+        link)
+            shift 2
+            for file in "$@"; do ln -sfT -- "$file" "$XDG_CONFIG_HOME/systemd/user/${file##*/}"; done ;;
+        enable|disable)
+            [[ $2 == --now && $3 == agent-desktop-reaper.timer ]]
+            echo "$1" > "$fixture/timer" ;;
+        daemon-reload) : ;;
         *) return 1 ;;
     esac
 }
@@ -174,3 +181,66 @@ for args in stop "_reap --only $cold"; do
     trap 'rm -rf -- "$fixture"' EXIT
 done
 echo 'PASS manual and idle stops reserve their slots while another worker runs'
+
+# Build two cheap releases with the same isolated manager and allocator as the CLI.
+prefix=$fixture/prefix
+export XDG_CONFIG_HOME=$fixture/config-home XDG_RUNTIME_DIR=$fixture
+units=$XDG_CONFIG_HOME/systemd/user
+mkdir -p "$units" "$fixture/mcp" "$fixture/manager"
+cat > "$fixture/manager/systemctl" <<'CTL'
+#!/usr/bin/env bash
+set -eu
+[[ $1 == --user ]]
+shift
+source "$fixture/lib/common.sh"
+userctl "$@"
+CTL
+chmod +x "$fixture/manager/systemctl"
+export PATH=$fixture/manager:$PATH
+cp install.sh AGENTS.md "$fixture/"
+cp -r config systemd "$fixture/"
+cat > "$fixture/mcp/build-venv.sh" <<'BUILD'
+#!/usr/bin/env bash
+set -eu
+flock -nx "$fixture/agent-desktops.lock" true
+if [[ -f $fixture/start-during-build ]]; then cp "$fixture/start-during-build" "$fixture/queued"; fi
+BUILD
+chmod +x "$fixture/mcp/build-venv.sh"
+git init -q "$fixture"
+git -C "$fixture" add AGENTS.md bin lib config mcp systemd
+commit=(git -C "$fixture" -c user.name=Fixture -c user.email=fixture@example.org commit --no-gpg-sign -qm)
+"${commit[@]}" first
+installer=("$fixture/install.sh" --prefix "$prefix")
+rm -- "$unit"
+first=$("${installer[@]}")
+[[ $first -ef $prefix/current && $(<"$fixture/timer") == enable ]]
+"${commit[@]}" second --allow-empty
+
+refused() {
+    local status=0 message
+    message=$("${installer[@]}" "$@" 2>&1) || status=$?
+    [[ $status == 1 && $message == *"Stop running desktops before "* && $first -ef $prefix/current ]]
+}
+for state in active activating queued; do
+    if [[ $state == queued ]]; then echo "$cold" > "$fixture/queued"; else echo "$state" > "$cold_unit"; fi
+    refused
+    refused --uninstall
+    rm -f -- "$cold_unit" "$fixture/queued"
+done
+echo "$cold" > "$fixture/start-during-build"
+refused
+rm -- "$fixture/start-during-build" "$fixture/queued"
+second=$("${installer[@]}")
+[[ $first != "$second" && $second -ef $prefix/current ]]
+echo 'PASS the installer builds outside the pool lock and refuses a start queued before selection'
+
+mkdir -p "$prefix/decaf" "$fixture/unrelated" "$fixture/data/$healthy"
+touch "$fixture/data/$healthy/profile" "$fixture/state/$healthy/recording.mp4"
+touch "$prefix/decaf/.complete" "$fixture/unrelated/keep"
+ln -s -- "$fixture/unrelated" "$prefix/c0ffee"
+"${installer[@]}" --uninstall
+[[ $(<"$fixture/timer") == disable && ! -L $prefix/current && ! -e $first && ! -e $second ]]
+for file in systemd/*; do [[ ! -L $units/${file##*/} ]]; done
+[[ -f $prefix/decaf/.complete && -L $prefix/c0ffee && -f $fixture/unrelated/keep ]]
+[[ -f $fixture/data/$healthy/profile && -f $fixture/state/$healthy/recording.mp4 ]]
+echo 'PASS uninstall disables the timer and removes only its selector, releases and unit links'

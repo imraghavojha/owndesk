@@ -108,30 +108,27 @@ stop_desktop() {
     done
 }
 
-live_desktops() {
-    local output name rest
-    output=$(userctl list-units 'agent-desktop@*.service' --type=service \
-        --state=active,activating,reloading,deactivating --plain --no-legend --no-pager) || return
-    while read -r name rest; do
-        [[ $name =~ ^agent-desktop@([a-f0-9]{12})\.service$ ]] || continue
-        printf '%s\n' "${BASH_REMATCH[1]}"
-    done <<< "$output"
-    return 0
+live_desktop_units() {
+    userctl list-units 'agent-desktop@*.service' --type=service \
+        --state=active,activating,reloading,deactivating --plain --no-legend --no-pager | awk '{print $1}'
 }
 
-# A queued start owns a slot even before the unit becomes activating.
+# Read jobs first so a start that becomes active between the two reads still counts.
+occupied_desktop_units() {
+    userctl list-jobs --plain --no-legend 'agent-desktop@*.service' | awk '$3 == "start" {print $2}' || return
+    live_desktop_units
+}
+
+desktop_tokens() {
+    sed -nE 's/^agent-desktop@([a-f0-9]{12})\.service$/\1/p'
+}
+
+live_desktops() {
+    live_desktop_units | desktop_tokens
+}
+
 occupied_desktops() {
-    local jobs running name type
-    jobs=$(userctl list-jobs --plain --no-legend 'agent-desktop@*.service') || return
-    running=$(live_desktops) || return
-    {
-        if [[ -n $running ]]; then printf '%s\n' "$running"; fi
-        while read -r _ name type _; do
-            if [[ $type == start && $name =~ ^agent-desktop@([a-f0-9]{12})\.service$ ]]; then
-                printf '%s\n' "${BASH_REMATCH[1]}"
-            fi
-        done <<< "$jobs"
-    } | sort -u
+    occupied_desktop_units | desktop_tokens | sort -u
 }
 
 desktop_name() {
