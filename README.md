@@ -11,7 +11,7 @@
 Each agent thread gets a private desktop and one MCP tool, `python`. The agent sends code, and the variables persist between calls:
 
 ```python
-log(launch("galculator"))   # 0x01600003 "Galculator" "galculator" 316x329+482+263 [focused]
+log(launch("galculator"))   # (optional) 0x01600003 "Galculator" "galculator" 316x329+482+263 [focused]
 pyautogui.write("12*34\n")
 log(ui())                   # the app's controls as text, including the display: 408
 page = browser()            # Playwright page in this desktop's own Chrome
@@ -40,7 +40,7 @@ export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"
 ./install.sh --print-register
 ```
 
-Review the printed `codex mcp add` and `claude mcp add` commands, then run the ones for your client. Give agents [AGENTS.md](AGENTS.md) as instructions.
+For Codex, run both printed commands, `codex mcp add` and `python3 …/lib/register.py codex`. The second forwards the thread ID. For Claude, run the printed `claude mcp add` command. Give agents [AGENTS.md](AGENTS.md) as instructions.
 
 T3 Code gives every thread its own `T3CODE_THREAD_ID`. With another client, set a unique one per session and start the client inside your user manager:
 
@@ -54,7 +54,7 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 agent thread → python tool → its own TigerVNC + XFCE desktop ← human in noVNC
 ```
 
-The first tool call starts a systemd user service with its own display, session bus, clipboard and Chrome profile. Desktops stop after 30 minutes idle, and profiles unused for seven days are deleted. `agent-desktop handoff` gives a human a noVNC link and pauses the agent until `agent-desktop release`.
+The first tool call starts a systemd user service with its own display, session bus, clipboard and Chrome profile. Every five minutes the reaper stops desktops idle for 30 minutes and deletes profiles unused for seven days. `agent-desktop handoff` gives a human a noVNC link and pauses the agent until `agent-desktop release`.
 
 The design follows OpenAI's [code-execution recipe](https://developers.openai.com/api/docs/guides/tools-computer-use-integration#expose-a-code-execution-tool) for computer use and the [OSWorld](https://github.com/xlang-ai/OSWorld) PyAutoGUI action space.
 
@@ -72,4 +72,4 @@ A 2-core, 8 GB laptop runs four desktops. Memory stays comfortable, and CPU is t
 
 ## Uninstall
 
-Stop running desktops, then run `./install.sh --uninstall` and `codex mcp remove pyautogui` or `claude mcp remove --scope user pyautogui`. Profiles and recordings stay until you delete them.
+Stop running desktops, then run `./install.sh --uninstall` with the same prefix you used to install. This disables the reaper timer and removes the unit links, `current`, and installed releases. Profiles and recordings stay until you delete them. Remove the client registration with `codex mcp remove pyautogui` or `claude mcp remove --scope user pyautogui`.
