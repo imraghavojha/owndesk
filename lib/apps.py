@@ -206,14 +206,15 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
             if new_only and xid in before:
                 continue
             if owner.isdigit() and launched_process(int(owner), pid):
-                matched.append((xid, row))
+                matched.append(row)
             elif classes.intersection(wm_class.casefold().split(".")):
-                by_class.append((xid, row))
+                by_class.append(row)
         candidates = matched or (by_class if launcher_exited(pid) else [])
-        new = [candidate for candidate in candidates if candidate[0] not in before]
+        new = [row for row in candidates if row[0] not in before]
         targets = new or candidates
         if len(targets) == 1:
-            xid, row = targets[0]
+            row = targets[0]
+            xid = row[0]
             info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
             if xid == previous and b"Map State: IsViewable" in info.stdout:
                 kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
