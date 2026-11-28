@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import subprocess
+from tempfile import mkdtemp
 import time
 
 
@@ -16,6 +17,14 @@ def old_tree(path, cutoff):
     if info.st_mtime >= cutoff:
         return False
     return not stat.S_ISDIR(info.st_mode) or all(old_tree(child, cutoff) for child in path.iterdir())
+
+
+def has_mount(path):
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4])
+        if Path(mount).is_relative_to(path):
+            return True
+    return False
 
 
 def prune(root, runtime, days, dry_run):
@@ -27,27 +36,42 @@ def prune(root, runtime, days, dry_run):
         if not re.fullmatch("[a-f0-9]{12}", path.name) or path.is_symlink() or not path.is_dir():
             continue
         lease = runtime / f"agent-desktop-{path.name}" / "lease"
-        if os.path.lexists(lease):
+        if os.path.lexists(lease) or has_mount(path):
             continue
-        if path.stat().st_mtime >= cutoff:
+        try:
+            original = path.lstat()
+            if not old_tree(path, cutoff):
+                continue
+        except FileNotFoundError:
             continue
-        # Serialize the final tree, lease and unit checks with allocation and stop.
+
+        # A completed stop touches the profile root. Check for reuse or replacement
+        # since the scan, then detach the old tree before a new desktop can start.
         with (runtime / "agent-desktops.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if path.is_symlink() or not path.is_dir() or os.path.lexists(lease):
+            try:
+                current = path.lstat()
+            except FileNotFoundError:
                 continue
-            mounts = [Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4]))
-                      for line in Path("/proc/self/mountinfo").read_text().splitlines()]
-            if any(mount.is_relative_to(path) for mount in mounts):
+            if (not os.path.samestat(original, current) or current.st_ctime_ns != original.st_ctime_ns
+                    or os.path.lexists(lease) or has_mount(path)):
                 continue
-            active = subprocess.check_output(["systemctl", "--user", "show", "-p", "ActiveState",
-                                              "--value", f"agent-desktop@{path.name}.service"], env=env, text=True)
-            if active.strip() not in ("inactive", "failed") or not old_tree(path, cutoff):
+            unit = f"agent-desktop@{path.name}.service"
+            status = subprocess.check_output(["systemctl", "--user", "show", "-p", "ActiveState",
+                                              "-p", "Job", unit], env=env, text=True).splitlines()
+            if "Job=" not in status or not {"ActiveState=inactive", "ActiveState=failed"}.intersection(status):
                 continue
             if not dry_run:
-                shutil.rmtree(path)
-            print(path)
-            count += 1
+                retired = Path(mkdtemp(dir=root, prefix=".prune-"))
+                try:
+                    path.replace(retired)
+                except OSError:
+                    retired.rmdir()
+                    raise
+        if not dry_run:
+            shutil.rmtree(retired)
+        print(path)
+        count += 1
     print(f"{'Would remove' if dry_run else 'Removed'} {count} profile(s).")
 
 
