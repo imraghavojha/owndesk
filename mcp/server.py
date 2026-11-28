@@ -280,18 +280,19 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
         if not path:
             return False
         x, y = point
+        popup = window_origin is not None and tuple(window_origin) != (left, top)
         with suppress(BadWindow, BadDrawable):
             for parent, child in reversed(path):
                 topmost = parent.translate_coords(root, x, y).child
                 if topmost != child:
                     # Managed transients can be reparented inside a decoration frame.
-                    if window_origin and tuple(window_origin) != (left, top):
+                    if popup:
                         while topmost:
                             if popup_origin(topmost) == tuple(window_origin):
                                 return True
                             topmost = topmost.translate_coords(root, x, y).child
                     return False
-            return left <= x < left + width and top <= y < top + height
+            return not popup and left <= x < left + width and top <= y < top + height
         return False
 
     lines = []
