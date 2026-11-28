@@ -265,31 +265,45 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     left, top, width, height = bounds
 
     @cache
-    def owned_popup(window):
-        return (window.get_attributes().override_redirect
-                and (window.get_wm_transient_for() == target
-                     or pid in x11_property(connection, window, "_NET_WM_PID", Xatom.CARDINAL)[:1]))
+    def popup_origin(window):
+        if (window.get_wm_transient_for() == target
+                or (window.get_attributes().override_redirect
+                    and pid in x11_property(connection, window, "_NET_WM_PID", Xatom.CARDINAL)[:1])):
+            origin = root.translate_coords(window, 0, 0)
+            return (origin.x, origin.y)
+        return None
 
-    def visible_point(match):
-        x, y = map(int, match.groups())
+    def visible(point, window_origin):
         if not path:
-            return " -"
-        with suppress(BadWindow):
+            return False
+        x, y = point
+        with suppress(BadWindow, BadDrawable):
             for parent, child in reversed(path):
                 topmost = parent.translate_coords(root, x, y).child
                 if topmost != child:
-                    # Menus can extend beyond the app window and bypass its frame.
-                    if parent == root and topmost and owned_popup(topmost):
-                        return match[0]
-                    return " -"
-            if left <= x < left + width and top <= y < top + height:
-                return match[0]
-        return " -"
+                    # Managed transients can be reparented inside a decoration frame.
+                    if window_origin and tuple(window_origin) != (left, top):
+                        while topmost:
+                            if popup_origin(topmost) == tuple(window_origin):
+                                return True
+                            topmost = topmost.translate_coords(root, x, y).child
+                    return False
+            return left <= x < left + width and top <= y < top + height
+        return False
 
-    filtered = re.sub(r" \((\d+), (\d+)\)$", visible_point, tree, flags=re.MULTILINE)
-    if filtered != tree or not focused:
-        return "Activate or uncover the target window and rerun ui() for click coordinates.\n" + filtered
-    return filtered
+    lines = []
+    obscured = False
+    for label, point, window_origin in tree:
+        if point:
+            if visible(point, window_origin):
+                label += f" ({point[0]}, {point[1]})"
+            else:
+                label += " -"
+                obscured = True
+        lines.append(label)
+    if obscured or not focused:
+        lines.insert(0, "Activate or uncover the target window and rerun ui() for click coordinates.")
+    return "\n".join(lines) or "No accessible elements in the app window."
 
 
 def ui(window=None, max_lines=100):
@@ -336,7 +350,10 @@ def ui(window=None, max_lines=100):
             return "The accessibility tree timed out."
         if result.returncode:
             return "The accessibility tree is unavailable."
-        return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, result.stdout.strip())
+        tree = json.loads(result.stdout)
+        if isinstance(tree, str):
+            return tree
+        return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
 
 
 @server.list_tools()

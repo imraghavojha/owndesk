@@ -163,20 +163,28 @@ def test_popup_coordinates():
         popup = root.create_window(50, 0, 100, 100, 0, X.CopyFromParent, override_redirect=True)
         popup.map()
         pid = connection.intern_atom("_NET_WM_PID")
-        tree = "target (10, 20)\nmenu (60, 20)\nsubmenu (140, 20)"
+        tree = [("target", (10, 20), (0, 0)), ("button", (60, 20), (0, 0)),
+                ("menu", (60, 20), (50, 0)), ("submenu", (140, 20), (50, 0))]
+        covered = "target (10, 20)\nbutton -\nmenu (60, 20)\nsubmenu (140, 20)"
 
         def filtered():
             return server.filter_ui_coordinates(connection, root, target, 10, (0, 0, 100, 100), True, tree)
 
         popup.change_property(pid, Xatom.CARDINAL, 32, [11])
-        assert filtered().endswith("target (10, 20)\nmenu -\nsubmenu -")
+        assert filtered().endswith("target (10, 20)\nbutton -\nmenu -\nsubmenu -")
         popup.change_property(pid, Xatom.CARDINAL, 32, [10])
-        assert filtered() == tree
+        assert filtered().endswith(covered)
         popup.delete_property(pid)
         popup.change_property(Xatom.WM_TRANSIENT_FOR, Xatom.WINDOW, 32, [target.id])
-        assert filtered() == tree
+        assert filtered().endswith(covered)
         popup.change_attributes(override_redirect=False)
-        assert filtered().endswith("target (10, 20)\nmenu -\nsubmenu -")
+        frame = root.create_window(48, 0, 105, 102, 0, X.CopyFromParent)
+        frame.map()
+        popup.reparent(frame, 2, 0)
+        popup.map()
+        assert filtered().endswith(covered)
+        popup.delete_property(Xatom.WM_TRANSIENT_FOR)
+        assert filtered().endswith("target (10, 20)\nbutton -\nmenu -\nsubmenu -")
 
 
 def test_prune(tmp):

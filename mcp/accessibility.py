@@ -87,13 +87,17 @@ def describe(node, state, role, name, coord_type, offset, screen):
     if not state.contains(Atspi.StateType.SENSITIVE) and not state.contains(Atspi.StateType.EDITABLE):
         flags.append("insensitive")
     component = node.get_component_iface()
-    coords = "-"
+    point = window_origin = None
     if component is not None:
         bounds = component.get_extents(coord_type)
         x = offset[0] + bounds.x + bounds.width // 2
         y = offset[1] + bounds.y + bounds.height // 2
         if bounds.width > 0 and bounds.height > 0 and 0 <= x < screen[0] and 0 <= y < screen[1]:
-            coords = f"({x}, {y})"
+            point = (x, y)
+            if coord_type == Atspi.CoordType.SCREEN:
+                with suppress(GLib.Error):
+                    local = component.get_extents(Atspi.CoordType.WINDOW)
+                    window_origin = (bounds.x - local.x, bounds.y - local.y)
     value = ""
     if role in {"text", "table cell"}:
         with suppress(GLib.Error):
@@ -103,7 +107,8 @@ def describe(node, state, role, name, coord_type, offset, screen):
     content = json.dumps(name[:160], ensure_ascii=False) if name else '""'
     if value and value != name:
         content += f" value={json.dumps(value, ensure_ascii=False)}"
-    return f"{role} {content} [{','.join(flags) or 'visible'}] {coords}"
+    label = f"{role} {content} [{','.join(flags) or 'visible'}]"
+    return label if point else label + " -", point, window_origin
 
 
 def tree(root, relative, origin, screen, max_lines):
@@ -117,7 +122,7 @@ def tree(root, relative, origin, screen, max_lines):
             break
         node, depth, ancestor_name = pending.pop()
         if node is None:
-            rows.append("  " * depth + "… (children truncated)")
+            rows.append(("  " * depth + "… (children truncated)", None, None))
             continue
         with suppress(GLib.Error):
             state = node.get_state_set()
@@ -127,8 +132,8 @@ def tree(root, relative, origin, screen, max_lines):
             name = node.get_name() or ""
             repeated_label = role in {"label", "image", "icon"} and name == ancestor_name
             if not repeated_label and (not rows or name or role not in CONTAINERS):
-                line = describe(node, state, role, name, coord_type, offset, screen)
-                rows.append("  " * depth + line)
+                line, point, window_origin = describe(node, state, role, name, coord_type, offset, screen)
+                rows.append(("  " * depth + line, point, window_origin))
                 depth += 1
                 ancestor_name = name
             if len(rows) < max_lines:
@@ -142,18 +147,18 @@ def tree(root, relative, origin, screen, max_lines):
                                reversed(descendants))
 
     if pending and max_lines > 1:
-        rows = rows[:max_lines - 1] + ["… (tree limit reached)"]
-    return "\n".join(rows) or "No accessible elements in the app window."
+        rows = rows[:max_lines - 1] + [("… (tree limit reached)", None, None)]
+    return rows
 
 
 def main():
     pid, focused, x, y, width, height, limit = map(int, sys.argv[1:-1])
     root, relative = find_window(connect(), pid, sys.argv[-1], focused, (x, y))
     if root is None:
-        print("No matching accessible window.")
+        print(json.dumps("No matching accessible window."))
     else:
         Atspi.set_timeout(120, 120)
-        print(tree(root, relative, (x, y), (width, height), limit))
+        print(json.dumps(tree(root, relative, (x, y), (width, height), limit)))
 
 
 if __name__ == "__main__":

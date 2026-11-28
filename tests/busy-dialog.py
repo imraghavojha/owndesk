@@ -1,5 +1,6 @@
 """Check window lookup while a GTK dialog's main loop is busy."""
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -24,7 +25,8 @@ def observe(worker, busy_seconds):
     while not reply.done():
         context.iteration(False)
         time.sleep(.001)
-    return reply.result()
+    rows = json.loads(reply.result())
+    return "\n".join(label for label, _, _ in rows) if isinstance(rows, list) else rows
 
 
 with ThreadPoolExecutor(1) as worker:
