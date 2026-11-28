@@ -158,7 +158,29 @@ def app_windows():
     return [row.split(maxsplit=5) for row in rows.splitlines() if len(row.split()) >= 5]
 
 
-def wait_window(app, pid, before, timeout):
+def launched_process(owner, pid):
+    if not owner:
+        return False
+    with suppress(ProcessLookupError, PermissionError, FileNotFoundError):
+        if os.getsid(owner) == pid:
+            return True
+        # A descendant can start a new session before mapping its window.
+        while owner > 1:
+            if owner == pid:
+                return True
+            stat = Path(f"/proc/{owner}/stat").read_bytes().rsplit(b")", 1)[1].split()
+            owner = int(stat[1])
+    return False
+
+
+def launcher_exited(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()[0] == b"Z"
+    except FileNotFoundError:
+        return True
+
+
+def app_classes(app):
     from gi.repository import Gio
     name = Path(app).name.removesuffix(".desktop")
     classes = {name.casefold()}
@@ -169,18 +191,25 @@ def wait_window(app, pid, before, timeout):
             classes.add(entry.get_startup_wm_class().casefold())
     if app == "chrome":
         classes.update(("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"))
+    return classes
+
+
+def wait_window(app, pid, before, timeout, *, new_only=False):
+    classes = app_classes(app)
     deadline = time.monotonic() + timeout
     previous = None
     while time.monotonic() < deadline:
-        candidates = []
+        matched = []
+        by_class = []
         for row in app_windows():
             xid, _, owner, wm_class = row[:4]
-            associated = False
-            if owner.isdigit() and int(owner):
-                with suppress(ProcessLookupError, PermissionError):
-                    associated = os.getsid(int(owner)) == pid
-            if associated or classes.intersection(wm_class.casefold().split(".")):
-                candidates.append((xid, row))
+            if new_only and xid in before:
+                continue
+            if owner.isdigit() and launched_process(int(owner), pid):
+                matched.append((xid, row))
+            elif classes.intersection(wm_class.casefold().split(".")):
+                by_class.append((xid, row))
+        candidates = matched or (by_class if launcher_exited(pid) else [])
         new = [candidate for candidate in candidates if candidate[0] not in before]
         targets = new or candidates
         if len(targets) == 1:
@@ -189,14 +218,13 @@ def wait_window(app, pid, before, timeout):
             if xid == previous and b"Map State: IsViewable" in info.stdout:
                 kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
                 if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
-                    print(" ".join(row))
-                    return
+                    return row
             previous = xid
         else:
             previous = None
         time.sleep(0.15)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
-    sys.exit(124)
+    return None
 
 
 def main():
@@ -211,8 +239,19 @@ def main():
             before = {row[0] for row in app_windows()} if wait != "accept" else set()
             command = launch_command(app, arguments)
             pid = request(Path(runtime), ["open-with-pid", os.getcwd(), *command])
-            if wait != "accept":
-                wait_window(app, pid, before, 15 if wait == "strict" else 3)
+            if wait == "accept":
+                print(pid)
+            else:
+                row = wait_window(app, pid, before, 15 if wait == "strict" else 3)
+                if row is None:
+                    sys.exit(124)
+                print(" ".join(row))
+        elif operation == "wait-window":
+            app, pid, timeout, *before = args
+            row = wait_window(app, int(pid), set(before), float(timeout), new_only=True)
+            if row is None:
+                sys.exit(124)
+            print(row[0])
         elif operation == "request":
             output = request(Path(args[0]), args[1:])
             if output:

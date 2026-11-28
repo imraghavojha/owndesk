@@ -66,19 +66,22 @@ def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
     before = window_lines() if wait else {}
-    checked(desktop_command("_launch", *argv, cwd=Path.home()))
+    result = desktop_command("_launch", *argv, cwd=Path.home())
+    checked(result)
     if not wait:
         return
 
-    deadline = time.monotonic() + wait
-    while True:
-        for xid, line in window_lines().items():
-            if xid not in before:
-                return line
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
-        time.sleep(min(0.1, remaining))
+    match = subprocess.run(
+        ["/usr/bin/python3", "-IB", SERVER_DIR.parent / "lib/apps.py", "wait-window",
+         argv[0], str(int(result.stdout)), str(wait), *(f"{xid:#010x}" for xid in before)],
+        capture_output=True,
+    )
+    if match.returncode != 124:
+        checked(match)
+        line = window_lines().get(int(match.stdout, 16))
+        if line is not None:
+            return line
+    return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
 
 
 def chrome_process():

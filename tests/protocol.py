@@ -113,16 +113,52 @@ def test_output_cap():
 def test_launch_wait():
     import server
 
-    with (patch.object(server, "desktop_command", return_value=subprocess.CompletedProcess([], 0)),
+    accepted = subprocess.CompletedProcess([], 0, b"42")
+    with (patch.object(server, "desktop_command", return_value=accepted),
+          patch.object(server.subprocess, "run") as match,
           patch.object(server, "window_lines") as read):
-        read.side_effect = [{1: "old"}, {1: "renamed"}, {2: "new [focused]", 1: "renamed"}]
-        assert server.launch("app") == "new [focused]"
+        match.return_value = subprocess.CompletedProcess([], 0, b"0x3")
+        read.side_effect = [{1: "old"}, {2: "reminder", 3: "editor [focused]"}]
+        assert server.launch("editor") == "editor [focused]"
+        assert match.call_args.args[0][-4:] == ["editor", "42", "15", "0x00000001"]
+        match.return_value = subprocess.CompletedProcess([], 124)
         read.side_effect = None
         read.return_value = {1: "old"}
         assert server.launch("app", wait=.01) == "old\nNo new app window appeared within 0.01 seconds."
         read.reset_mock()
+        match.reset_mock()
         assert server.launch("app", wait=0) is None
         read.assert_not_called()
+        match.assert_not_called()
+
+
+def test_window_match():
+    sys.path.insert(0, str(ROOT / "lib"))
+    import apps
+
+    # The editor forks a child in a separate session. A reminder from an
+    # unrelated process even reports the same class before the editor maps.
+    with subprocess.Popen(
+        [sys.executable, "-c", "import subprocess; p=subprocess.Popen(['sleep','10'], "
+         "start_new_session=True); print(p.pid, flush=True); p.wait()"],
+        stdout=subprocess.PIPE, start_new_session=True,
+    ) as editor:
+        child = int(editor.stdout.readline())
+        try:
+            reminder = ["0x1", "0", str(os.getpid()), "editor.Editor", "host"]
+            requested = ["0x2", "0", str(child), "custom.Editor", "host"]
+            mapped = subprocess.CompletedProcess([], 0, b"Map State: IsViewable")
+            with (patch.object(apps, "app_classes", return_value={"editor"}),
+                  patch.object(apps, "app_windows") as read,
+                  patch.object(apps.subprocess, "run", return_value=mapped)):
+                read.side_effect = [[reminder], [reminder], [reminder, requested], [reminder, requested]]
+                assert apps.wait_window("editor", editor.pid, set(), 2, new_only=True) == requested
+                read.side_effect = None
+                read.return_value = [reminder, requested]
+                with patch.object(apps, "launcher_exited", return_value=True):
+                    assert apps.wait_window("editor", 99999999, {"0x1"}, 2, new_only=True) == requested
+        finally:
+            os.kill(child, 15)
 
 
 def test_launch(tmp):
@@ -137,7 +173,8 @@ def test_launch(tmp):
             env = dict(os.environ, DISPLAY="")
             def open_app(*command):
                 return subprocess.run([*args, "open", tmp, "accept", *command], env=env, capture_output=True)
-            assert open_app("/usr/bin/touch", tmp / "launched").returncode == 0
+            accepted = open_app("/usr/bin/touch", tmp / "launched")
+            assert accepted.returncode == 0 and int(accepted.stdout) > 1
             for _ in range(100):
                 if (tmp / "launched").exists():
                     break
@@ -225,6 +262,7 @@ if __name__ == "__main__":
         test_chrome_deadline()
         test_output_cap()
         test_launch_wait()
+        test_window_match()
         test_launch(Path(work))
         test_popup_coordinates()
         test_prune(Path(work))
