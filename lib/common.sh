@@ -67,6 +67,7 @@ require_agent_control() {
     fi
 }
 
+# Hold this lock only to read or change allocation and reservation state; wait outside it.
 lock_desktops() {
     exec {desktop_lock}>"$manager_runtime/agent-desktops.lock"
     flock "$@" "$desktop_lock"
@@ -74,6 +75,12 @@ lock_desktops() {
 
 unlock_desktops() {
     exec {desktop_lock}>&-
+}
+
+lock_input() {
+    mkdir -p -- "$state"
+    exec {input_lock}>>"$state/input.lock"
+    flock -x "$@" "$input_lock"
 }
 
 desktop_stopping() {
@@ -110,6 +117,21 @@ live_desktops() {
         printf '%s\n' "${BASH_REMATCH[1]}"
     done <<< "$output"
     return 0
+}
+
+# A queued start owns a slot even before the unit becomes activating.
+occupied_desktops() {
+    local jobs running name type
+    jobs=$(userctl list-jobs --plain --no-legend 'agent-desktop@*.service') || return
+    running=$(live_desktops) || return
+    {
+        if [[ -n $running ]]; then printf '%s\n' "$running"; fi
+        while read -r _ name type _; do
+            if [[ $type == start && $name =~ ^agent-desktop@([a-f0-9]{12})\.service$ ]]; then
+                printf '%s\n' "${BASH_REMATCH[1]}"
+            fi
+        done <<< "$jobs"
+    } | sort -u
 }
 
 desktop_name() {

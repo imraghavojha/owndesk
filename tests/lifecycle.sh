@@ -16,12 +16,18 @@ userctl() {
     local file=$fixture/units/${!#} status=inactive
     if [[ -f $file ]]; then status=$(<"$file"); fi
     case $1 in
-        list-units) (cd "$fixture/units" && printf '%s\n' agent-desktop@*.service) ;;
+        list-units)
+            for file in "$fixture/units"/agent-desktop@*.service; do
+                if [[ -f $file && $(<"$file") != inactive ]]; then basename "$file"; fi
+            done ;;
         list-jobs)
-            if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi ;;
+            if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi
+            if [[ -e $fixture/queued && ${!#} == 'agent-desktop@*.service' ]]; then
+                echo "43 agent-desktop@$(<"$fixture/queued").service start waiting"
+            fi ;;
         is-active) [[ $status == active ]] ;;
         start)
-            echo activating > "$file"
+            if [[ -e $fixture/queued ]]; then echo inactive > "$file"; else echo activating > "$file"; fi
             if [[ $2 != --no-block ]]; then
                 while [[ $(<"$file") == activating ]]; do sleep 0.1; done
             fi ;;
@@ -29,7 +35,7 @@ userctl() {
             if [[ $* == *'-p Job'* ]]; then
                 echo "ActiveState=$status"
                 if [[ $* == *'-p InvocationID'* ]]; then echo InvocationID=fixture; fi
-                if [[ $status == activating || $status == deactivating ]]; then echo Job=42; else echo Job=; fi
+                if [[ $status == activating || $status == deactivating || -e $fixture/queued ]]; then echo Job=42; else echo Job=; fi
             elif [[ $* == *'-p InvocationID'* ]]; then
                 echo fixture
             else
@@ -89,6 +95,7 @@ AGENT_DESKTOP_EXPECTED_LEASE=$(stat -c '%d:%i' -- "$lease")
 export AGENT_DESKTOP_EXPECTED_LEASE
 echo active > "$unit"
 cold_unit=$fixture/units/agent-desktop@$cold.service
+echo "$cold" > "$fixture/queued"
 AGENT_DESKTOP_ID=cold timeout 15 "$cli" start > "$fixture/start.log" &
 starter=$!
 trap 'echo active > "$cold_unit"; wait "$starter" || true; rm -rf -- "$fixture"' EXIT
@@ -96,16 +103,51 @@ for ((i=0; i<100; i++)); do
     [[ -s $cold_unit ]] && break
     sleep 0.05
 done
-[[ $(<"$cold_unit") == activating ]]
+[[ $(<"$cold_unit") == inactive ]]
 AGENT_DESKTOP_ID=healthy "$cli" _guard
 status=0
 AGENT_DESKTOP_ID=third "$cli" start --wait 0 || status=$?
 [[ $status == 124 ]]
-echo active > "$cold_unit"
+echo activating > "$fixture/next-state"
+mv "$fixture/next-state" "$cold_unit"
+rm "$fixture/queued"
+AGENT_DESKTOP_ID=healthy "$cli" _guard
+status=0
+AGENT_DESKTOP_ID=third "$cli" start --wait 0 || status=$?
+[[ $status == 124 ]]
+echo active > "$fixture/next-state"
+mv "$fixture/next-state" "$cold_unit"
 wait "$starter"
 trap 'rm -rf -- "$fixture"' EXIT
 [[ $(<"$fixture/start.log") == DISPLAY=:20* ]]
-echo 'PASS an activating desktop reserves its slot while another worker runs'
+echo 'PASS a queued or activating desktop reserves its slot while another worker runs'
+
+cat > "$fixture/lib/apps.py" <<'PYREC'
+from pathlib import Path
+import os
+import sys
+import time
+
+assert sys.argv[-1] == "record-stop"
+directory = Path(os.environ["fixture"])
+(directory / "finalizing").touch()
+while not (directory / "finalized").exists():
+    time.sleep(.05)
+PYREC
+AGENT_DESKTOP_ID=cold timeout 12 "$cli" record stop &
+recorder=$!
+trap 'touch "$fixture/finalized"; wait "$recorder" || true; rm -rf -- "$fixture"' EXIT
+for ((i=0; i<100; i++)); do
+    [[ -e $fixture/finalizing ]] && break
+    sleep 0.05
+done
+[[ -e $fixture/finalizing ]]
+AGENT_DESKTOP_ID=healthy "$cli" _guard
+kill -0 "$recorder"
+touch "$fixture/finalized"
+wait "$recorder"
+trap 'rm -rf -- "$fixture"' EXIT
+echo 'PASS a worker guards its desktop while another recorder is finalizing'
 
 touch "$fixture/slow-stop"
 for args in stop "_reap --only $cold"; do

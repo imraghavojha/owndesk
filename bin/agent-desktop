@@ -159,7 +159,7 @@ lock_desktop_slot() {
         if userctl is-active --quiet "$unit"; then return; fi
 
         cap=$(desktop_cap)
-        running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
+        running=$(occupied_desktops) || die 'Cannot list desktops from the systemd user manager.'
         # A caller can join its own pending start even at capacity.
         if [[ $'\n'$running$'\n' == *$'\n'"$token"$'\n'* ]]; then return; fi
         occupied=()
@@ -167,6 +167,7 @@ lock_desktop_slot() {
             mapfile -t occupied <<< "$running"
         fi
         if (( ${#occupied[@]} < cap )); then return; fi
+        unlock_desktops
         if [[ -z $wait_seconds ]]; then
             log "All $cap desktop slots are busy. Run \`agent-desktop start --wait 900\` to queue (do not stop other agents' desktops)."
             exit 1
@@ -184,7 +185,6 @@ lock_desktop_slot() {
             log "Waiting for a desktop slot. Running desktops: $holders"
             next_notice=$((SECONDS + 60))
         fi
-        unlock_desktops
         sleep "$((remaining < 5 ? remaining : 5))"
     done
 }
@@ -197,23 +197,19 @@ start_desktop() {
         printf '%s\n' "$thread_id" > "$state/thread-id"
     fi
     if ! userctl is-active --quiet "$unit"; then
-        local properties reserved=false failure="Could not start the desktop. See journalctl --user -u $unit."
+        local properties failure="Could not start the desktop. See journalctl --user -u $unit."
         userctl start --no-block "$unit" || die "$failure"
+        unlock_desktops
         while :; do
             properties=$(userctl show -p ActiveState -p Job "$unit") || die "$failure"
             case $'\n'$properties$'\n' in
                 *$'\nActiveState=active\n'*) break ;;
                 *$'\nJob=\n'*) die "$failure" ;;
-                *$'\nActiveState=activating\n'*)
-                    # live_desktops now counts this unit against the cap.
-                    if ! "$reserved"; then unlock_desktops; reserved=true; fi ;;
             esac
             sleep 0.2
         done
-        if "$reserved"; then
-            lock_desktops
-            if desktop_stopping || ! userctl is-active --quiet "$unit"; then die "$failure"; fi
-        fi
+        lock_desktops
+        if desktop_stopping || ! userctl is-active --quiet "$unit"; then die "$failure"; fi
     fi
     load_display || die "Desktop $token is missing its private display or D-Bus session."
     touch -- "$runtime/lease"
@@ -310,42 +306,6 @@ fi
 digest=$(printf '%s' "$thread_id" | sha256sum)
 select_desktop "${digest:0:12}"
 
-case $verb in
-    handoff-active) lock_desktops; handoff_pending; exit 0 ;;
-    release) lock_desktops; release_handoff; exit 0 ;;
-    wait-release) wait_release "${2:-}"; exit 0 ;;
-    _guard)
-        lock_desktops -w 5 || die 'Could not lock desktop allocation.'
-        [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
-            die 'The worker must supply the private desktop lease.'
-        if ! (require_current_desktop) || ! load_display || [[ $DISPLAY != "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]; then
-            log 'The private desktop lease or display changed. Reconnect MCP.'
-            exit 4
-        fi
-        require_agent_control
-        if [[ $# == 1 ]]; then
-            [[ $1 == "$PPID" ]] || die 'Only the calling desktop worker can join the cgroup.'
-            join_desktop_cgroup "$1"
-        fi
-        exit 0
-        ;;
-esac
-
-if [[ $verb == stop ]]; then
-    lock_desktops
-    active_state=$(userctl show -p ActiveState --value "$unit") || die 'Cannot query the systemd user manager.'
-    case $active_state in
-        active|activating|reloading|deactivating)
-            [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
-                die "Desktop token collision or missing ID map for $token"
-            [[ ! -f $runtime/lease ]] || touch -- "$runtime/lease"
-            stop_desktop
-            ;;
-    esac
-    printf 'Stopped %s (%s).\n' "$thread_id" "$token"
-    exit 0
-fi
-
 # A takeover takes the batch lock before input and allocation. Python can still
 # call CLI input helpers inside a batch because they only use the input lock.
 if [[ $verb == handoff ]]; then
@@ -358,17 +318,51 @@ fi
 # Always acquire input before the allocation lock. CLI input retains its
 # descriptor until the command exits, including an exec of a Python helper.
 case $verb in
-    handoff|shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch)
-        mkdir -p -- "$state"
-        exec {input_lock}>>"$state/input.lock"
-        if [[ $verb == handoff ]]; then
-            flock -x -w 30 "$input_lock" ||
-                die 'Desktop input is still running. Retry the takeover after it finishes.'
-        else
-            flock -x "$input_lock" || die 'Could not lock desktop input.'
-        fi
+    handoff)
+        lock_input -w 30 || die 'Desktop input is still running. Retry the takeover after it finishes.'
+        ;;
+    shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch|_guard|record|release|handoff-active|stop)
+        lock_input || die 'Could not lock desktop input.'
         ;;
 esac
+
+case $verb in
+    handoff-active) handoff_pending; exit 0 ;;
+    release) release_handoff; exit 0 ;;
+    wait-release) wait_release "${2:-}"; exit 0 ;;
+    _guard)
+        lock_desktops -w 5 || die 'Could not lock desktop allocation.'
+        [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
+            die 'The worker must supply the private desktop lease.'
+        if ! (require_current_desktop) || ! load_display || [[ $DISPLAY != "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]; then
+            log 'The private desktop lease or display changed. Reconnect MCP.'
+            exit 4
+        fi
+        unlock_desktops
+        require_agent_control
+        if [[ $# == 1 ]]; then
+            [[ $1 == "$PPID" ]] || die 'Only the calling desktop worker can join the cgroup.'
+            join_desktop_cgroup "$1"
+        fi
+        exit 0
+        ;;
+esac
+
+if [[ $verb == stop ]]; then
+    lock_desktops
+    properties=$(userctl show -p ActiveState -p Job "$unit") || die 'Cannot query the systemd user manager.'
+    if [[ $'\n'$properties$'\n' == *$'\nJob=\n'* &&
+          $properties =~ ActiveState=(inactive|failed) ]]; then
+        unlock_desktops
+    else
+        [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
+            die "Desktop token collision or missing ID map for $token"
+        [[ ! -f $runtime/lease ]] || touch -- "$runtime/lease"
+        stop_desktop
+    fi
+    printf 'Stopped %s (%s).\n' "$thread_id" "$token"
+    exit 0
+fi
 
 wait_seconds=''
 if [[ $verb == start && ${1:-} == --wait ]]; then
@@ -382,31 +376,32 @@ else
     lock_desktop_slot "$wait_seconds"
 fi
 [[ -n $current_lease ]] || start_desktop
+if [[ $verb == handoff ]]; then
+    current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
+fi
+unlock_desktops
 case $verb in
     shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch) require_agent_control ;;
     record) [[ $1 != start ]] || require_agent_control ;;
 esac
-[[ $verb == @(handoff|record|_launch) ]] || unlock_desktops
 case $verb in
     start) describe_desktop ;;
     status) describe_desktop; printf 'Desktop %s (%s), lease renewed.\n' "$thread_id" "$token" ;;
     handoff)
-        if "$handoff_wait"; then
-            current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
-        fi
         start_handoff "$handoff_view_only" "$handoff_reason"
         if "$handoff_wait"; then
             waiting_handoff_id=$(current_handoff_id) || handoff_listener_stopped
         fi
-        unlock_desktops
         exec {input_lock}>&- {batch_lock}>&-
         if "$handoff_wait"; then
             wait_status=0
             wait_release "$handoff_timeout" "$waiting_handoff_id" || wait_status=$?
             if (( wait_status == 2 )); then handoff_listener_stopped; fi
             if (( wait_status != 0 )); then exit "$wait_status"; fi
+            lock_input || die 'Could not lock desktop input.'
             lock_desktops -w 2 || die 'Could not lock desktop allocation.'
             AGENT_DESKTOP_EXPECTED_LEASE=$current_lease require_current_desktop
+            unlock_desktops
             require_agent_control
             shot
         fi

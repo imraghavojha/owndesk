@@ -94,7 +94,9 @@ start_handoff() {
             die 'Could not verify that screen recording stopped. The handoff was not started.'
         if [[ -n $recording_path ]]; then log "Screen recording stopped: $recording_path"; fi
 
+        lock_desktops
         port=$(allocate_handoff_port) || die 'Could not allocate a handoff port.'
+        unlock_desktops
         url="http://127.0.0.1:$port/vnc.html?autoconnect=1&resize=scale&reconnect=1$view_only"
 
         read -r id < /proc/sys/kernel/random/uuid || die 'Could not generate a handoff ID.'
@@ -121,7 +123,7 @@ start_handoff() {
             stop_handoff
             die "Websockify did not listen on 127.0.0.1:$port. See journalctl --user -u $handoff_unit."
         fi
-        if [[ -n ${current_lease:-} && $(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) != "$current_lease" ]]; then
+        if desktop_stopping || [[ $(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) != "$current_lease" ]]; then
             stop_handoff
             die 'The private desktop changed before the handoff was ready.'
         fi
@@ -163,32 +165,29 @@ handoff_listener_stopped() {
     exit 2
 }
 
-wait_release() {
+wait_release() (
     local deadline=-1 delay remaining id=${2:-}
     if [[ -n $1 ]]; then
         deadline=$((SECONDS + 10#$1))
     fi
-    if [[ -z $id && -r $runtime/last-handoff ]]; then id=$(current_handoff_id); fi
     while :; do
+        remaining=$((deadline - SECONDS))
+        if (( deadline < 0 )); then lock_input; else
+            lock_input -w "$((remaining > 0 ? remaining : 0))" -E 124 || return "$?"
+        fi
+        if [[ -z $id && -r $runtime/last-handoff ]]; then id=$(current_handoff_id); fi
         if [[ -n $id ]]; then
             # A release and a replacement can both happen between polls.
-            # Check the marker and listener together under the allocation lock.
-            remaining=$((deadline - SECONDS))
-            if (( deadline < 0 )); then lock_desktops; else
-                lock_desktops -w "$((remaining > 0 ? remaining : 0))" -E 124 || return "$?"
-            fi
             if [[ -f $state/handoff-releases/$id ]]; then
-                unlock_desktops
                 return 0
             fi
             if ! handoff_active || [[ $(current_handoff_id) != "$id" ]]; then
-                unlock_desktops
                 return 2
             fi
-            unlock_desktops
         elif ! handoff_active; then
             return 0
         fi
+        exec {input_lock}>&-
         delay=2
         if (( deadline >= 0 )); then
             remaining=$((deadline - SECONDS))
@@ -197,18 +196,20 @@ wait_release() {
         fi
         sleep "$delay"
     done
-}
+)
 
 list_handoffs() {
     local running name found=0
-    lock_desktops
     running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
     while read -r name; do
         [[ -n $name ]] || continue
         select_desktop "$name"
-        handoff_active || continue
-        handoff_info "$(desktop_name "$token")"
-        found=1
+        lock_input || die 'Could not lock desktop input.'
+        if handoff_active; then
+            handoff_info "$(desktop_name "$token")"
+            found=1
+        fi
+        exec {input_lock}>&-
     done <<< "$running"
     if (( ! found )); then
         printf 'No active handoffs.\n'
