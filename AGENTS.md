@@ -24,7 +24,7 @@ Verify the result by reading it back: reopen or parse the saved file, or reload 
 
 Use shell lifecycle commands with the same thread ID.
 Run `agent-desktop shot` for a PNG path and dimensions.
-Capture a demo with `agent-desktop record start`, then `agent-desktop record stop`. Use the validated MP4 path it prints.
+Capture a demo with `agent-desktop record start`, then `agent-desktop record stop`. Use the validated MP4 path it prints. Recording alone does not keep the desktop alive: keep working or stop within 30 minutes.
 Stop recording before a login or private entry.
 Run `agent-desktop handoff --wait --timeout 1800 "public reason"` in a streaming shell.
 Send the URL and reason immediately. `--view-only` sets a viewer preference the human can turn off.

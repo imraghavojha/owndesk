@@ -11,7 +11,7 @@
 Each agent thread gets a private desktop and one MCP tool, `python`. The agent sends code, and the variables persist between calls:
 
 ```python
-log(launch("galculator"))   # (optional) 0x01600003 "Galculator" "galculator" 316x329+482+263 [focused]
+log(launch("galculator"))   # any installed app; 0x01600003 "Galculator" "galculator" 316x329+482+263 [focused]
 pyautogui.write("12*34\n")
 log(ui())                   # the app's controls as text, including the display: 408
 page = browser()            # Playwright page in this desktop's own Chrome
@@ -54,7 +54,7 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 agent thread → python tool → its own TigerVNC + XFCE desktop ← human in noVNC
 ```
 
-The first tool call starts a systemd user service with its own display, session bus, clipboard and Chrome profile. Every five minutes the reaper stops desktops idle for 30 minutes and deletes profiles unused for seven days. `agent-desktop handoff` gives a human a noVNC link and pauses the agent until `agent-desktop release`.
+The first tool call starts a systemd user service with its own display, session bus, clipboard and Chrome profile. Every five minutes the reaper stops desktops idle for 30 minutes and deletes profiles unused for seven days. `agent-desktop handoff` gives a human a noVNC link and pauses the agent. From another terminal, `agent-desktop handoffs` lists them, and `AGENT_DESKTOP_ID=<id> agent-desktop release` returns control.
 
 The design follows OpenAI's [code-execution recipe](https://developers.openai.com/api/docs/guides/tools-computer-use-integration#expose-a-code-execution-tool) for computer use and the [OSWorld](https://github.com/xlang-ai/OSWorld) PyAutoGUI action space.
 
