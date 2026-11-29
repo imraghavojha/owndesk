@@ -258,6 +258,17 @@ def test_prune(tmp):
         prune(alias, tmp, 7, False)
     assert {p.name for p in root.iterdir()} == {*tokens[1:5], tokens[6], "ffffffffffff", "other"}
 
+    # A detached tree that failed to delete is retried by the next run.
+    stuck = root / ".prune-stuck" / "cache"
+    stuck.mkdir(parents=True)
+    (stuck / "old").touch()
+    stuck.chmod(0o555)
+    prune(root, tmp, 7, False)
+    assert (stuck / "old").exists()
+    stuck.chmod(0o755)
+    prune(root, tmp, 7, False)
+    assert not (root / ".prune-stuck").exists()
+
 
 if __name__ == "__main__":
     with TemporaryDirectory() as work:

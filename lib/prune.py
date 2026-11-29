@@ -32,6 +32,11 @@ def prune(root, runtime, days, dry_run):
     count = 0
     root = root.resolve()
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
+    if not dry_run and root.is_dir():
+        # Finish deletions an earlier run detached but could not complete.
+        for leftover in root.glob(".prune-*"):
+            if leftover.is_dir() and not leftover.is_symlink():
+                shutil.rmtree(leftover, ignore_errors=True)
     for path in sorted(root.iterdir()) if root.is_dir() else ():
         if not re.fullmatch("[a-f0-9]{12}", path.name) or path.is_symlink() or not path.is_dir():
             continue
@@ -69,7 +74,8 @@ def prune(root, runtime, days, dry_run):
                     retired.rmdir()
                     raise
         if not dry_run:
-            shutil.rmtree(retired)
+            # A tree that cannot be removed now stays detached and is retried next run.
+            shutil.rmtree(retired, ignore_errors=True)
         print(path)
         count += 1
     print(f"{'Would remove' if dry_run else 'Removed'} {count} profile(s).")
