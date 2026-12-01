@@ -6,7 +6,7 @@
 
 <p align="center">Every AI agent gets its own Linux desktop.</p>
 
-<p align="center"><img src="assets/demo.gif" width="720" alt="Four agents working at once on one laptop, each on its own desktop: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 3.5x."></p>
+<p align="center"><img src="assets/demo.gif" width="720" alt="Four agents working at the same time on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>
 
 Each agent thread gets a private desktop and one MCP tool, `python`. The agent sends code, and the variables persist between calls:
 
