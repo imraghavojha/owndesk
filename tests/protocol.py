@@ -19,6 +19,8 @@ from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
 from mcp.types import CancelledNotification, CancelledNotificationParams, ClientNotification
 from PIL import Image
+from Xlib import X
+from Xlib.display import Display
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,6 +61,14 @@ def gone(pid):
 
 
 async def protocol(tmp):
+    # This connection also keeps the X server from resetting between workers.
+    observer = Display()
+
+    def held():
+        """Whether any key, and the left button, are down on the test display."""
+        keys = any(observer.query_keymap())
+        return keys, bool(observer.screen().root.query_pointer().mask & X.Button1Mask)
+
     for name in ("server.py", "worker.py"):
         (tmp / "mcp").mkdir(exist_ok=True)
         shutil.copy(ROOT / "mcp" / name, tmp / "mcp" / name)
@@ -151,11 +161,12 @@ esac
 
     # A call past the deadline kills the worker group and keeps the desktop.
     async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="4") as session:
-        block, = await call(session, "import os, subprocess; value = 1; "
+        block, = await call(session, "import os, subprocess; value = 1; pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
                             "child = subprocess.Popen(['sleep', '60']); log(os.getpid(), child.pid)")
         pid, child = map(int, block.text.split())
+        assert held() == (True, True)
         started = time.monotonic()
-        block, = await call(session, "pyautogui.keyDown('ctrl'); time.sleep(30)", error=True)
+        block, = await call(session, "time.sleep(30)", error=True)
         assert time.monotonic() - started < 7
         assert block.text == ("The call ran longer than 4 s and was stopped. Python variables were reset. "
                               "The desktop and its apps are still running. Split long waits across calls."), block.text
@@ -165,9 +176,9 @@ esac
                 break
             await asyncio.sleep(.02)
         assert gone(child)
-        block, = await call(session, "from Xlib.display import Display\n"
-                            "log('value' in globals(), any(Display().query_keymap()))")
-        assert block.text == "False False\n", block.text  # The held key was released.
+        assert held() == (False, False)  # The stopped call's key and button were released.
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == "False\n", block.text
 
     # The same deadline covers a desktop that is slow to start.
     (tmp / "slow-env").touch()
@@ -200,8 +211,9 @@ esac
         request = session._request_id
         pending = asyncio.create_task(call(
             session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
-                     f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+                     f"pyautogui.keyDown('ctrl'); time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
         await asyncio.sleep(0.5)
+        assert held()[0]
         await session.send_notification(ClientNotification(CancelledNotification(
             params=CancelledNotificationParams(requestId=request, reason="test"))))
         try:
@@ -211,7 +223,7 @@ esac
         else:
             raise AssertionError("The cancelled call returned a result.")
         await asyncio.sleep(1.5)
-        assert not marker.exists() and not child.exists()
+        assert not marker.exists() and not child.exists() and held() == (False, False)
         block, = await call(session, "log(2)")
         assert block.text == "The Python worker stopped. Python variables were reset.\n2\n", block.text
 
@@ -256,8 +268,9 @@ esac
             front = int(block.text)
             pending = asyncio.create_task(call(
                 session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
-                         f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+                         f"pyautogui.keyDown('ctrl'); time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
             await asyncio.sleep(0.5)
+            assert held()[0]
             os.kill(front, signal.SIGTERM)
             await asyncio.wait_for(pending, 3)
     except KeyboardInterrupt:
@@ -265,7 +278,7 @@ esac
     except BaseException:
         pass  # The transport closes underneath the client.
     await asyncio.sleep(1.5)
-    assert front and gone(front) and not marker.exists() and not child.exists()
+    assert front and gone(front) and not marker.exists() and not child.exists() and held() == (False, False)
 
 
 def test_chrome_deadline():

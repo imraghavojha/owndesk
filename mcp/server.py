@@ -303,6 +303,8 @@ def terminate(signum, _frame):
             os.killpg(process.pid, signal.SIGKILL)
         except (ProcessLookupError, PermissionError):
             pass
+        if active is not None:
+            release_input()
     os._exit(128 + signum)
 
 
@@ -317,9 +319,6 @@ async def main():
         if process is not None:
             # A running call sees the worker exit and releases its thread.
             kill_worker_group(process)
-            if calls.acquire(blocking=False):
-                stop_worker()
-                calls.release()
 
 
 if __name__ == "__main__":

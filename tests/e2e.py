@@ -122,6 +122,17 @@ async def run(work):
         async with client(server, ids[1]) as reattached:
             await call(reattached, f"assert {tokens[1]!r} in windows().splitlines()[0]; "
                        "page = browser(); assert page.locator('input').input_value() == 'owndesk'")
+        # The documented takeover: a recording ends first, and the wait returns a screenshot.
+        cli(1, "record", "start")
+        env = dict(os.environ, T3CODE_THREAD_ID=ids[1])
+        env.pop("AGENT_DESKTOP_ID", None)
+        waiter = subprocess.Popen([release / "bin/agent-desktop", "handoff", "--wait", "--timeout", "60", "Second takeover"],
+                                  env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        assert "vnc.html" in waiter.stdout.readline()
+        cli(1, "release")
+        shot, notes = waiter.communicate(timeout=30)
+        assert waiter.returncode == 0 and re.search(r"\.png 1280x800$", shot.strip()), (shot, notes)
+        assert "Screen recording stopped:" in notes, notes
         cli(1, "stop")
         assert all(not path.exists() for path in groups)
     finally:

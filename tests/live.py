@@ -193,8 +193,6 @@ async def login_checks(port):
     async with client(server, seeded) as s:
         out = text(await call(s, f"page = browser(); page.goto('http://127.0.0.1:{port}/show'); log(page.inner_text('body'))"))
         assert "owndesk_seed=yes" in out, out
-    profile = DATA / token(seeded) / "chrome"
-    junk = [p.name for p in profile.iterdir() if p.name.startswith("Singleton")]
     ok(f"a new desktop's Chrome sends the saved cookie ({out.strip()}); profile copied")
     cli(seeded, "stop")
     assert not [p for p in (DATA / token(login) / "chrome").iterdir() if p.name.startswith("Singleton")]
