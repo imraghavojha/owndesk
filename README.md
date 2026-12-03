@@ -8,7 +8,7 @@
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Four agents on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>
 
-Each agent thread gets a private desktop and one MCP tool, `python`. It reads apps and pages as text and takes a screenshot only when asked. Variables persist between calls:
+Each thread gets one MCP tool, `python`. It reads apps and pages as text and takes a screenshot only when asked. Variables persist between calls:
 
 ```python
 log(launch("galculator"))   # any installed app
