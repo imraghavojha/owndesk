@@ -38,7 +38,7 @@ export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to
 ./install.sh --print-register
 ```
 
-Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. With another client, set a unique one per session and start it inside your user manager:
+Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
 
 ```sh
 T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scope -- codex

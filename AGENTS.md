@@ -10,6 +10,7 @@ Outside a thread, give shell commands a unique `AGENT_DESKTOP_ID`.
 
 `log(launch("app", *args, wait=15))` returns the new window’s line, or the current windows and a timeout note. Use `wait=0` for commands without a window.
 Read native controls with `log(ui())`. Pass a window ID to inspect another window.
+Bring an open window forward with `subprocess.run(["wmctrl", "-ia", WINDOW_ID])`, then check `windows()`.
 For private web work use `page = browser()`. Prefer text, role and label locators. Read one region, such as a dialog, with `page.locator(...).aria_snapshot()`.
 Check responsive layouts with `page.set_viewport_size(...)` and `page.evaluate(...)` to measure overflow.
 Read visual states with `pyautogui.pixel(x, y)` or sample a saved `screenshot()`. For blinking lights, sample until both phases appear or a deadline expires.
