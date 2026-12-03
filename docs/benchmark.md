@@ -4,7 +4,7 @@ Run on a 2-core Dell XPS between 22 and 28 November 2026, before the code was ex
 
 ## Process
 
-1. **Cua Driver behind a custom wrapper.** The first build put Cua Driver behind a wrapper that grew to 4,500 lines. On this private X11 desktop a screenshot, click, type, screenshot round trip took about 3.5 s through Cua against about 0.7 s with plain XTEST, and Codex dropped many of the screenshots the wrapper returned.
+1. **Cua Driver behind a custom wrapper.** The first build put Cua Driver behind a wrapper that grew to 4,500 lines. On this private X11 desktop a screenshot, click, type, screenshot round trip took about 3.5 s through Cua against about 0.7 s with plain XTEST, and many of the screenshots the wrapper returned never reached the model.
 2. **Bake-off.** Six tool designs, each in up to two Codex tool modes, on six tasks: web form, Obsidian notes, Galculator, Calc to PDF, schedule, budget.
 3. **Text reads.** The winning tool then gained `browser()`, `ui()` and `windows()`, and the two releases were compared on eight tasks.
 
@@ -19,7 +19,7 @@ Run on a 2-core Dell XPS between 22 and 28 November 2026, before the code was ex
 | Cua computer-server | 17 | 487k | 24.5 |
 | Custom Cua wrapper † | 4 | 261k | 8 |
 
-† Codex dropped many of the screenshots these two returned, so their scores partly reflect the client.
+† At least 208 of the stock driver's screenshots and 68 of the wrapper's never reached the model, so these scores partly reflect the client.
 
 The `python` row is the configuration that shipped. Every other row is that design's better Codex tool mode. The first version of the `python` tool scored 26, and the shipped version scored 29 with a Codex setting that was not kept.
 

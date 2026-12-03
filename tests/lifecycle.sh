@@ -22,6 +22,11 @@ userctl() {
             done ;;
         list-jobs)
             if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi
+            if [[ ${!#} == 'agent-desktop@*.service' ]]; then
+                for file in "$fixture/units"/agent-desktop@*.service; do
+                    if [[ -f $file && $(<"$file") == deactivating ]]; then echo "42 ${file##*/} stop running"; fi
+                done
+            fi
             if [[ -e $fixture/queued && ${!#} == 'agent-desktop@*.service' ]]; then
                 echo "43 agent-desktop@$(<"$fixture/queued").service start waiting"
             fi ;;
@@ -172,7 +177,7 @@ for args in stop "_reap --only $cold"; do
     AGENT_DESKTOP_ID=healthy "$cli" _guard
     for id in third cold; do
         status=0
-        AGENT_DESKTOP_ID=$id "$cli" start --wait 0 || status=$?
+        AGENT_DESKTOP_ID=$id timeout 5 "$cli" start --wait 0 || status=$?
         [[ $status == 124 ]]
     done
     kill -0 "$stopper"
@@ -336,7 +341,52 @@ pool one=2000 two=1000
 start_new
 running one
 stopped two
+pool one=1000 two=2000
+start_new
+stopped one
+running two
 echo 'PASS eviction stops the desktop with the oldest lease'
+
+# A desktop that is recording, or whose launcher does not answer, keeps its slot.
+answer() { # ID REPLY_JSON DELAY
+    python3 - "$fixture/agent-desktop-${tokens[$1]}/apps.sock" "$2" "$3" <<'PY' &
+import socket, sys, time
+path, reply, delay = sys.argv[1], sys.argv[2], float(sys.argv[3])
+with socket.socket(socket.AF_UNIX) as server:
+    server.bind(path)
+    server.listen()
+    while True:
+        client, _ = server.accept()
+        with client:
+            client.makefile().readline()
+            time.sleep(delay)
+            try:
+                client.sendall(reply.encode() + b"\n")
+            except OSError:
+                pass
+PY
+    holders+=("$!")
+    until [[ -S $fixture/agent-desktop-${tokens[$1]}/apps.sock ]]; do sleep 0.05; done
+}
+cp lib/apps.py "$fixture/lib/"
+for reply in '{"output":"/recordings/demo.mp4"} 0' '{"output":""} 5' '{"error":"busy"} 0'; do
+    read -r json delay <<< "$reply"
+    pool one=1 two=1
+    connect two
+    answer one "$json" "$delay"
+    busy
+    running one
+    disconnect
+    rm -f -- "$fixture/agent-desktop-${tokens[one]}/apps.sock"
+done
+pool one=1 two=1
+connect two
+answer one '{"output": ""}' 0
+start_new
+stopped one
+disconnect
+rm -f -- "$fixture/agent-desktop-${tokens[one]}/apps.sock"
+echo 'PASS eviction spares a recording desktop and one whose launcher does not answer'
 
 # A second command of a thread whose start is already pending takes no further slot.
 pool one=1 two=1
@@ -393,6 +443,20 @@ seed "$seeded"
 (( $(date +%s%N) - before >= 1000000000 ))
 [[ $(<"$target/Default/Network/Cookies") == changed ]]
 wait
+# The login desktop does not start while a copy of its profile is still running.
+await() { # TOKEN
+    bash -c 'set -euo pipefail
+        source "$fixture/lib/common.sh"
+        eval "$(sed -n "/^await_profile_copies() (/,/^)/p" "$fixture/lib/session" | sed "s/-w 30/-w 1/")"
+        select_desktop "$1"
+        await_profile_copies' _ "$1"
+}
+(exec 7>>"$fixture/data/$login/seed.lock"; flock -s 7; sleep 3) &
+until ! flock -xn "$fixture/data/$login/seed.lock" true; do sleep 0.05; done
+if await "$login"; then exit 1; fi
+await "$seeded"
+wait
+await "$login"
 echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
 
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do

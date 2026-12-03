@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.shared.exceptions import McpError
+from mcp.types import CancelledNotification, CancelledNotificationParams, ClientNotification
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +178,56 @@ esac
         (tmp / "slow-env").unlink()
         block, = await call(session, "log(1)")
         assert block.text == "1\n", block.text
+
+    # A cancelled call stops its code. The session keeps working with a new worker.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "log(1)")
+        marker = tmp / "cancelled"
+        request = session._request_id
+        pending = asyncio.create_task(call(session, f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+        await asyncio.sleep(0.5)
+        await session.send_notification(ClientNotification(CancelledNotification(
+            params=CancelledNotificationParams(requestId=request, reason="test"))))
+        try:
+            await pending
+        except McpError:
+            pass
+        else:
+            raise AssertionError("The cancelled call returned a result.")
+        await asyncio.sleep(1.5)
+        assert not marker.exists()
+        block, = await call(session, "log(2)")
+        assert block.text == "The Python worker stopped. Python variables were reset.\n2\n", block.text
+
+    # A queued call shares its deadline with the time it spent waiting.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="3") as session:
+        await call(session, "log(1)")
+        first = asyncio.create_task(call(session, "time.sleep(2.5); log('first')"))
+        await asyncio.sleep(0.2)
+        started = time.monotonic()
+        block, = await call(session, "time.sleep(1); log('second')", error=True)
+        assert time.monotonic() - started < 3.6
+        assert block.text.startswith("The call ran longer than 3 s and was stopped."), block.text
+        block, = await first
+        assert block.text == "first\n", block.text
+
+    # SIGTERM to the front takes the running code down with it.
+    marker = tmp / "terminated"
+    front = None
+    try:
+        async with client(server, "protocol-test", HOME=str(tmp)) as session:
+            block, = await call(session, "import os; log(os.getppid())")
+            front = int(block.text)
+            pending = asyncio.create_task(call(session, f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+            await asyncio.sleep(0.5)
+            os.kill(front, signal.SIGTERM)
+            await asyncio.wait_for(pending, 3)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        pass  # The transport closes underneath the client.
+    await asyncio.sleep(1.5)
+    assert front and gone(front) and not marker.exists()
 
 
 def test_chrome_deadline():

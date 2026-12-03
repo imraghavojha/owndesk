@@ -32,6 +32,8 @@ worker_lease = None
 client_lock = None
 closing = False
 calls = threading.Lock()
+active = None  # The cancellation flag of the call that owns the worker.
+unreported_reset = False  # A cancelled call lost its variables without being told.
 
 
 def call_seconds():
@@ -101,24 +103,26 @@ def checked(result):
         raise RuntimeError(os.fsdecode(result.stderr).strip() or "Could not attach the private desktop.")
 
 
-def check_open():
+def check_open(cancelled):
     if closing:
         raise RuntimeError("The MCP session is closing.")
+    if cancelled.is_set():
+        raise RuntimeError("The call was cancelled.")
 
 
-def spawn_worker(deadline):
+def spawn_worker(deadline, cancelled):
     """Attach the desktop, starting it if needed, and start a worker on it."""
     global worker, worker_lease
-    check_open()
+    check_open(cancelled)
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
     result = subprocess.run([DESKTOP_CLI, "_env"], env=env, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=max(1, min(55, deadline - time.monotonic())))
+                            capture_output=True, timeout=min(55, max(0.1, deadline - time.monotonic())))
     checked(result)
     values = dict(item.split(b"=", 1) for item in result.stdout.split(b"\0") if item)
     hold_client_lock()
-    # The client may have disconnected while the desktop was starting.
-    check_open()
+    # The client may have disconnected or cancelled while the desktop was starting.
+    check_open(cancelled)
     # Use the allocator's environment, including removals of inherited GUI settings.
     for name in (b"_", b"SHLVL", b"PWD", b"OLDPWD"):
         values.pop(name, None)
@@ -203,10 +207,8 @@ def error(text):
     return CallToolResult(content=[TextContent(type="text", text=text)], isError=True)
 
 
-def run_call(code):
-    seconds = call_seconds()
-    # One deadline covers starting the desktop, any reattach and the code itself.
-    deadline = time.monotonic() + seconds
+def run_call(code, seconds, deadline, cancelled):
+    global unreported_reset
     notice = None
     for _ in range(2):
         if worker is not None and worker_exited(worker):
@@ -214,14 +216,16 @@ def run_call(code):
             notice = "lost"
         if worker is None:
             try:
-                restarted = spawn_worker(deadline)
+                restarted = spawn_worker(deadline, cancelled)
             except subprocess.TimeoutExpired:
                 return error(f"The desktop did not start within {seconds:g} s. Retry the call.")
             if restarted:
                 notice = RESTARTED
-            elif notice == "lost":
+            elif notice == "lost" or unreported_reset:
                 notice = "The Python worker stopped. Python variables were reset."
+            unreported_reset = False
         try:
+            check_open(cancelled)
             started, reply = exchange(code, deadline)
         except TimeoutError:
             stop_worker()
@@ -247,25 +251,55 @@ def run_call(code):
     return CallToolResult(content=content, isError=reply["error"])
 
 
-def run_batch(arguments):
+def run_batch(arguments, seconds, deadline, cancelled):
+    global active
     with calls:
+        active = cancelled
         try:
-            check_open()
+            check_open(cancelled)
+            if time.monotonic() >= deadline:
+                return error("An earlier call was still running, so this one did not start. Retry the call.")
             with batch_lock() as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     raise RuntimeError("The desktop is busy. Retry after the current batch or takeover.") from None
-                return run_call(arguments["code"])
+                return run_call(arguments["code"], seconds, deadline, cancelled)
         except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as failure:
             return error(str(failure))
+        finally:
+            active = None
 
 
 @server.call_tool()
 async def call_tool(name, arguments):
+    global unreported_reset
     if name != "python":
         raise ValueError(f"Unknown tool: {name}")
-    return await asyncio.to_thread(run_batch, arguments)
+    # One deadline, from receipt, covers queueing, starting the desktop and the code.
+    seconds = call_seconds()
+    cancelled = threading.Event()
+    try:
+        return await asyncio.to_thread(run_batch, arguments, seconds, time.monotonic() + seconds, cancelled)
+    except asyncio.CancelledError:
+        # The client gave up on this call. Stop its code; a queued call never starts.
+        cancelled.set()
+        process = worker
+        if active is cancelled and process is not None:
+            kill_worker_group(process)
+            unreported_reset = True
+        raise
+
+
+def terminate(signum, _frame):
+    # Take the worker and the agent code it is running down with the front.
+    process = worker
+    if process is not None and process.returncode is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    os._exit(128 + signum)
 
 
 async def main():
@@ -285,6 +319,7 @@ async def main():
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, terminate)
     asyncio.run(main())
     # asyncio has joined the call thread by now, so nothing can start another worker.
     stop_worker()

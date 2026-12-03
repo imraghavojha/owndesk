@@ -31,7 +31,7 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          With --wait, print a screenshot after release (default timeout 1800 seconds)
                          Exit 124 on timeout or 2 if the listener stops before release
   handoffs               List active handoffs across desktops
-  handoff-active         Check for a handoff (exit 0 active, 1 inactive)
+  handoff-active         Check whether a handoff awaits release (exit 0 yes, 1 no)
   release                End the handoff and resume agent input
   wait-release [--timeout SECONDS]
                          Wait for release (exit 124 on timeout)
@@ -148,7 +148,7 @@ check_args() {
 
 lock_desktop_slot() {
     local wait_seconds=$1 deadline remaining next_notice=$SECONDS result
-    local cap running other
+    local cap running other evicted
     local -a occupied
     local holders
     local timeout_message='Timed out waiting for a desktop slot.'
@@ -189,7 +189,18 @@ lock_desktop_slot() {
         if (( ${#occupied[@]} < cap )); then return; fi
         unlock_desktops
         # Without the allocation lock, try to free a slot from a desktop no session uses.
-        if "$lib_dir/session" _evict "$token"; then continue; fi
+        evicted=0
+        "$lib_dir/session" _evict "$token" || evicted=$?
+        if (( evicted == 0 )); then continue; fi
+        if (( evicted == 2 )); then
+            # Another desktop is on its way out. Look again unless the wait has run out.
+            if [[ -n $wait_seconds ]] && (( SECONDS >= deadline )); then
+                log "$timeout_message"
+                exit 124
+            fi
+            sleep 0.2
+            continue
+        fi
         if [[ -z $wait_seconds ]]; then
             log "All $cap desktop slots are busy. Run \`agent-desktop start --wait 900\` to queue (do not stop other agents' desktops)."
             exit 1

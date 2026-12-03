@@ -35,9 +35,9 @@ If the wait expires or the listener stops, have the operator resolve control wit
 After release check the fresh screen and foreground. Resume recording once sensitive content is off screen.
 New desktops start with the sign-ins saved by `agent-desktop login`. A desktop that already has a Chrome profile keeps its own.
 To save a sign-in for every later desktop, run `agent-desktop login URL` in a streaming shell and send its link.
-When the human says they have signed in, run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release`.
+When the human says they have signed in, run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release` and wait for login to print `Saved.`
 
 ## Capacity and cleanup
 
-A full pool frees a desktop whose agent has gone. If every desktop is in use, queue with `agent-desktop start --wait 900`.
+A full pool frees an idle desktop whose agent has gone. If every desktop is in use, queue with `agent-desktop start --wait 900`.
 Clean up only with `agent-desktop stop` for your thread. Never use pkill or killall.

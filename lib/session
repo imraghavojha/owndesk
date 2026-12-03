@@ -116,6 +116,7 @@ start_session() {
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
+    await_profile_copies || die 'Sign-ins are still being copied to another desktop. Run the login again.'
     seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
@@ -204,25 +205,31 @@ chrome_running() {
     return 1
 }
 
+# App windows on this desktop, without the panel and the desktop background.
+app_windows() {
+    wmctrl -l -x | awk '$3 !~ /^(xfce4-panel|xfdesktop)\./ {print $1}'
+}
+
 stop_session() {
     local matches window attempt
     load_display || return 0
-    # Ask the browser to close its windows before systemd signals the cgroup.
-    matches=$(wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {print $1}') || true
+    # Ask apps to close before systemd signals the cgroup, so they release
+    # their document locks and Chrome writes its cookies.
+    matches=$(app_windows) || true
     if [[ -n $matches ]]; then
         for window in $matches; do wmctrl -i -c "$window" || true; done
     fi
     if [[ -S $runtime/apps.sock ]]; then
         timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
-    if [[ -n $matches ]]; then
-        # Chrome writes its cookies as its last processes exit. Signalling the
-        # cgroup before then can end its network process ahead of the write.
-        for ((attempt=0; attempt<30; attempt++)); do
-            chrome_running || break
-            sleep 0.2
-        done
-    fi
+    # Chrome writes its cookies as its last processes exit, which can be after
+    # its window has gone. Signalling the cgroup before then can end its network
+    # process ahead of the write. An app that asks about unsaved work keeps its
+    # window and is stopped anyway.
+    for ((attempt=0; attempt<30; attempt++)); do
+        if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
+        sleep 0.2
+    done
     # The panel can still finish its X11 and D-Bus work before those servers stop.
     gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
         --method org.xfce.Panel.Terminate false >/dev/null || true
@@ -257,7 +264,7 @@ reap_desktops() {
 # also requires that no agent session holds the desktop's client lock.
 # Call it as a plain command so errors still stop the caller.
 reap_desktop() (
-    local mode=$1 timeout=$2 now=$3 caller=${4:-} last patience=-n
+    local mode=$1 timeout=$2 now=$3 caller=${4:-} last patience=-n recording
     # The reaper holds these locks for a moment on every pass. Eviction waits
     # that long, so a starter does not miss its only candidate.
     [[ $mode != evict ]] || patience='-w 1'
@@ -268,8 +275,10 @@ reap_desktop() (
     # shellcheck disable=SC2086
     lock_input $patience || exit 0
     if [[ $mode == evict && -S $runtime/apps.sock ]]; then
-        # A recording does not renew the lease. Ask before taking the allocation lock.
-        [[ -z $(timeout 3s python3 "$lib_dir/apps.py" request "$runtime" recording 2>/dev/null) ]] || exit 0
+        # A recording does not renew the lease. Ask before taking the allocation
+        # lock, and leave the desktop alone unless it answers that none is running.
+        recording=$(timeout 3s python3 "$lib_dir/apps.py" request "$runtime" recording 2>/dev/null) || exit 0
+        [[ -z $recording ]] || exit 0
     fi
     lock_desktops -x
     if desktop_stopping || handoff_pending; then exit 0; fi
@@ -292,7 +301,8 @@ reap_desktop() (
 )
 
 # Free one slot for CALLER from a desktop no agent session is using. Call
-# without the allocation lock. Exit 1 if no desktop could be stopped.
+# without the allocation lock. Return 0 once the caller can look for its slot,
+# 2 while another desktop is still stopping, and 1 if nothing could be stopped.
 evict_desktop() {
     local caller=$1 timeout=${AGENT_DESKTOP_EVICT_SECONDS:-60} running now found
     [[ $caller =~ ^[a-f0-9]{12}$ ]] || die 'Usage: session _evict TOKEN'
@@ -313,28 +323,27 @@ evict_desktop() {
                  stat -c "%Y $found" -- "$manager_runtime/agent-desktop-$found/lease" 2>/dev/null || :
              done | sort -n)
     # Nothing was stopped here. Let the caller look again if a slot is opening anyway.
-    if stop_in_progress; then
-        sleep 0.2
-        return 0
-    fi
+    if stop_in_progress; then return 2; fi
     lock_desktops
     if slot_needed "$caller"; then found=1; else found=0; fi
     unlock_desktops
     return "$found"
 }
 
+# Copies of the login profile must finish before its own Chrome can write it.
+await_profile_copies() (
+    [[ $token == "$(login_desktop_token)" ]] || exit 0
+    mkdir -p -- "$data"
+    exec {seed_lock}>>"$data/seed.lock"
+    flock -x -w 30 "$seed_lock"
+)
+
 # A new desktop starts with a copy of the login desktop's Chrome profile.
 seed_chrome_profile() (
     local login profile target=$data/chrome staged active_state
     login=$(login_desktop_token)
     profile=$desktop_data/$login/chrome
-    if [[ $token == "$login" ]]; then
-        # Let copies in flight finish before this desktop's Chrome can write the profile.
-        mkdir -p -- "$data" || return
-        exec {seed_lock}>>"$data/seed.lock"
-        flock -x -w 30 "$seed_lock" || log 'Sign-in copies are still running.'
-        return 0
-    fi
+    [[ $token != "$login" ]] || return 0
     [[ ! -e $target && ! -L $target && -d $profile ]] || return 0
     exec {seed_lock}>>"$desktop_data/$login/seed.lock"
     flock -s -w 30 "$seed_lock" || return

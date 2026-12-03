@@ -33,11 +33,15 @@ export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"
 ./install.sh --print-register
 ```
 
-Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. With another client, set a unique one per session.
+Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. With another client, set a unique one per session and start it inside your user manager:
+
+```sh
+T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scope -- codex
+```
 
 ## Use
 
-- **Sign in once:** `agent-desktop login` opens a desktop in your browser. Sign in to your sites and release it. New desktops start with those sign-ins.
+- **Sign in once:** `agent-desktop login` prints a link to a desktop. Sign in to your sites there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release`. Once login prints `Saved.`, new desktops start with those sign-ins.
 - **Take over:** `agent-desktop handoff` pauses the agent and prints a link to its screen.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Not a sandbox:** agents run as your user.
@@ -54,4 +58,4 @@ Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.
 | Stock Cua Driver † | 19 | 2.10M |
 | Custom Cua wrapper † | 4 | 261k |
 
-Six desktop tasks, 5 runs each, GPT-6 Luna Medium. † Codex dropped many of their screenshots. [Process and decision](docs/benchmark.md)
+Six desktop tasks, 5 runs each, GPT-6 Luna Medium. † Many of their screenshots never reached the model. [Process and decision](docs/benchmark.md)
