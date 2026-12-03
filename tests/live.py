@@ -117,7 +117,13 @@ async def worker_checks():
         assert not active(a)
         frames = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                           "stream=nb_frames", "-of", "csv=p=0", video], text=True)
-        assert int(frames) > 0, frames  # Stopping finished the recording instead of cutting it off.
+        assert int(frames) > 0, frames
+        for _ in range(10):  # The stop asked the recorder to finish, which prints the checked file.
+            journal = subprocess.check_output(["journalctl", "--user", "--since", "-2min", "--no-pager", "-o", "cat"], text=True)
+            if video in journal:
+                break
+            await asyncio.sleep(1)
+        assert video in journal, "Stopping the desktop did not finish its recording."
         out = text(await call(s, "log(windows())"))
         assert out.startswith("The desktop was restarted."), out
         assert "Galculator" not in out and active(a)

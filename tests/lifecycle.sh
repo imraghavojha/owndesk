@@ -394,11 +394,12 @@ echo 'PASS a desktop with a pending handoff is never evicted'
 # A desktop in the middle of a command keeps its slot. The default grace is one minute.
 pool one="$(($(date +%s) - 65))" two=1
 connect two
-(exec 7>>"$fixture/state/${tokens[one]}/input.lock"; flock -x 7; sleep 4) &
+(exec 7>>"$fixture/state/${tokens[one]}/input.lock"; flock -x 7; until [[ -e $fixture/command-done ]]; do sleep 0.1; done) &
 holder=$!
 until ! flock -xn "$fixture/state/${tokens[one]}/input.lock" true; do sleep 0.05; done
 busy
 running one
+touch "$fixture/command-done"
 wait "$holder"
 start_new
 stopped one

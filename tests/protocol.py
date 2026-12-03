@@ -137,8 +137,11 @@ esac
         assert not lock_free()
         with open(client_lock, "rb") as probe:      # Shared, so the thread's next session can connect.
             fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        busy = asyncio.create_task(call(session, "time.sleep(1)"))
-        await asyncio.sleep(0.5)
+        entered, leave = tmp / "entered", tmp / "leave"
+        busy = asyncio.create_task(call(session, f"open({str(entered)!r}, 'w').close()\n"
+                                                 f"while not os.path.exists({str(leave)!r}): time.sleep(0.02)"))
+        while not entered.exists():                 # The call is running for as long as the probe needs.
+            await asyncio.sleep(0.02)
         with open(client_lock.with_name("batch.lock"), "rb") as probe:
             try:
                 fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -146,6 +149,7 @@ esac
                 pass                                # Exclusive, so nothing else drives the desktop mid-call.
             else:
                 raise AssertionError("The batch lock is not exclusive.")
+        leave.touch()
         await busy
         block, = await call(session, "paste_text('x')", error=True)  # The stub tree has no paste helper.
         assert "Traceback" in block.text, block.text
