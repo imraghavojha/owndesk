@@ -192,6 +192,18 @@ unmount_document_portal() {
     fi
 }
 
+# True while a browser process remains in this service's cgroup.
+chrome_running() {
+    local pid name procs
+    procs=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cgroup.procs
+    [[ -r $procs ]] || return 1
+    while read -r pid; do
+        name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
+        case $name in chrome|chromium|chromium-browser) return 0 ;; esac
+    done < "$procs"
+    return 1
+}
+
 stop_session() {
     local matches window attempt
     load_display || return 0
@@ -204,13 +216,10 @@ stop_session() {
         timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
     if [[ -n $matches ]]; then
-        # Chrome drops its profile lock once it has exited and written its cookies.
-        # Signalling the cgroup earlier can end its network process before the write.
+        # Chrome writes its cookies as its last processes exit. Signalling the
+        # cgroup before then can end its network process ahead of the write.
         for ((attempt=0; attempt<30; attempt++)); do
-            if [[ ! -L $data/chrome/SingletonLock ]] &&
-                ! wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {found=1} END {exit !found}'; then
-                break
-            fi
+            chrome_running || break
             sleep 0.2
         done
     fi
@@ -248,11 +257,16 @@ reap_desktops() {
 # also requires that no agent session holds the desktop's client lock.
 # Call it as a plain command so errors still stop the caller.
 reap_desktop() (
-    local mode=$1 timeout=$2 now=$3 caller=${4:-} last
+    local mode=$1 timeout=$2 now=$3 caller=${4:-} last patience=-n
+    # The reaper holds these locks for a moment on every pass. Eviction waits
+    # that long, so a starter does not miss its only candidate.
+    [[ $mode != evict ]] || patience='-w 1'
     # Take the same lock order as handoff and skip busy desktops.
     exec 9>>"$state/batch.lock"
-    flock -n 9 || exit 0
-    lock_input -n || exit 0
+    # shellcheck disable=SC2086
+    flock $patience 9 || exit 0
+    # shellcheck disable=SC2086
+    lock_input $patience || exit 0
     if [[ $mode == evict && -S $runtime/apps.sock ]]; then
         # A recording does not renew the lease. Ask before taking the allocation lock.
         [[ -z $(timeout 3s python3 "$lib_dir/apps.py" request "$runtime" recording 2>/dev/null) ]] || exit 0
