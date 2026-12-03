@@ -106,7 +106,10 @@ async def worker_checks():
         assert "live" in out, out
         out = text(await call(s, "log(page.title())"))
         assert "live" in out
-        ok("browser() page persists across calls on one worker")
+        out = text(await call(s, "other = page.context.new_page(); other.goto('data:text/html,<title>second</title>')\n"
+                                 "page.close(); log(browser().title())"))
+        assert "second" in out, out
+        ok("browser() page persists across calls, and moves to an open tab when its own is closed")
 
         cli(a, "stop")
         assert not active(a)

@@ -71,6 +71,9 @@ page = browser()
 page.goto({'data:text/html,' + html!r})
 page.bring_to_front()
 assert {token!r} in windows().splitlines()[0]
+page.locator('input').focus(); paste_text('первый'); time.sleep(0.5)  # Nothing owns the clipboard yet.
+assert page.locator('input').input_value() == 'первый'
+page.locator('input').fill('')
 assert Path(os.environ['XDG_CONFIG_HOME']).parent == Path({str(profiles[index])!r})
 assert {units[index]!r} in Path('/proc/self/cgroup').read_text()
 subprocess.run(['xclip','-selection','clipboard'], input={token.encode()!r}, check=True,
@@ -116,6 +119,7 @@ async def run(work):
             cli(1, "record", "start")
             await call(b, "page.locator('input').fill('recorded'); page.locator('input').fill('')")
             video = cli(1, "record", "stop")
+            assert cli(1, "shot", "--window").split()[-1] != "1280x800"  # Chrome's window, not the screen.
             frame = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", video, "-frames:v", "1",
                                              "-f", "image2pipe", "-c:v", "png", "-"])
             assert frame.startswith(b"\x89PNG\r\n\x1a\n")
