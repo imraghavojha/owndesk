@@ -110,6 +110,10 @@ esac
         text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
         assert text.text == "shown\n" and text.type == "text"
         png(block)
+        # Screenshots come straight from X, so none passes through a file in the working directory.
+        block, = await call(session, "log(pyautogui.screenshot(region=(5, 5, 10, 20)).size, len(pyautogui.pixel(1, 1)), "
+                            "pyautogui.screenshot.__name__)")
+        assert block.text == "(10, 20) 3 grab\n", block.text
         assert not lock_free()
         block, = await call(session, "log((value, windows(), ui()))")
         assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"

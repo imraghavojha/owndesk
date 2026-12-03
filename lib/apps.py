@@ -154,7 +154,10 @@ def launch_command(app, arguments):
 
 
 def app_windows():
-    rows = subprocess.check_output(["wmctrl", "-lp", "-x"], text=True, errors="replace", timeout=2)
+    try:
+        rows = subprocess.check_output(["wmctrl", "-lp", "-x"], text=True, errors="replace", timeout=2)
+    except subprocess.CalledProcessError:
+        return []  # A window vanished while it was being listed. The caller looks again.
     return [row.split(maxsplit=5) for row in rows.splitlines() if len(row.split()) >= 5]
 
 

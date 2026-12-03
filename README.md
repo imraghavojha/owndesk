@@ -30,7 +30,7 @@ Ubuntu 24.04 with a systemd user session, and Google Chrome from its `.deb`.
 sudo apt-get install -y \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
   tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
-  xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
+  git xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
   python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
 git clone https://github.com/imraghavojha/owndesk.git && cd owndesk
 ./install.sh
@@ -47,7 +47,7 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 ## Use
 
 - **Sign in once:** `agent-desktop login` prints a link to a desktop. Sign in to your sites there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release` in another terminal. Once login prints `Saved.`, new desktops start with those sign-ins.
-- **Take over:** ask the agent to run `agent-desktop handoff` and send you the link to its screen. It releases the desktop when you say you are done.
+- **Take over:** ask the agent to run `agent-desktop handoff` and send you the link to its screen. Tell it when you are done and it runs `agent-desktop release`.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Stuck code:** a call is stopped after 100 seconds. The desktop and its apps stay up.
 - **Not a sandbox:** agents run as your user.

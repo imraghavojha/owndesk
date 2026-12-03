@@ -429,6 +429,18 @@ def initialize_namespace():
     global initialized
     if not initialized:
         import pyautogui
+        import pyscreeze
+        from PIL import ImageGrab
+
+        def grab(imageFilename=None, region=None):
+            # PyScreeze runs scrot and leaves a temporary file in the agent's working directory.
+            box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
+            img = ImageGrab.grab(bbox=box)
+            if imageFilename:
+                img.save(imageFilename)
+            return img
+
+        pyscreeze.screenshot = pyautogui.screenshot = grab
 
         previous_frame = None
 
