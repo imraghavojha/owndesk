@@ -392,7 +392,7 @@ else
     lock_desktop_slot "$wait_seconds"
 fi
 [[ -n $current_lease ]] || start_desktop
-if [[ $verb == handoff || $verb == login ]]; then
+if [[ $verb == handoff ]] && "$handoff_wait"; then
     current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
 fi
 unlock_desktops

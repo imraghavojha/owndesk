@@ -127,6 +127,8 @@ esac
                             "log(size, len(pixel))")
         assert block.text == "(10, 20) 3\n" and Image.open(saved).size == (10, 20), block.text
         assert not lock_free()
+        block, = await call(session, "log(subprocess.run(['true']).returncode)")  # The guide uses it unimported.
+        assert block.text == "0\n", block.text
         block, = await call(session, "log((value, windows(), ui()))")
         assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"
         block, = await call(session, "log(os.getpid())")

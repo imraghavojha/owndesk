@@ -215,9 +215,7 @@ stop_session() {
     # Ask apps to close before systemd signals the cgroup, so they release
     # their document locks and Chrome writes its cookies.
     matches=$(app_windows) || true
-    if [[ -n $matches ]]; then
-        for window in $matches; do wmctrl -i -c "$window" || true; done
-    fi
+    for window in $matches; do wmctrl -i -c "$window" || true; done
     if [[ -S $runtime/apps.sock ]]; then
         timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi

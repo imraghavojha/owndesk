@@ -140,9 +140,10 @@ async def run(work):
         cli(1, "record", "start")
         env = dict(os.environ, T3CODE_THREAD_ID=ids[1])
         env.pop("AGENT_DESKTOP_ID", None)
-        waiter = subprocess.Popen([release / "bin/agent-desktop", "handoff", "--wait", "--timeout", "60", "Second takeover"],
+        waiter = subprocess.Popen([release / "bin/agent-desktop", "handoff", "--view-only", "--wait", "--timeout", "60", "Second takeover"],
                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        assert "vnc.html" in waiter.stdout.readline()
+        link = waiter.stdout.readline()
+        assert "vnc.html" in link and "view_only=1" in link, link
         cli(1, "release")
         shot, notes = waiter.communicate(timeout=30)
         assert waiter.returncode == 0 and shot.strip().endswith(".png 1280x800"), (shot, notes)

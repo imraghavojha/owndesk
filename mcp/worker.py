@@ -466,7 +466,7 @@ def initialize_namespace():
             checked(result)
 
         namespace.update(
-            __name__="__main__", pyautogui=pyautogui, time=time,
+            __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
             log=print, screenshot=pyautogui.screenshot, display=display,
             launch=launch, view=view, paste_text=paste_text,
             browser=browser, windows=windows, ui=ui,

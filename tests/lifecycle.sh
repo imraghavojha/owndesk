@@ -341,6 +341,23 @@ running two
 disconnect
 echo 'PASS a full pool of connected desktops stays busy'
 
+# A queued start takes the slot when one of them leaves.
+pool one=1 two=1
+connect one
+connect two
+AGENT_DESKTOP_ID=new timeout 30 "$cli" start --wait 20 > "$fixture/queue.out" 2> "$fixture/queue.err" &
+waiter=$!
+until grep -q 'Waiting for a desktop slot' "$fixture/queue.err"; do sleep 0.1; done
+rm "$fixture/units/agent-desktop@${tokens[one]}.service"
+file=$fixture/units/agent-desktop@${tokens[new]}.service
+until [[ -f $file && $(<"$file") == activating ]]; do sleep 0.1; done
+echo active > "$fixture/next-state"
+mv "$fixture/next-state" "$file"
+wait "$waiter"
+[[ $(<"$fixture/queue.out") == DISPLAY=:21* ]]
+disconnect
+echo 'PASS a queued start takes a slot when one frees'
+
 pool one=1 two=1
 connect two
 echo 123456789abcdef0123456789abcdef0 > "$fixture/agent-desktop-${tokens[one]}/last-handoff"
