@@ -26,7 +26,6 @@ namespace = {}
 MAX_OUTPUT = 40_000
 images = []
 initialized = False
-joined = False
 SERVER_DIR = Path(__file__).resolve().parent
 DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 # The front starts each worker with the environment from `agent-desktop _env`.
@@ -365,14 +364,12 @@ def checked(result):
 
 
 def run_batch(code, send):
-    global joined
     try:
         # The first guarded batch moves this worker into the desktop's cgroup.
-        result = desktop_command("_guard", *(() if joined else (str(os.getpid()),)))
+        result = desktop_command("_guard", *(() if initialized else (str(os.getpid()),)))
         if result.returncode == 4:
             return {"stale": True}
         checked(result)
-        joined = True
         send({"started": True})
         with lease_path.open("rb") as lease_file:
             try:
