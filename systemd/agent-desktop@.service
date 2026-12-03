@@ -13,5 +13,5 @@ Slice=agent-desktops.slice
 MemoryHigh=2G
 MemoryMax=2816M
 TimeoutStartSec=45s
-TimeoutStopSec=15s
+TimeoutStopSec=20s
 KillMode=control-group

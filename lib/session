@@ -204,8 +204,11 @@ stop_session() {
         timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
     if [[ -n $matches ]]; then
-        for ((attempt=0; attempt<20; attempt++)); do
-            if ! wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {found=1} END {exit !found}'; then
+        # Chrome drops its profile lock once it has exited and written its cookies.
+        # Signalling the cgroup earlier can end its network process before the write.
+        for ((attempt=0; attempt<30; attempt++)); do
+            if [[ ! -L $data/chrome/SingletonLock ]] &&
+                ! wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {found=1} END {exit !found}'; then
                 break
             fi
             sleep 0.2
