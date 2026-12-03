@@ -169,13 +169,6 @@ def browser():
                 raise
 
 
-def stop_browser():
-    global playwright, chrome, page
-    if playwright is not None:
-        playwright.stop()
-        playwright = chrome = page = None
-
-
 @contextmanager
 def desktop_x11():
     from Xlib.display import Display
@@ -519,7 +512,8 @@ def main():
             if reply.get("stale"):
                 break
     finally:
-        stop_browser()
+        if playwright is not None:
+            playwright.stop()
 
 
 if __name__ == "__main__":
