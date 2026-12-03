@@ -12,6 +12,10 @@ for invalid in 'shot --full' 'open --wait' 'start --wait xx' 'record pause' 'han
     fi
     [[ $message == *Usage:* || $message == *"error: --days"* ]] || { echo "$message" >&2; exit 1; }
 done
+for removed in click dclick move drag type paste key scroll windows; do
+    message=$(./bin/agent-desktop "$removed" 1 2>&1) && { echo "Accepted $removed" >&2; exit 1; }
+    [[ $message == *"Unknown verb $removed"* ]] || { echo "$message" >&2; exit 1; }
+done
 if env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop status 2>/dev/null; then exit 1; fi
 tests/lifecycle.sh
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py

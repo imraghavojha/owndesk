@@ -87,10 +87,6 @@ def open_lock(name):
     return os.fdopen(os.open(state_dir() / name, os.O_CREAT | os.O_NOFOLLOW | os.O_RDWR, 0o600), "rb")
 
 
-def batch_lock():
-    return open_lock("batch.lock")
-
-
 def hold_client_lock():
     # Other components test this lock to see whether an agent session is connected.
     global client_lock
@@ -263,7 +259,7 @@ def run_batch(arguments, seconds, deadline, cancelled):
             check_open(cancelled)
             if time.monotonic() >= deadline:
                 return error("An earlier call was still running, so this one did not start. Retry the call.")
-            with batch_lock() as lock:
+            with open_lock("batch.lock") as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:

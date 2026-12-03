@@ -347,16 +347,30 @@ connect one
 connect two
 AGENT_DESKTOP_ID=new timeout 30 "$cli" start --wait 20 > "$fixture/queue.out" 2> "$fixture/queue.err" &
 waiter=$!
-until grep -q 'Waiting for a desktop slot' "$fixture/queue.err"; do sleep 0.1; done
+until grep -q 'Waiting for a desktop slot' "$fixture/queue.err"; do kill -0 "$waiter"; sleep 0.1; done
 rm "$fixture/units/agent-desktop@${tokens[one]}.service"
 file=$fixture/units/agent-desktop@${tokens[new]}.service
-until [[ -f $file && $(<"$file") == activating ]]; do sleep 0.1; done
+until [[ -f $file && $(<"$file") == activating ]]; do kill -0 "$waiter"; sleep 0.1; done
 echo active > "$fixture/next-state"
 mv "$fixture/next-state" "$file"
 wait "$waiter"
 [[ $(<"$fixture/queue.out") == DISPLAY=:21* ]]
 disconnect
 echo 'PASS a queued start takes a slot when one frees'
+
+# Stopping a desktop asks every app window to close, and leaves the panel and background alone.
+mkdir "$fixture/fake"
+cat > "$fixture/fake/wmctrl" <<'FAKE'
+#!/bin/bash
+if [[ $1 == -i ]]; then echo "$3" >> "$fixture/closed"; exit 0; fi
+printf '%s\n' '0x00a00003 -1 xfce4-panel.Xfce4-panel host xfce4-panel' '0x01000007 -1 xfdesktop.Xfdesktop host Desktop'
+[[ -e $fixture/closed ]] || echo '0x01800024  0 libreoffice.libreoffice-writer host report.odt'
+FAKE
+printf '#!/bin/bash\nexit 1\n' > "$fixture/fake/gdbus"
+chmod +x "$fixture/fake/wmctrl" "$fixture/fake/gdbus"
+PATH=$fixture/fake:$PATH "$fixture/lib/session" _service-stop "${tokens[one]}"
+[[ $(<"$fixture/closed") == 0x01800024 ]]
+echo 'PASS stopping a desktop asks its app windows to close'
 
 pool one=1 two=1
 connect two
