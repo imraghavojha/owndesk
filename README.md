@@ -46,7 +46,7 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 
 ## Use
 
-- **Sign in once:** `agent-desktop login` prints a link to a desktop. Sign in to your sites there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release`. Once login prints `Saved.`, new desktops start with those sign-ins.
+- **Sign in once:** `agent-desktop login` prints a link to a desktop. Sign in to your sites there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release` in another terminal. Once login prints `Saved.`, new desktops start with those sign-ins.
 - **Take over:** ask the agent to run `agent-desktop handoff` and send you the link to its screen. It releases the desktop when you say you are done.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Stuck code:** a call is stopped after 100 seconds. The desktop and its apps stay up.

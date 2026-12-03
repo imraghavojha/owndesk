@@ -100,7 +100,7 @@ def describe(node, state, role, name, coord_type, offset, screen):
                     local = component.get_extents(Atspi.CoordType.WINDOW)
                     window_origin = (bounds.x - local.x, bounds.y - local.y)
     value = ""
-    if role in {"text", "table cell"}:
+    if role in {"text", "table cell", "paragraph", "heading"}:
         with suppress(GLib.Error):
             text = node.get_text_iface()
             if text is not None:
