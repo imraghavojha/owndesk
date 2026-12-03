@@ -460,8 +460,8 @@ def initialize_namespace():
 
         def paste_text(text):
             result = subprocess.run(
-                ["/usr/bin/python3", SERVER_DIR.parent / "lib/text.py", "paste", text],
-                capture_output=True,
+                ["/usr/bin/python3", SERVER_DIR.parent / "lib/text.py", "paste"],
+                input=text.encode(), capture_output=True,
             )
             checked(result)
 

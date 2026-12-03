@@ -111,9 +111,13 @@ esac
         assert text.text == "shown\n" and text.type == "text"
         png(block)
         # Screenshots come straight from X, so none passes through a file in the working directory.
-        block, = await call(session, "log(pyautogui.screenshot(region=(5, 5, 10, 20)).size, len(pyautogui.pixel(1, 1)), "
-                            "pyautogui.screenshot.__name__)")
-        assert block.text == "(10, 20) 3 grab\n", block.text
+        saved = tmp / "region.png"
+        block, = await call(session, "path = os.environ['PATH']; os.environ['PATH'] = ''  # no scrot to fall back on\n"
+                            f"try: size = pyautogui.screenshot({str(saved)!r}, region=(5, 5, 10, 20)).size; "
+                            "pixel = pyautogui.pixel(1, 1)\n"
+                            "finally: os.environ['PATH'] = path\n"
+                            "log(size, len(pixel))")
+        assert block.text == "(10, 20) 3\n" and Image.open(saved).size == (10, 20), block.text
         assert not lock_free()
         block, = await call(session, "log((value, windows(), ui()))")
         assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"
@@ -347,6 +351,10 @@ def test_launch_wait():
 def test_window_match():
     sys.path.insert(0, str(ROOT / "lib"))
     import apps
+
+    # A window that vanishes while wmctrl lists them fails one poll, not the launch.
+    with patch.object(apps.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "wmctrl")):
+        assert apps.app_windows() == []
 
     # The editor forks a child in a separate session. A reminder from an
     # unrelated process even reports the same class before the editor maps.

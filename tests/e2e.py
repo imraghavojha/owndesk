@@ -110,6 +110,9 @@ async def run(work):
                                 "log(page.locator('input').input_value()); page.locator('input').fill('')\n"
                                 "log(subprocess.check_output(['xclip','-o','-selection','clipboard']).decode())")
             assert block.text.split("\n")[:2] == ["Zürich 東京", tokens[1]], block.text  # Pasted, clipboard restored.
+            block, = await call(b, "paste_text('é' * 70000); time.sleep(1); log(len(page.locator('input').input_value()))\n"
+                                "page.locator('input').fill('')")
+            assert block.text == "70000\n", block.text  # More than one argument could carry.
             cli(1, "record", "start")
             await call(b, "page.locator('input').fill('recorded'); page.locator('input').fill('')")
             video = cli(1, "record", "stop")

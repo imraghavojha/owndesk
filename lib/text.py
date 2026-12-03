@@ -180,12 +180,12 @@ def main():
     if action == "_hold":
         hold_clipboard(marshal.load(sys.stdin.buffer))
         return
-    text = sys.argv[2]
-    if not text:
-        return
     if action != "paste":
         sys.exit(f"ERROR Unknown text action {action}")
-    paste(text)
+    # The text arrives on stdin, since one argument cannot carry a large paste.
+    text = sys.stdin.buffer.read().decode()
+    if text:
+        paste(text)
 
 
 if __name__ == "__main__":

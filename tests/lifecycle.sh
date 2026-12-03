@@ -131,6 +131,12 @@ for ((i=0; i<100; i++)); do
 done
 [[ $(<"$cold_unit") == inactive ]]
 AGENT_DESKTOP_ID=healthy "$cli" _guard
+# A worker bound to an earlier desktop is told to reattach.
+for changed in AGENT_DESKTOP_EXPECTED_LEASE=0:0 AGENT_DESKTOP_EXPECTED_DISPLAY=:99; do
+    status=0
+    env "$changed" AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+    [[ $status == 4 ]]
+done
 status=0
 AGENT_DESKTOP_ID=third "$cli" start --wait 0 || status=$?
 [[ $status == 124 ]]
