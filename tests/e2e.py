@@ -1,4 +1,4 @@
-"""Interactive cutover acceptance on an idle host with two slots."""
+"""Acceptance on an idle host with two slots, including takeover through the viewer."""
 
 import asyncio
 from hashlib import sha256
@@ -34,9 +34,29 @@ def cli(index, *args, status=0):
     return proc.stdout.strip()
 
 
+def type_in_viewer(url):
+    """Act as the human: type into the page's field through the noVNC viewer."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page(viewport={"width": 1300, "height": 900})
+        page.goto(url)
+        canvas = page.locator("canvas").first
+        canvas.wait_for(state="visible", timeout=20000)
+        page.wait_for_timeout(2000)
+        box = canvas.bounding_box()
+        # The field sits at (125, 151) on the 1280x800 desktop.
+        page.mouse.click(box["x"] + box["width"] * 125 / 1280, box["y"] + box["height"] * 151 / 800)
+        page.keyboard.type("owndesk", delay=120)
+        page.wait_for_timeout(1500)
+        browser.close()
+
+
 async def initialize(session, index):
     token = tokens[index]
     color = ("red", "blue")[index]
+    rgb = ((255, 0, 0), (0, 0, 255))[index]
     html = f"<title>{token}</title><body style='background:{color}'><input autofocus>"
     code = f"""import os, subprocess
 from pathlib import Path
@@ -49,10 +69,13 @@ assert {units[index]!r} in Path('/proc/self/cgroup').read_text()
 subprocess.run(['xclip','-selection','clipboard'], input={token.encode()!r}, check=True,
                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 log(os.environ['DISPLAY'])
-view(0.3)"""
+deadline = time.monotonic() + 20
+while pyautogui.pixel(640, 450) != {rgb!r} and time.monotonic() < deadline:
+    time.sleep(0.1)  # A cold Chrome maps its window before it paints.
+view(0)"""
     display, image = await call(session, code)
     frame = png(image)
-    assert frame.getpixel((640, 450))[:3] == ((255, 0, 0), (0, 0, 255))[index]
+    assert frame.getpixel((640, 450))[:3] == rgb
     return display.text.strip()
 
 
@@ -89,8 +112,7 @@ async def run(work):
                     await asyncio.sleep(.02)
             viewer = await asyncio.to_thread(cli, 1, "handoff", "Test human keyboard control")
             await batch
-            print(viewer, flush=True)
-            input("Open the viewer, type owndesk into the page's field, then press Enter here. ")
+            await asyncio.to_thread(type_in_viewer, viewer)
             ctl("stop", f"agent-desktop-handoff@{tokens[1]}.service")
             blocked, = await call(b, "view(0)", error=True)
             assert "release" in blocked.text
