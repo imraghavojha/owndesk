@@ -116,6 +116,7 @@ start_session() {
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
+    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
@@ -288,6 +289,25 @@ evict_desktop() {
              done | sort -n)
     return 1
 }
+
+# A new desktop starts with a copy of the login desktop's Chrome profile.
+seed_chrome_profile() (
+    local login profile target=$data/chrome staged active_state
+    login=$(login_desktop_token)
+    profile=$desktop_data/$login/chrome
+    [[ $token != "$login" && ! -e $target && ! -L $target && -d $profile ]] || return 0
+    active_state=$(userctl show -p ActiveState --value "agent-desktop@$login.service") || return
+    if [[ $active_state != inactive && $active_state != failed ]]; then
+        log "Not copying sign-ins into $token while the login desktop is running."
+        return 0
+    fi
+    mkdir -p -- "$data" || return
+    staged=$(mktemp -d -- "$data/.chrome.XXXXXXXX") || return
+    trap 'rm -rf -- "$staged"' EXIT
+    python3 "$lib_dir/chrome-seed.py" "$profile" "$staged" || return
+    # Publish the complete profile only if it is still absent.
+    mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
+)
 
 case $1 in
     _service-start)
