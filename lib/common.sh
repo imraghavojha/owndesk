@@ -171,13 +171,12 @@ load_display() {
     mapfile -t info < "$runtime/display" || return 1
     [[ ${info[0]:-} =~ ^:([2-9][0-9])$ && ${info[1]:-} == unix:* ]] || return 1
     DISPLAY=${info[0]}
-    vnc_port=$((5900 + BASH_REMATCH[1]))
     DBUS_SESSION_BUS_ADDRESS=${info[1]}
     set_desktop_env
 }
 
 describe_desktop() {
-    printf 'DISPLAY=%s size=%sx%s VNC=127.0.0.1:%s\n' "$DISPLAY" "$width" "$height" "$vnc_port"
+    printf 'DISPLAY=%s size=%sx%s\n' "$DISPLAY" "$width" "$height"
 }
 
 desktop_cap() {

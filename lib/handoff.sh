@@ -106,7 +106,7 @@ start_handoff() {
             systemd-run --user --quiet --collect --unit="$handoff_unit" --slice=agent-desktops.slice \
             --property=Type=exec --property="BindsTo=$unit" --property="After=$unit" \
             --property="ExecStopPost=/usr/bin/rm -f -- \"$state/handoff.json\"" \
-            -- "$websockify" --web=/usr/share/novnc "127.0.0.1:$port" "127.0.0.1:$vnc_port" ||
+            -- "$websockify" --web=/usr/share/novnc "127.0.0.1:$port" --unix-target="$runtime/vnc.sock" ||
             die "Could not start $handoff_unit. See journalctl --user -u $handoff_unit."
 
         pid=$(userctl show -p MainPID --value "$handoff_unit")

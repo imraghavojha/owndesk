@@ -112,7 +112,7 @@ reclaim_display() {
 }
 
 start_session() {
-    local number port server_pid session_pid apps_pid listening attempt allocation display
+    local number server_pid session_pid apps_pid attempt allocation display
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
@@ -132,10 +132,7 @@ start_session() {
         [[ ! ${reserved[$number]+set} ]] || continue
         reclaim_display "$number"
         [[ ! -e /tmp/.X$number-lock && ! -L /tmp/.X$number-lock &&
-           ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] || continue
-        port=$((5900 + number))
-        listening=$(ss -Hlt "sport = :$port")
-        [[ -z $listening ]] && break
+           ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] && break
     done
     (( number <= 99 )) || die 'No free X11 displays in :20 through :99.'
     DISPLAY=:$number
@@ -146,8 +143,10 @@ start_session() {
     seed_config
     touch -- "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
+    # Serve RFB only on a private socket. Handoffs reach it through websockify.
     Xtigervnc "$DISPLAY" -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
-        -localhost -rfbport "$port" -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
+        -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
+        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
     for ((attempt=0; attempt<100; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
