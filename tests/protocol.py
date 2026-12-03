@@ -1,4 +1,7 @@
 import asyncio
+import fcntl
+from hashlib import sha256
+import signal
 from base64 import b64decode
 from contextlib import asynccontextmanager, closing
 from io import BytesIO
@@ -42,45 +45,131 @@ def png(block):
     return frame
 
 
+RESTARTED = "The desktop was restarted. Open apps and Python variables were reset."
+
+
+def gone(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 async def protocol(tmp):
+    for name in ("server.py", "worker.py"):
+        (tmp / "mcp").mkdir(exist_ok=True)
+        shutil.copy(ROOT / "mcp" / name, tmp / "mcp" / name)
     server = tmp / "mcp/server.py"
-    server.parent.mkdir()
-    shutil.copy(ROOT / "mcp/server.py", server)
     cli = tmp / "bin/agent-desktop"
     cli.parent.mkdir()
+    # The lease ID lives in a file so the test can simulate a desktop restart.
     cli.write_text("""#!/bin/bash
 echo "$1" >> "$HOME/requests"
+lease=$(cat "$HOME/lease-id" 2>/dev/null || echo fixture)
 case $1 in
-    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=fixture XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
-    _guard) [[ ! -e $HOME/paused ]] ;;
+    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=$lease XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
+    _guard)
+        [[ $AGENT_DESKTOP_EXPECTED_LEASE == "$lease" ]] || { echo 'The private desktop lease or display changed.' >&2; exit 4; }
+        [[ ! -e $HOME/paused ]] || { echo 'Human takeover requires explicit release.' >&2; exit 3; }
+        if [[ $# == 2 ]]; then [[ $2 == "$PPID" ]] || exit 1; echo "$2" >> "$HOME/joined"; fi ;;
     _launch) pwd > "$HOME/launch-cwd"; exit 1 ;;
     *) exit 2 ;;
 esac
 """)
     cli.chmod(0o700)
+    client_lock = tmp / ".local/state/agent-desktop" / sha256(b"protocol-test").hexdigest()[:12] / "client.lock"
+
+    def lock_free():
+        with open(client_lock, "rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return True
+
+    lease = tmp / "lease"
+    lease.touch()
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         tools = (await session.list_tools()).tools
         assert [tool.name for tool in tools] == ["python"] and len(tools[0].description.encode()) < 1200
         assert not (tmp / "requests").exists() and not (tmp / ".local").exists()
-        lease = tmp / "lease"
-        lease.touch()
-        block, = await call(session, "value = 42; display(screenshot())")
+        # Text comes before images, and the first attach has no restart notice.
+        text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
+        assert text.text == "shown\n" and text.type == "text"
         png(block)
+        assert not lock_free()
         block, = await call(session, "log((value, windows(), ui()))")
         assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"
+        block, = await call(session, "log(os.getpid())")
+        pid = int(block.text)
+        assert (tmp / "joined").read_text().split() == [str(pid)]
         os.utime(lease, (1, 1))
         await call(session, "launch('missing')", error=True)
         assert (tmp / "launch-cwd").read_text().strip() == str(tmp)
         assert lease.stat().st_mtime > 1
+
+        # A pending takeover blocks the batch but keeps the worker and its variables.
         (tmp / "paused").touch()
         block, = await call(session, "raise AssertionError('must not execute')", error=True)
-        assert "must not execute" not in block.text
+        assert block.text == "Human takeover requires explicit release.", block.text
         assert (tmp / "requests").read_text().splitlines()[-1] == "_guard"
+        (tmp / "paused").unlink()
+        block, = await call(session, "log(value, os.getpid())")
+        assert block.text.split() == ["42", str(pid)]
+
+        # The worker dies with its desktop, which restarts with a new lease.
+        os.kill(pid, signal.SIGKILL)
+        (tmp / "lease-id").write_text("restarted")
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == f"{RESTARTED}\nFalse\n", block.text
+        block, = await call(session, "import os; value = 7; log(os.getpid())")
+        assert int(block.text) != pid
+        pid = int(block.text)
+
+        # A lease change seen by the guard also reattaches once before running.
+        (tmp / "lease-id").write_text("again")
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == f"{RESTARTED}\nFalse\n", block.text
+        assert gone(pid)
+
+        # A worker that dies without a desktop restart only resets variables.
+        block, = await call(session, "import os; value = 8; log(os.getpid())")
+        pid = int(block.text)
+        os.kill(pid, signal.SIGKILL)
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
+        block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+    for _ in range(100):
+        if gone(pid):
+            break
+        await asyncio.sleep(.02)
+    assert gone(pid) and lock_free()
+
+    # A call past the deadline kills the worker group and keeps the desktop.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="1.5") as session:
+        block, = await call(session, "import os, subprocess; value = 1; "
+                            "child = subprocess.Popen(['sleep', '60']); log(os.getpid(), child.pid)")
+        pid, child = map(int, block.text.split())
+        started = time.monotonic()
+        block, = await call(session, "time.sleep(30)", error=True)
+        assert time.monotonic() - started < 10
+        assert block.text == ("The call ran longer than 1.5 s and was stopped. Python variables were reset. "
+                              "The desktop and its apps are still running. Split long waits across calls."), block.text
+        assert gone(pid)
+        for _ in range(100):
+            if gone(child):
+                break
+            await asyncio.sleep(.02)
+        assert gone(child)
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == "False\n", block.text
 
 
 def test_chrome_deadline():
     sys.path.insert(0, str(ROOT / "mcp"))
-    import server
+    import worker as server
 
     process = ("42", 1, True)
     with (patch.object(server, "time") as clock,
@@ -103,15 +192,14 @@ def test_chrome_deadline():
 
 
 def test_output_cap():
-    import server
+    import worker
 
-    result = server.run_code({"code": "print('x' * 100_000)"})
-    text = result.content[0].text
+    text = worker.run_code("print('x' * 100_000)")["text"]
     assert len(text) < 41_000 and "characters omitted" in text, len(text)
 
 
 def test_launch_wait():
-    import server
+    import worker as server
 
     accepted = subprocess.CompletedProcess([], 0, b"42")
     with (patch.object(server, "desktop_command", return_value=accepted),
@@ -187,7 +275,7 @@ def test_launch(tmp):
 
 
 def test_popup_coordinates():
-    import server
+    import worker as server
     from Xlib import X, Xatom
     from Xlib.display import Display
 
@@ -280,4 +368,4 @@ if __name__ == "__main__":
         test_launch(Path(work))
         test_popup_coordinates()
         test_prune(Path(work))
-    print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, output cap, CLI arguments and retention")
+    print("PASS protocol discovery, PNG, worker deadline, restarts, takeover, native text reads, persistence, launch errors, output cap, CLI arguments and retention")
