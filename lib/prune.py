@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -10,6 +11,9 @@ import stat
 import subprocess
 from tempfile import mkdtemp
 import time
+
+# lib/common.sh names the login desktop. Its Chrome profile seeds every new desktop.
+LOGIN_TOKEN = hashlib.sha256(b"owndesk-login").hexdigest()[:12]
 
 
 def old_tree(path, cutoff):
@@ -39,6 +43,8 @@ def prune(root, runtime, days, dry_run):
                 shutil.rmtree(leftover, ignore_errors=True)
     for path in sorted(root.iterdir()) if root.is_dir() else ():
         if not re.fullmatch("[a-f0-9]{12}", path.name) or path.is_symlink() or not path.is_dir():
+            continue
+        if path.name == LOGIN_TOKEN:
             continue
         lease = runtime / f"agent-desktop-{path.name}" / "lease"
         if os.path.lexists(lease) or has_mount(path):

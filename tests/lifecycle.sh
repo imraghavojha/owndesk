@@ -6,7 +6,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 export fixture
 mkdir "$fixture/bin" "$fixture/lib" "$fixture/units"
 cp bin/agent-desktop "$fixture/bin/"
-cp lib/{session,common.sh,handoff.sh} "$fixture/lib/"
+cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py} "$fixture/lib/"
 # Redirect all three desktop roots and manager calls away from live services.
 cat >> "$fixture/lib/common.sh" <<'STUB'
 manager_runtime=$fixture
@@ -244,3 +244,151 @@ for file in systemd/*; do [[ ! -L $units/${file##*/} ]]; done
 [[ -f $prefix/decaf/.complete && -L $prefix/c0ffee && -f $fixture/unrelated/keep ]]
 [[ -f $fixture/data/$healthy/profile && -f $fixture/state/$healthy/recording.mp4 ]]
 echo 'PASS uninstall disables the timer and removes only its selector, releases and unit links'
+
+# A full pool takes one slot from a desktop no agent session is using.
+rm -f -- "$fixture"/units/* "$fixture/queued" "$fixture/slow-stop"
+declare -A tokens=()
+for id in one two new; do
+    digest=$(printf '%s' "$id" | sha256sum)
+    tokens[$id]=${digest:0:12}
+    mkdir -p "$fixture/state/${tokens[$id]}" "$fixture/agent-desktop-${tokens[$id]}"
+    echo "$id" > "$fixture/state/${tokens[$id]}/thread-id"
+    printf ':21\nunix:path=/unused\n' > "$fixture/agent-desktop-${tokens[$id]}/display"
+    echo fixture > "$fixture/agent-desktop-${tokens[$id]}/Xauthority"
+done
+holders=()
+trap 'kill "${holders[@]}" 2>/dev/null || true; rm -rf -- "$fixture"' EXIT
+pool() { # Each argument is ID=LEASE_EPOCH. A desktop of the new ID is never running.
+    local entry
+    rm -f -- "$fixture"/units/* "$fixture"/agent-desktop-*/lease "$fixture"/agent-desktop-*/last-handoff
+    for entry in "$@"; do
+        echo active > "$fixture/units/agent-desktop@${tokens[${entry%=*}]}.service"
+        touch -d "@${entry#*=}" "$fixture/agent-desktop-${tokens[${entry%=*}]}/lease"
+    done
+}
+connect() {
+    local file=$fixture/state/${tokens[$1]}/client.lock
+    (exec 7>>"$file"; flock -s 7; exec sleep 60) &
+    holders+=("$!")
+    until ! flock -xn "$file" true; do sleep 0.05; done
+}
+disconnect() { kill "${holders[@]}"; wait "${holders[@]}" 2>/dev/null || true; holders=(); }
+running() { [[ -f $fixture/units/agent-desktop@${tokens[$1]}.service ]]; }
+start_new() {
+    local file=$fixture/units/agent-desktop@${tokens[new]}.service starter i
+    AGENT_DESKTOP_ID=new timeout 15 "$cli" start > "$fixture/evict.out" 2> "$fixture/evict.err" &
+    starter=$!
+    for ((i=0; i<300; i++)); do
+        if [[ -f $file && $(<"$file") == activating ]]; then
+            echo active > "$fixture/next-state"
+            mv "$fixture/next-state" "$file"
+            break
+        fi
+        kill -0 "$starter" 2>/dev/null || break
+        sleep 0.05
+    done
+    wait "$starter"
+}
+busy() {
+    local status=0
+    start_new || status=$?
+    [[ $status == 1 && $(<"$fixture/evict.err") == *'desktop slots are busy'* ]] && ! running new
+}
+
+pool one=1 two=1
+connect two
+start_new
+[[ $(<"$fixture/evict.out") == DISPLAY=:21* ]]
+[[ $(<"$fixture/evict.err") == *"Stopping unused desktop one (${tokens[one]}) to free a slot."* ]]
+! running one && running two
+echo 'PASS a full pool stops an idle desktop without a connected session'
+
+pool one=1 two=1
+connect one
+busy
+running one && running two
+disconnect
+echo 'PASS a full pool of connected desktops stays busy'
+
+pool one=1 two=1
+connect two
+echo 123456789abcdef0123456789abcdef0 > "$fixture/agent-desktop-${tokens[one]}/last-handoff"
+busy
+running one
+disconnect
+echo 'PASS a desktop with a pending handoff is never evicted'
+
+pool one="$(date +%s)" two=1
+connect two
+busy
+AGENT_DESKTOP_EVICT_SECONDS=0 start_new
+! running one && running two
+disconnect
+echo 'PASS a desktop with a recent lease is not evicted'
+
+pool one=2000 two=1000
+start_new
+running one && ! running two
+echo 'PASS eviction stops the desktop with the oldest lease'
+rm -f -- "$fixture"/units/*
+
+# The login desktop's Chrome profile seeds new profiles.
+login=$(bash -c 'source "$1"; login_desktop_token' _ lib/common.sh)
+[[ $login == "$(python3 -c 'import sys; sys.path.insert(0, "lib"); import prune; print(prune.LOGIN_TOKEN)')" ]]
+source_profile=$fixture/data/$login/chrome
+mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_Data" "$source_profile/GrShaderCache"
+echo cookie > "$source_profile/Default/Network/Cookies"
+echo state > "$source_profile/Local State"
+ln -s fixture-host-1 "$source_profile/SingletonLock"
+touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
+seed() { # TOKEN
+    bash -c 'set -euo pipefail
+        source "$fixture/lib/common.sh"
+        eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
+        select_desktop "$1"
+        seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
+}
+seeded=${tokens[new]}
+seed "$seeded"
+target=$fixture/data/$seeded/chrome
+[[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
+for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache; do
+    [[ ! -e $target/$name && ! -L $target/$name ]]
+done
+[[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
+echo changed > "$source_profile/Default/Network/Cookies"
+seed "$seeded"
+[[ $(<"$target/Default/Network/Cookies") == cookie ]]
+seed "$login"
+[[ $(<"$source_profile/Default/Network/Cookies") == changed && ! -e $source_profile/chrome ]]
+rm -rf -- "$target"
+echo active > "$fixture/units/agent-desktop@$login.service"
+[[ $(seed "$seeded" 2>&1) == *'while the login desktop is running'* && ! -e $target ]]
+rm -- "$fixture/units/agent-desktop@$login.service"
+mkfifo "$source_profile/Default/blocked"
+[[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
+[[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
+rm -- "$source_profile/Default/blocked"
+echo 'PASS new Chrome profiles copy the login profile without locks or caches'
+
+for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do
+    read -r -a args <<< "$invalid"
+    status=0
+    message=$("$cli" "${args[@]}" 2>&1) || status=$?
+    [[ $status == 1 && $message == *'Usage: agent-desktop login [--timeout SECONDS] [URL]'* ]]
+done
+"$cli" --help | grep -q '^  login \[--timeout SECONDS\] \[URL\]'
+echo 'PASS login validates its arguments'
+
+prune_root=$fixture/prune-data
+mkdir -p "$prune_root/$login/chrome" "$prune_root/${tokens[one]}/chrome" "$fixture/prune-run"
+find "$prune_root" -exec touch -h -d @1 {} +
+python3 - "$fixture/lib" "$prune_root" "$fixture/prune-run" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from prune import prune
+prune(Path(sys.argv[2]), Path(sys.argv[3]), 7, False)
+PY
+[[ -d $prune_root/$login/chrome && ! -e $prune_root/${tokens[one]} ]]
+echo 'PASS prune keeps the login profile however old'

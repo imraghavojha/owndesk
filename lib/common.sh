@@ -197,3 +197,11 @@ desktop_cap() {
         echo 2
     fi
 }
+
+# This desktop's Chrome profile is the one new desktops copy their sign-ins from.
+login_desktop_id=owndesk-login
+login_desktop_token() {
+    local digest
+    digest=$(printf '%s' "$login_desktop_id" | sha256sum)
+    printf '%s\n' "${digest:0:12}"
+}

@@ -116,6 +116,7 @@ start_session() {
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
+    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
@@ -236,20 +237,76 @@ reap_desktops() {
     while read -r found; do
         [[ -n $found ]] || continue
         select_desktop "$found"
-        (
-            # Take the same lock order as handoff and skip busy desktops.
-            exec 9>>"$state/batch.lock"
-            flock -n 9 || exit 0
-            lock_input -n || exit 0
-            lock_desktops -x
-            if desktop_stopping || handoff_pending; then exit 0; fi
-            last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
-            (( now - last >= timeout )) || exit 0
-            log "Stopping idle desktop $(desktop_name "$token") ($token)."
-            stop_desktop
-        )
+        reap_desktop idle "$timeout" "$now"
     done <<< "$running"
 }
+
+# Stop the selected desktop if its lease is older than the timeout. Eviction
+# also requires that no agent session holds the desktop's client lock.
+# Call it as a plain command so errors still stop the caller.
+reap_desktop() (
+    local mode=$1 timeout=$2 now=$3 last
+    # Take the same lock order as handoff and skip busy desktops.
+    exec 9>>"$state/batch.lock"
+    flock -n 9 || exit 0
+    lock_input -n || exit 0
+    lock_desktops -x
+    if desktop_stopping || handoff_pending; then exit 0; fi
+    if [[ $mode == evict && -e $state/client.lock ]]; then
+        exec {client_lock}<"$state/client.lock"
+        flock -xn "$client_lock" || exit 0
+    fi
+    last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
+    (( now - last >= timeout )) || exit 0
+    if [[ $mode == evict ]]; then
+        log "Stopping unused desktop $(desktop_name "$token") ($token) to free a slot."
+    else
+        log "Stopping idle desktop $(desktop_name "$token") ($token)."
+    fi
+    stop_desktop
+)
+
+# Free one slot for CALLER from a desktop no agent session is using. Call
+# without the allocation lock. Exit 1 if no desktop could be stopped.
+evict_desktop() {
+    local caller=$1 timeout=${AGENT_DESKTOP_EVICT_SECONDS:-60} running now found
+    [[ $caller =~ ^[a-f0-9]{12}$ ]] || die 'Usage: session _evict TOKEN'
+    [[ $timeout =~ ^[0-9]{1,9}$ ]] || die 'AGENT_DESKTOP_EVICT_SECONDS must be a non-negative integer.'
+    running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
+    now=$(date +%s)
+    # Try the oldest lease first, and stop after the first desktop that goes.
+    while read -r _ found; do
+        [[ -n $found && $found != "$caller" ]] || continue
+        select_desktop "$found"
+        reap_desktop evict "$timeout" "$now"
+        # A desktop that was live and is now inactive has freed its slot.
+        case $(userctl show -p ActiveState --value "$unit") in
+            inactive|failed) return 0 ;;
+        esac
+    done < <(for found in $running; do
+                 stat -c "%Y $found" -- "$manager_runtime/agent-desktop-$found/lease" 2>/dev/null || :
+             done | sort -n)
+    return 1
+}
+
+# A new desktop starts with a copy of the login desktop's Chrome profile.
+seed_chrome_profile() (
+    local login profile target=$data/chrome staged active_state
+    login=$(login_desktop_token)
+    profile=$desktop_data/$login/chrome
+    [[ $token != "$login" && ! -e $target && ! -L $target && -d $profile ]] || return 0
+    active_state=$(userctl show -p ActiveState --value "agent-desktop@$login.service") || return
+    if [[ $active_state != inactive && $active_state != failed ]]; then
+        log "Not copying sign-ins into $token while the login desktop is running."
+        return 0
+    fi
+    mkdir -p -- "$data" || return
+    staged=$(mktemp -d -- "$data/.chrome.XXXXXXXX") || return
+    trap 'rm -rf -- "$staged"' EXIT
+    python3 "$lib_dir/chrome-seed.py" "$profile" "$staged" || return
+    # Publish the complete profile only if it is still absent.
+    mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
+)
 
 case $1 in
     _service-start)
@@ -276,5 +333,6 @@ case $1 in
         (reap_desktops "${@:2}")
         if [[ $# == 1 ]]; then exec python3 "$lib_dir/prune.py"; fi
         ;;
+    _evict) evict_desktop "$2" ;;
     *) die "Unknown session operation $1" ;;
 esac
