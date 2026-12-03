@@ -71,8 +71,8 @@ page = browser()
 page.goto({'data:text/html,' + html!r})
 page.bring_to_front()
 assert {token!r} in windows().splitlines()[0]
-page.locator('input').focus(); paste_text('первый'); time.sleep(0.5)  # Nothing owns the clipboard yet.
-assert page.locator('input').input_value() == 'первый'
+page.locator('input').focus(); paste_text('первый')  # Nothing owns the clipboard yet.
+page.wait_for_function("document.querySelector('input').value == 'первый'", timeout=10000)
 page.locator('input').fill('')
 assert Path(os.environ['XDG_CONFIG_HOME']).parent == Path({str(profiles[index])!r})
 assert {units[index]!r} in Path('/proc/self/cgroup').read_text()
