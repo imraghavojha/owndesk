@@ -9,7 +9,6 @@ usage() {
 Usage: agent-desktop VERB [ARGS]
 Selects the desktop for T3CODE_THREAD_ID. AGENT_DESKTOP_ID overrides it.
 Desktop commands start the session as needed and renew its 30-minute lease.
-Coordinates are framebuffer pixels from the top-left of the 1280x800 screen.
 
   start [--wait [SECONDS]]
                          Start or reuse the session and print its display and VNC port
@@ -19,20 +18,11 @@ Coordinates are framebuffer pixels from the top-left of the 1280x800 screen.
   prune [--days N] [--dry-run]  Remove unused profiles (default 7 days)
   stop                   Stop the session and keep persistent profiles
   shot [--window]        Save a PNG of the desktop or focused window; print path and WxH
-  click X Y [BUTTON]     Click at X,Y (left=1, middle=2, right=3)
-  dclick X Y [BUTTON]    Double-click at X,Y
-  move X Y               Move the pointer
-  drag X1 Y1 X2 Y2       Drag with the left button
-  type TEXT              Type text into the focused window, sending tabs as Tab keys
-  paste TEXT             Paste text into the focused window and restore the clipboard
-  key COMBO [COMBO...]   Send X keys/chords in order, e.g. Ctrl+Shift+t Tab
-  scroll up|down N       Scroll N wheel clicks
   open [--wait] APP [ARGS...]
                          Launch a command or .desktop entry on the private desktop
                          Aliases: chrome [URL], obsidian
                          Print a mapped window and PNG when available
                          With --wait, allow 15 seconds for a mapped window (124 on timeout)
-  windows                List windows with position and size
   record start|stop      Record the full desktop at 15 fps (H.264) and print the MP4 path
   handoff [--view-only] [--wait [--timeout SECONDS]] [REASON]
                          Pause agent input and print a loopback noVNC URL
@@ -77,18 +67,12 @@ parse_handoff_args() {
     handoff_reason=${1:-}
 }
 
-position() {
-    [[ $1 =~ ^[0-9]{1,4}$ && $2 =~ ^[0-9]{1,4}$ ]] &&
-        (( 10#$1 < width && 10#$2 < height ))
-}
-
 check_args() {
-    local combo
     case $verb in
         start)
             [[ $# == 0 || ( $1 == --wait && ( $# == 1 || ( $# == 2 && $2 =~ ^[0-9]{1,9}$ ) ) ) ]] ||
                 fail_usage 'start [--wait [SECONDS]]' ;;
-        status|stop|list|windows|env|_env|handoffs|handoff-active|release)
+        status|stop|list|env|_env|handoffs|handoff-active|release)
             [[ $# == 0 ]] || fail_usage "$verb" ;;
         _guard) [[ $# == 0 || ( $# == 1 && $1 =~ ^[1-9][0-9]*$ ) ]] || fail_usage "$verb" ;;
         handoff) parse_handoff_args "$@" ;;
@@ -96,25 +80,6 @@ check_args() {
             [[ $# == 0 || ( $# == 2 && $1 == --timeout && $2 =~ ^[0-9]{1,9}$ ) ]] ||
                 fail_usage 'wait-release [--timeout SECONDS]' ;;
         shot) [[ $# == 0 || ( $# == 1 && $1 == --window ) ]] || fail_usage 'shot [--window]' ;;
-        click|dclick)
-            if [[ $# != 2 && $# != 3 ]] || ! position "$1" "$2" || [[ ! ${3:-1} =~ ^[1-3]$ ]]; then
-                fail_usage "$verb X Y [BUTTON=1|2|3]"
-            fi ;;
-        move) if [[ $# != 2 ]] || ! position "$1" "$2"; then fail_usage 'move X Y'; fi ;;
-        drag)
-            if [[ $# != 4 ]] || ! position "$1" "$2" || ! position "$3" "$4"; then
-                fail_usage 'drag X1 Y1 X2 Y2'
-            fi ;;
-        type|paste) [[ $# == 1 ]] || fail_usage "$verb TEXT" ;;
-        key)
-            (( $# )) || fail_usage 'key COMBO [COMBO...]'
-            for combo in "$@"; do
-                [[ -n $combo && $combo != -* ]] || fail_usage 'key COMBO [COMBO...]'
-            done
-            ;;
-        scroll)
-            [[ $# == 2 && ( $1 == up || $1 == down ) && $2 =~ ^[1-9][0-9]{0,3}$ ]] ||
-                fail_usage 'scroll up|down N' ;;
         open|_launch)
             [[ $# -ge 1 && -n $1 ]] || fail_usage 'open APP|CMD [ARGS...]'
             if [[ $1 == --wait && ( -z ${2:-} || $2 == --wait ) ]]; then
@@ -307,7 +272,7 @@ digest=$(printf '%s' "$thread_id" | sha256sum)
 select_desktop "${digest:0:12}"
 
 # A takeover takes the batch lock before input and allocation. Python can still
-# call CLI input helpers inside a batch because they only use the input lock.
+# call CLI helpers inside a batch because they only use the input lock.
 if [[ $verb == handoff ]]; then
     mkdir -p -- "$state"
     exec {batch_lock}>>"$state/batch.lock"
@@ -315,13 +280,13 @@ if [[ $verb == handoff ]]; then
         die 'Desktop input is still running. Retry the takeover after it finishes.'
 fi
 
-# Always acquire input before the allocation lock. CLI input retains its
-# descriptor until the command exits, including an exec of a Python helper.
+# Always acquire input before the allocation lock. CLI commands retain the
+# descriptor until they exit, including an exec of a Python helper.
 case $verb in
     handoff)
         lock_input -w 30 || die 'Desktop input is still running. Retry the takeover after it finishes.'
         ;;
-    shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch|_guard|record|release|handoff-active|stop)
+    shot|open|_launch|_guard|record|release|handoff-active|stop)
         lock_input || die 'Could not lock desktop input.'
         ;;
 esac
@@ -381,7 +346,7 @@ if [[ $verb == handoff ]]; then
 fi
 unlock_desktops
 case $verb in
-    shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch) require_agent_control ;;
+    shot|open|_launch) require_agent_control ;;
     record) [[ $1 != start ]] || require_agent_control ;;
 esac
 case $verb in
@@ -407,25 +372,6 @@ case $verb in
         fi
         ;;
     shot) shot "$@" ;;
-    click|dclick)
-        count=1
-        [[ $verb != dclick ]] || count=2
-        xdotool mousemove "$((10#$1))" "$((10#$2))" click --repeat "$count" --delay 80 "${3:-1}"
-        ;;
-    move) xdotool mousemove "$((10#$1))" "$((10#$2))" ;;
-    drag)
-        xdotool mousemove "$((10#$1))" "$((10#$2))" mousedown 1 sleep 0.1 \
-            mousemove "$((10#$3))" "$((10#$4))" sleep 0.1 mouseup 1
-        ;;
-    type|paste) join_desktop_cgroup; exec /usr/bin/python3 "$lib_dir/text.py" "$verb" "$1" ;;
-    # xdotool ignores trailing chord separators. Keep arguments such as Sleep
-    # from being parsed as chained xdotool commands instead of key names.
-    key) xdotool key --clearmodifiers "${@/%/+}" ;;
-    scroll)
-        button=4
-        [[ $1 != down ]] || button=5
-        xdotool click --repeat "$2" --delay 45 "$button"
-        ;;
     open|_launch)
         wait=observe
         if [[ $verb == _launch ]]; then wait=accept
@@ -437,7 +383,6 @@ case $verb in
             [[ $wait == observe && $result == 124 ]] || exit "$result"
         fi
         ;;
-    windows) wmctrl -l -G ;;
     record) exec python3 "$lib_dir/apps.py" request "$runtime" "record-$1" ;;
     env) print_env ;;
     _env) exec env -0 ;;

@@ -94,7 +94,7 @@ async def run(work):
             ctl("stop", f"agent-desktop-handoff@{tokens[1]}.service")
             blocked, = await call(b, "view(0)", error=True)
             assert "release" in blocked.text
-            for args in (("shot",), ("click", "0", "0"), ("record", "start")):
+            for args in (("shot",), ("open", "true"), ("record", "start")):
                 cli(1, *args, status=3)
             cli(1, "release")
         async with client(server, ids[1]) as reattached:

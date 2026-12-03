@@ -5,7 +5,7 @@ venv=$PWD/mcp/.venv
 [[ -x $venv/bin/python ]] || ./mcp/build-venv.sh
 for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tests/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null
-for invalid in 'click 1280 1' 'key -h' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do
+for invalid in 'shot --full' 'open --wait' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do
     read -r -a args <<< "$invalid"
     if message=$(env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop "${args[@]}" 2>&1); then
         echo "Accepted $invalid" >&2; exit 1
