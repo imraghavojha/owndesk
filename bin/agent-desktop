@@ -100,6 +100,9 @@ login_session() {
         if (( status == 2 )); then handoff_listener_stopped; fi
         exit "$status"
     fi
+    # Stop cleanup ends processes that carry this desktop's environment.
+    # Keep it out of the helpers this command runs while it waits for the stop.
+    unset AGENT_DESKTOP_TOKEN DISPLAY XAUTHORITY
     lock_input || die 'Could not lock desktop input.'
     lock_desktops
     stop_desktop
