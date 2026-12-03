@@ -28,7 +28,7 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Pause agent input and print a loopback noVNC URL
                          --view-only sets a viewer preference the operator can change
                          Closing the viewer leaves the handoff pending until release
-                         With --wait, print a screenshot after release (default timeout 1800 seconds)
+                         With --wait, print a screenshot path after release (default timeout 1800 seconds)
                          Exit 124 on timeout or 2 if the listener stops before release
   handoffs               List active handoffs across desktops
   handoff-active         Check whether a handoff awaits release (exit 0 yes, 1 no)

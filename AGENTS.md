@@ -18,7 +18,7 @@ Use pyautogui for mouse and keyboard input and `paste_text(text)` for Unicode.
 Batch known inputs while the target stays focused. End the batch when a dialog opens or another app takes over, and check the foreground before typing again.
 On timeout, inspect the current state before repeating input. If the same step fails twice, confirm the window and switch between text reads and a screenshot. Check the file on disk or `page.url` before waiting again on a download or navigation.
 Finish GUI actions inside the tool call. Apps started with launch may persist.
-A call is stopped after 100 seconds and its variables are reset. Split long waits across calls and start apps with launch.
+Code that runs past 100 seconds is stopped and its variables are reset. Split long waits across calls and start apps with launch.
 Verify the result by reading it back: reopen or parse the saved file, or reload the page or setting.
 
 ## Evidence and takeover

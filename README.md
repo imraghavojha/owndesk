@@ -64,4 +64,4 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 | Stock Cua Driver † | 19 | 2.10M |
 | Custom Cua wrapper † | 4 | 261k |
 
-Six desktop tasks, 5 runs each, GPT-6 Luna Medium. † Many of their screenshots never reached the model. [Process and decision](docs/benchmark.md)
+Six desktop tasks, 5 runs each, GPT-6 Luna Medium. Tokens are the median per run. † Many of their screenshots never reached the model. [Process and decision](docs/benchmark.md)
