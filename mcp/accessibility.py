@@ -45,8 +45,9 @@ def find_window(desktop, pid, title, focused, origin):
             # window-relative coordinates can be translated using X11.
             relative = ((app.get_toolkit_name() or "").casefold() == "gtk"
                         and (app.get_toolkit_version() or "").startswith("4."))
-            candidates = [node for node in children(app, min(app.get_child_count(), 100))
-                          if node.get_name() == title and showing(node)]
+            windows = [node for node in children(app, min(app.get_child_count(), 100)) if showing(node)]
+            # A dialog's accessible name can differ from its X11 title.
+            candidates = [node for node in windows if node.get_name() == title] or windows
             if len(candidates) == 1:
                 return candidates[0], relative
             if focused:

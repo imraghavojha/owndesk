@@ -19,7 +19,7 @@ args = [sys.executable, "-IB", helper, str(os.getpid()), "1", "0", "0", "1280", 
 context = GLib.MainContext.default()
 
 
-def observe(worker, busy_seconds):
+def observe(worker, busy_seconds, args=args):
     reply = worker.submit(subprocess.check_output, args, text=True, timeout=3)
     time.sleep(busy_seconds)
     while not reply.done():
@@ -38,4 +38,7 @@ with ThreadPoolExecutor(1) as worker:
         raise AssertionError("GTK did not register the dialog")
     output = observe(worker, .65)
     assert 'dialog "Save As"' in output, output
-    print("PASS busy GTK dialog lookup")
+    # LibreOffice titles a dialog "Save Document?" in X11 and "Warning" for accessibility.
+    output = observe(worker, 0, [*args[:-1], "Save Document?"])
+    assert 'dialog "Save As"' in output, output
+    print("PASS busy GTK dialog lookup, also under a different X11 title")
