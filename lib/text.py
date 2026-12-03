@@ -12,6 +12,7 @@ import time
 
 XCLIP = ("xclip", "-selection", "clipboard")
 UTF8_ENV = {**os.environ, "LC_ALL": "C.UTF-8"}
+CHROME = {"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"}
 TERMINALS = {
     "xfce4-terminal", "gnome-terminal", "gnome-terminal-server", "org.gnome.console",
     "kgx", "konsole", "mate-terminal", "lxterminal", "tilix", "terminator", "xterm",
@@ -119,7 +120,7 @@ def restore_clipboard(entries):
         raise
 
 
-def wait_for_paste(temporary, press):
+def wait_for_paste(temporary, press, needed):
     progress = b""
     answered = 0  # Selection requests xclip has served so far.
 
@@ -137,17 +138,15 @@ def wait_for_paste(temporary, press):
                 answered = max(answered, int(match[1]) - 1)
         return True
 
-    # A clipboard manager takes its own copy first. Only requests after the key are the paste.
-    while read(0.1):
-        pass
-    # A window that has just opened can drop the key, so press it again if nothing asks.
+    # A window that opened a moment ago can ignore the key, or ask what the
+    # clipboard holds and then not fetch it. Press again until the paste is taken.
     for _ in range(3):
-        before = answered
+        target = answered + needed
         press()
         deadline = time.monotonic() + 1.5
-        while answered == before and (remaining := deadline - time.monotonic()) > 0:
+        while answered < target and (remaining := deadline - time.monotonic()) > 0:
             read(remaining)
-        if answered > before:
+        if answered >= target:
             # GTK clients can follow a selection request with further conversions.
             while read(0.15):
                 pass
@@ -177,8 +176,9 @@ def paste(text):
                 time.sleep(0.01)
             else:
                 raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
+            # Chrome asks for the formats and then for the text. Other apps may ask once.
             wait_for_paste(temporary, lambda: subprocess.run(
-                ["xdotool", "key", "--clearmodifiers", chord], check=True))
+                ["xdotool", "key", "--clearmodifiers", chord], check=True), 2 if classes & CHROME else 1)
         finally:
             if temporary.poll() is None:
                 temporary.kill()
