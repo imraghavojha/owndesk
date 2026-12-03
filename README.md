@@ -56,7 +56,7 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 
 ## Why one Python tool
 
-| Design | Passes of 30 | Input tokens |
+| Design | Passes of 30 | Median input tokens per run |
 |---|---:|---:|
 | One `python` tool | 27 | 197k |
 | Two tools, one action per call | 27 | 604k |
@@ -64,4 +64,4 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 | Stock Cua Driver † | 19 | 2.10M |
 | Custom Cua wrapper † | 4 | 261k |
 
-Six desktop tasks, 5 runs each, GPT-6 Luna Medium. Tokens are the median per run. † Many of their screenshots never reached the model. [Process and decision](docs/benchmark.md)
+Six desktop tasks, 5 runs each, GPT-6 Luna Medium. † Many of their screenshots never reached the model. [Process and decision](docs/benchmark.md)
