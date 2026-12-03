@@ -47,6 +47,9 @@ with ThreadPoolExecutor(1) as worker:
     # LibreOffice titles a dialog "Save Document?" in X11 and "Warning" for accessibility.
     output = observe(worker, 0, [*args[:-1], "Save Document?"])
     assert 'dialog "Save As"' in output, output
+    # The same dialog is found by its place on screen when another window has the focus.
+    output = observe(worker, 0, [*args[:4], "0", *args[5:-1], "Save Document?"])
+    assert 'dialog "Save As"' in output, output
     # A window of the same process elsewhere on screen, with no accessible tree, matches nothing.
     elsewhere = [*args[:4], "0", "640", "400", *args[7:10], "Preview"]
     assert observe(worker, 0, elsewhere) == "No matching accessible window.", observe(worker, 0, elsewhere)

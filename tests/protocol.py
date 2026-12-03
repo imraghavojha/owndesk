@@ -65,17 +65,21 @@ async def protocol(tmp):
     observer = Display()
 
     def held():
-        """Whether any key, and the left button, are down on the test display."""
+        """Whether any key, and any mouse button, are down on the test display."""
         keys = any(observer.query_keymap())
-        return keys, bool(observer.screen().root.query_pointer().mask & X.Button1Mask)
+        buttons = X.Button1Mask | X.Button2Mask | X.Button3Mask
+        return keys, bool(observer.screen().root.query_pointer().mask & buttons)
 
     async def pressed():
-        """Wait until the running call holds a key and the left button, however busy the host is."""
+        """Wait until the running call holds a key and a button, however busy the host is."""
         for _ in range(100):
             if held() == (True, True):
                 return
             await asyncio.sleep(0.05)
         raise AssertionError("The call never pressed its key and button.")
+
+    # A patterned background, so a screenshot taken at the wrong place differs.
+    subprocess.run(["xsetroot", "-mod", "16", "16"], check=True)
 
     for name in ("server.py", "worker.py"):
         (tmp / "mcp").mkdir(exist_ok=True)
@@ -126,6 +130,10 @@ esac
                             "finally: os.environ['PATH'] = path\n"
                             "log(size, len(pixel))")
         assert block.text == "(10, 20) 3\n" and Image.open(saved).size == (10, 20), block.text
+        block, = await call(session, "full, part = pyautogui.screenshot(), pyautogui.screenshot(region=(5, 3, 10, 20))\n"
+                            "log(part.tobytes() == full.crop((5, 3, 15, 23)).tobytes(), "
+                            "part.tobytes() != full.crop((0, 0, 10, 20)).tobytes())")
+        assert block.text == "True True\n", block.text  # The region is taken where it was asked for.
         assert not lock_free()
         block, = await call(session, "log(subprocess.run(['true']).returncode)")  # The guide uses it unimported.
         assert block.text == "0\n", block.text
@@ -195,7 +203,8 @@ esac
             await asyncio.sleep(.02)
         assert gone(child)
         assert held() == (False, False)  # The stopped call's key and button were released.
-        block, = await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown(); raise ValueError('midway')", error=True)
+        block, = await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown(button='right'); "
+                            "pyautogui.mouseDown(button='middle'); raise ValueError('midway')", error=True)
         assert "ValueError: midway" in block.text and held() == (False, False)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "False\n", block.text
