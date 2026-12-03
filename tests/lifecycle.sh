@@ -177,8 +177,9 @@ for args in stop "_reap --only $cold"; do
     AGENT_DESKTOP_ID=healthy "$cli" _guard
     for id in third cold; do
         status=0
-        AGENT_DESKTOP_ID=$id timeout 5 "$cli" start --wait 0 || status=$?
-        [[ $status == 124 ]]
+        AGENT_DESKTOP_ID=$id timeout 5 "$cli" start --wait 0 2> "$fixture/wait.err" || status=$?
+        # The watchdog also exits 124, so check that the CLI gave up by itself.
+        [[ $status == 124 && $(<"$fixture/wait.err") == *'Timed out waiting for a desktop slot.'* ]]
     done
     kill -0 "$stopper"
     rm "$cold_unit"
@@ -407,15 +408,17 @@ echo state > "$source_profile/Local State"
 ln -s fixture-host-1 "$source_profile/SingletonLock"
 ln -s /etc/hostname "$source_profile/Default/linked"
 touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
-seed() { # TOKEN
+prepare() { # TOKEN. Runs what desktop startup runs, with a short wait for the login desktop.
     bash -c 'set -euo pipefail
         source "$fixture/lib/common.sh"
-        eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
+        eval "$(sed -n -e "/^await_profile_copies() (/,/^)/p" -e "/^seed_chrome_profile() (/,/^)/p" \
+            -e "/^prepare_chrome_profile() {/,/^}/p" "$fixture/lib/session" |
+            sed "/^await_profile_copies/,/^)/s/-w 30/-w 1/")"
         select_desktop "$1"
-        seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
+        prepare_chrome_profile' _ "$1"
 }
 seeded=${tokens[new]}
-seed "$seeded"
+prepare "$seeded"
 target=$fixture/data/$seeded/chrome
 [[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
 for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked; do
@@ -423,40 +426,32 @@ for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Ca
 done
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 echo changed > "$source_profile/Default/Network/Cookies"
-seed "$seeded"
+prepare "$seeded"
 [[ $(<"$target/Default/Network/Cookies") == cookie ]]
-seed "$login"
+prepare "$login"
 [[ $(<"$source_profile/Default/Network/Cookies") == changed && ! -e $source_profile/chrome ]]
 rm -rf -- "$target"
 echo active > "$fixture/units/agent-desktop@$login.service"
-[[ $(seed "$seeded" 2>&1) == *'while the login desktop is running'* && ! -e $target ]]
+[[ $(prepare "$seeded" 2>&1) == *'while the login desktop is running'* && ! -e $target ]]
 rm -- "$fixture/units/agent-desktop@$login.service"
 mkfifo "$source_profile/Default/blocked"
-[[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
+[[ $(prepare "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 rm -- "$source_profile/Default/blocked"
 # A copy waits while the login desktop holds the profile for its own start.
 (exec 7>>"$fixture/data/$login/seed.lock"; flock -x 7; sleep 1.5) &
 until ! flock -sn "$fixture/data/$login/seed.lock" true; do sleep 0.05; done
 before=$(date +%s%N)
-seed "$seeded"
+prepare "$seeded"
 (( $(date +%s%N) - before >= 1000000000 ))
 [[ $(<"$target/Default/Network/Cookies") == changed ]]
 wait
 # The login desktop does not start while a copy of its profile is still running.
-await() { # TOKEN
-    bash -c 'set -euo pipefail
-        source "$fixture/lib/common.sh"
-        eval "$(sed -n "/^await_profile_copies() (/,/^)/p" "$fixture/lib/session" | sed "s/-w 30/-w 1/")"
-        select_desktop "$1"
-        await_profile_copies' _ "$1"
-}
 (exec 7>>"$fixture/data/$login/seed.lock"; flock -s 7; sleep 3) &
 until ! flock -xn "$fixture/data/$login/seed.lock" true; do sleep 0.05; done
-if await "$login"; then exit 1; fi
-await "$seeded"
+if prepare "$login" 2>/dev/null; then exit 1; fi
 wait
-await "$login"
+prepare "$login"
 echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
 
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do

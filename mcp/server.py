@@ -29,6 +29,7 @@ RESTARTED = "The desktop was restarted. Open apps and Python variables were rese
 thread_id = os.environ.get("T3CODE_THREAD_ID")
 worker = None
 worker_lease = None
+worker_env = None
 client_lock = None
 closing = False
 calls = threading.Lock()
@@ -68,7 +69,7 @@ async def list_tools():
     )]
 
 
-def state_dir():
+def state_dir(create=True):
     if not thread_id or not thread_id.strip() or any(
         ord(char) < 32 or ord(char) == 127 or char == "$" for char in thread_id
     ) or thread_id == "%T3CODE_THREAD_ID%" or os.environ.get("T3CODE_THREAD_ID") != thread_id:
@@ -77,7 +78,8 @@ def state_dir():
         raise RuntimeError("AGENT_DESKTOP_ID does not match T3CODE_THREAD_ID.")
     token = sha256(os.fsencode(thread_id)).hexdigest()[:12]
     state = Path.home() / ".local/state/agent-desktop" / token
-    state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create:
+        state.mkdir(mode=0o700, parents=True, exist_ok=True)
     return state
 
 
@@ -98,6 +100,16 @@ def hold_client_lock():
         client_lock = lock
 
 
+def hold_known_client_lock():
+    # A thread that has used a desktop before counts as connected from the start,
+    # so its parked desktop is not taken before this session's first call.
+    try:
+        if state_dir(create=False).is_dir():
+            hold_client_lock()
+    except (OSError, RuntimeError):
+        pass
+
+
 def checked(result):
     if result.returncode:
         raise RuntimeError(os.fsdecode(result.stderr).strip() or "Could not attach the private desktop.")
@@ -112,12 +124,15 @@ def check_open(cancelled):
 
 def spawn_worker(deadline, cancelled):
     """Attach the desktop, starting it if needed, and start a worker on it."""
-    global worker, worker_lease
+    global worker, worker_lease, worker_env
     check_open(cancelled)
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise subprocess.TimeoutExpired("_env", 0)
     result = subprocess.run([DESKTOP_CLI, "_env"], env=env, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=min(55, max(0.1, deadline - time.monotonic())))
+                            capture_output=True, timeout=min(55, remaining))
     checked(result)
     values = dict(item.split(b"=", 1) for item in result.stdout.split(b"\0") if item)
     hold_client_lock()
@@ -126,6 +141,7 @@ def spawn_worker(deadline, cancelled):
     # Use the allocator's environment, including removals of inherited GUI settings.
     for name in (b"_", b"SHLVL", b"PWD", b"OLDPWD"):
         values.pop(name, None)
+    worker_env = values
     worker = subprocess.Popen(
         [sys.executable, "-Bu", SERVER_DIR / "worker.py"], env=values,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
@@ -162,6 +178,15 @@ def stop_worker():
         worker.stdin.close()
         worker.stdout.close()
         worker = None
+
+
+def release_input():
+    # A batch stopped midway can leave a key or mouse button held down on the desktop.
+    try:
+        subprocess.run([sys.executable, "-B", SERVER_DIR / "worker.py", "release"], env=worker_env,
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def exchange(code, deadline):
@@ -229,6 +254,7 @@ def run_call(code, seconds, deadline, cancelled):
             started, reply = exchange(code, deadline)
         except TimeoutError:
             stop_worker()
+            release_input()
             return error(f"The call ran longer than {seconds:g} s and was stopped. Python variables "
                          "were reset. The desktop and its apps are still running. "
                          "Split long waits across calls.")
@@ -236,6 +262,7 @@ def run_call(code, seconds, deadline, cancelled):
             break
         stop_worker()
         if started:
+            release_input()
             return error("The Python worker exited during the call. Python variables were reset. "
                          "Check windows() before retrying.")
         # The desktop stopped or restarted before the code ran. Attach once more.
@@ -320,6 +347,7 @@ async def main():
 
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
+    hold_known_client_lock()
     asyncio.run(main())
     # asyncio has joined the call thread by now, so nothing can start another worker.
     stop_worker()

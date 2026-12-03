@@ -116,8 +116,7 @@ start_session() {
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
-    await_profile_copies || die 'Sign-ins are still being copied to another desktop. Run the login again.'
-    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
+    prepare_chrome_profile
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
@@ -268,6 +267,8 @@ reap_desktop() (
     # The reaper holds these locks for a moment on every pass. Eviction waits
     # that long, so a starter does not miss its only candidate.
     [[ $mode != evict ]] || patience='-w 1'
+    # Look before locking, so eviction never holds up a call from a connected session.
+    if [[ $mode == evict && -e $state/client.lock ]] && ! flock -xn "$state/client.lock" true; then exit 0; fi
     # Take the same lock order as handoff and skip busy desktops.
     exec 9>>"$state/batch.lock"
     # shellcheck disable=SC2086
@@ -359,6 +360,11 @@ seed_chrome_profile() (
     # Publish the complete profile only if it is still absent.
     mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
 )
+
+prepare_chrome_profile() {
+    await_profile_copies || die 'Sign-ins are still being copied to another desktop. Run the login again.'
+    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
+}
 
 case $1 in
     _service-start)

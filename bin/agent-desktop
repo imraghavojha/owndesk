@@ -13,6 +13,7 @@ Desktop commands start the session as needed and renew its 30-minute lease.
   start [--wait [SECONDS]]
                          Start or reuse the session and print its display and size
                          Wait for a slot for up to SECONDS (default 900, exit 124 on timeout)
+                         An eviction already under way is allowed to finish
   status                 Show the display, size, and desktop identifier
   list                   List running desktops without selecting one
   prune [--days N] [--dry-run]  Remove unused profiles (default 7 days)

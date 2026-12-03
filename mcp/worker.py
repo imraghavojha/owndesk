@@ -457,7 +457,30 @@ def initialize_namespace():
         initialized = True
 
 
+def release_input():
+    """Release the keys and mouse buttons a stopped batch left held down."""
+    from Xlib import X
+    from Xlib.display import Display
+    from Xlib.ext.xtest import fake_input
+
+    connection = Display()
+    try:
+        for index, bits in enumerate(connection.query_keymap()):
+            for bit in range(8):
+                if bits >> bit & 1:
+                    fake_input(connection, X.KeyRelease, index * 8 + bit)
+        held = connection.screen().root.query_pointer().mask
+        for button, mask in enumerate((X.Button1Mask, X.Button2Mask, X.Button3Mask), 1):
+            if held & mask:
+                fake_input(connection, X.ButtonRelease, button)
+        connection.sync()
+    finally:
+        connection.close()
+
+
 def main():
+    if sys.argv[1:] == ["release"]:
+        return release_input()
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
     with open(os.devnull, "rb") as no_input:

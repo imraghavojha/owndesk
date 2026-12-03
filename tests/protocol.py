@@ -155,7 +155,7 @@ esac
                             "child = subprocess.Popen(['sleep', '60']); log(os.getpid(), child.pid)")
         pid, child = map(int, block.text.split())
         started = time.monotonic()
-        block, = await call(session, "time.sleep(30)", error=True)
+        block, = await call(session, "pyautogui.keyDown('ctrl'); time.sleep(30)", error=True)
         assert time.monotonic() - started < 7
         assert block.text == ("The call ran longer than 4 s and was stopped. Python variables were reset. "
                               "The desktop and its apps are still running. Split long waits across calls."), block.text
@@ -165,8 +165,9 @@ esac
                 break
             await asyncio.sleep(.02)
         assert gone(child)
-        block, = await call(session, "log('value' in globals())")
-        assert block.text == "False\n", block.text
+        block, = await call(session, "from Xlib.display import Display\n"
+                            "log('value' in globals(), any(Display().query_keymap()))")
+        assert block.text == "False False\n", block.text  # The held key was released.
 
     # The same deadline covers a desktop that is slow to start.
     (tmp / "slow-env").touch()
@@ -178,13 +179,28 @@ esac
         (tmp / "slow-env").unlink()
         block, = await call(session, "log(1)")
         assert block.text == "1\n", block.text
+    (tmp / "slow-env").touch()
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="0.3") as session:
+        started = time.monotonic()
+        await call(session, "log(1)", error=True)
+        assert time.monotonic() - started < 0.9
+    (tmp / "slow-env").unlink()
+
+    # A thread that already has desktop state holds its client lock before its first call.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await session.list_tools()
+        assert not lock_free()
+    await asyncio.sleep(0.3)
+    assert lock_free()
 
     # A cancelled call stops its code. The session keeps working with a new worker.
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         await call(session, "log(1)")
-        marker = tmp / "cancelled"
+        marker, child = tmp / "cancelled", tmp / "cancelled-child"
         request = session._request_id
-        pending = asyncio.create_task(call(session, f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+        pending = asyncio.create_task(call(
+            session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
+                     f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
         await asyncio.sleep(0.5)
         await session.send_notification(ClientNotification(CancelledNotification(
             params=CancelledNotificationParams(requestId=request, reason="test"))))
@@ -195,9 +211,29 @@ esac
         else:
             raise AssertionError("The cancelled call returned a result.")
         await asyncio.sleep(1.5)
-        assert not marker.exists()
+        assert not marker.exists() and not child.exists()
         block, = await call(session, "log(2)")
         assert block.text == "The Python worker stopped. Python variables were reset.\n2\n", block.text
+
+        # A call cancelled while it waits behind another never runs, and the other keeps its worker.
+        queued = tmp / "queued"
+        first = asyncio.create_task(call(session, "kept = 7; time.sleep(1.5); log('first')"))
+        await asyncio.sleep(0.3)
+        request = session._request_id
+        pending = asyncio.create_task(call(session, f"open({str(queued)!r}, 'w').close()"))
+        await asyncio.sleep(0.3)
+        await session.send_notification(ClientNotification(CancelledNotification(
+            params=CancelledNotificationParams(requestId=request, reason="test"))))
+        try:
+            await pending
+        except McpError:
+            pass
+        else:
+            raise AssertionError("The cancelled queued call returned a result.")
+        block, = await first
+        assert block.text == "first\n", block.text
+        block, = await call(session, "log(kept)")
+        assert block.text == "7\n" and not queued.exists(), block.text
 
     # A queued call shares its deadline with the time it spent waiting.
     async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="3") as session:
@@ -212,13 +248,15 @@ esac
         assert block.text == "first\n", block.text
 
     # SIGTERM to the front takes the running code down with it.
-    marker = tmp / "terminated"
+    marker, child = tmp / "terminated", tmp / "terminated-child"
     front = None
     try:
         async with client(server, "protocol-test", HOME=str(tmp)) as session:
             block, = await call(session, "import os; log(os.getppid())")
             front = int(block.text)
-            pending = asyncio.create_task(call(session, f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+            pending = asyncio.create_task(call(
+                session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
+                         f"time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
             await asyncio.sleep(0.5)
             os.kill(front, signal.SIGTERM)
             await asyncio.wait_for(pending, 3)
@@ -227,7 +265,7 @@ esac
     except BaseException:
         pass  # The transport closes underneath the client.
     await asyncio.sleep(1.5)
-    assert front and gone(front) and not marker.exists()
+    assert front and gone(front) and not marker.exists() and not child.exists()
 
 
 def test_chrome_deadline():
