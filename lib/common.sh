@@ -131,6 +131,21 @@ occupied_desktops() {
     occupied_desktop_units | desktop_tokens | sort -u
 }
 
+# A desktop that is already stopping frees its slot soon.
+stop_in_progress() {
+    local jobs
+    jobs=$(userctl list-jobs --plain --no-legend 'agent-desktop@*.service') || die 'Cannot list desktop jobs.'
+    awk '$3 == "stop" {found=1} END {exit !found}' <<< "$jobs"
+}
+
+# True while CALLER has no slot and the pool is full. Call with the allocation lock.
+slot_needed() {
+    local caller=$1 running
+    running=$(occupied_desktops) || die 'Cannot list desktops from the systemd user manager.'
+    [[ $'\n'$running$'\n' != *$'\n'"$caller"$'\n'* ]] || return 1
+    (( $(grep -c . <<< "$running") >= $(desktop_cap) ))
+}
+
 desktop_name() {
     local name=$1
     if [[ -r $desktop_state/$name/thread-id ]]; then

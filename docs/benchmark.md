@@ -4,7 +4,7 @@ Run on a 2-core Dell XPS between 22 and 28 November 2026, before the code was ex
 
 ## Process
 
-1. **Cua Driver behind a custom wrapper.** The first build put Cua Driver behind a wrapper that grew to 4,500 lines. On this private X11 desktop Cua's foreground input took 3.4 s per click-and-type round trip against 0.7 s for plain XTEST, and Codex dropped most of the screenshots the wrapper returned.
+1. **Cua Driver behind a custom wrapper.** The first build put Cua Driver behind a wrapper that grew to 4,500 lines. On this private X11 desktop a screenshot, click, type, screenshot round trip took about 3.5 s through Cua against about 0.7 s with plain XTEST, and Codex dropped many of the screenshots the wrapper returned.
 2. **Bake-off.** Six tool designs, each in up to two Codex tool modes, on six tasks: web form, Obsidian notes, Galculator, Calc to PDF, schedule, budget.
 3. **Text reads.** The winning tool then gained `browser()`, `ui()` and `windows()`, and the two releases were compared on eight tasks.
 
@@ -16,15 +16,16 @@ Run on a 2-core Dell XPS between 22 and 28 November 2026, before the code was ex
 | Two tools, one action per call | 27 | 604k | 27 |
 | Microsoft HCU, stock | 22 | 495k | 20.5 |
 | Stock Cua Driver 0.57.0 † | 19 | 2.10M | 30 |
+| Cua computer-server | 17 | 487k | 24.5 |
 | Custom Cua wrapper † | 4 | 261k | 8 |
 
-† Codex dropped screenshots from these two, so the model worked mostly blind. Their scores say more about the client than the tool.
+† Codex dropped many of the screenshots these two returned, so their scores partly reflect the client.
 
-Each row is the better of that design's two tool modes. The first version of the `python` tool scored 26, and the shipped version scored 29 with a Codex setting that was not kept.
+The `python` row is the configuration that shipped. Every other row is that design's better Codex tool mode. The first version of the `python` tool scored 26, and the shipped version scored 29 with a Codex setting that was not kept.
 
 ## Decision
 
-The `python` tool matched the per-action design on passes with a third of the tokens and calls, in 99 lines of code. It follows OpenAI's [code-execution recipe](https://developers.openai.com/api/docs/guides/tools-computer-use-integration#expose-a-code-execution-tool) and the [OSWorld](https://github.com/xlang-ai/OSWorld) PyAutoGUI action space.
+The `python` tool matched the per-action design on passes with a third of the tokens and calls. Its first version was 99 lines. It follows OpenAI's [code-execution recipe](https://developers.openai.com/api/docs/guides/tools-computer-use-integration#expose-a-code-execution-tool) and the [OSWorld](https://github.com/xlang-ai/OSWorld) PyAutoGUI action space.
 
 ## Text reads
 
@@ -33,10 +34,10 @@ The `python` tool matched the per-action design on passes with a third of the to
 | Screenshots only | 34 | 80.8 | 255k | 12.5 |
 | Text first | 38 | 61.0 | 197k | 9 |
 
-Text reads were kept for the time and tokens. The difference in passes is within noise.
+Text reads were kept for the time and tokens. The releases also differ in other fixes, and 38 against 34 passes is not a significant difference (Fisher exact p = 0.26).
 
 ## Limits
 
-- Five runs per task. A gap of fewer than about six passes in 30 is not meaningful.
+- Five runs per task, so small gaps in passes are not meaningful. 27 against 22 of 30 has p = 0.18.
 - One model, short local tasks, no real logins.
 - The raw runs are not in this repository.

@@ -42,7 +42,7 @@ Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Not a sandbox:** agents run as your user.
 
-`agent-desktop --help` lists the rest. `./install.sh --uninstall` removes it.
+`agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.
 
 ## Why one Python tool
 
@@ -54,4 +54,4 @@ Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.
 | Stock Cua Driver † | 19 | 2.10M |
 | Custom Cua wrapper † | 4 | 261k |
 
-Six desktop tasks, 5 runs each, GPT-6 Luna Medium. † ran mostly blind because Codex dropped their screenshots. [Process and decision](docs/benchmark.md)
+Six desktop tasks, 5 runs each, GPT-6 Luna Medium. † Codex dropped many of their screenshots. [Process and decision](docs/benchmark.md)

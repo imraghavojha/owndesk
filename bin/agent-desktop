@@ -37,6 +37,7 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Wait for release (exit 124 on timeout)
   login [--timeout SECONDS] [URL]
                          Open Chrome on the shared login desktop for a human to sign in
+                         Run it in a shell so the viewer link prints immediately
                          New desktops start with a copy of these sign-ins
                          Stop the login desktop after release (exit 124 on timeout)
   env                    Print shell commands to use this desktop's X11 and D-Bus session
@@ -86,7 +87,7 @@ parse_login_args() {
 # Let a human sign in on the login desktop, then stop it so Chrome saves its cookies.
 login_session() {
     local status=0 waiting_id
-    local finish="To finish, run \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop release\`, then \`agent-desktop login\` again or \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop stop\`."
+    local finish="To save the sign-ins made so far, run \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop release\`, then \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop stop\`."
     if ! handoff_pending; then
         /usr/bin/python3 "$lib_dir/apps.py" open "$runtime" accept chrome ${login_url:+"$login_url"} >/dev/null ||
             die 'Could not open Chrome on the login desktop.'
@@ -105,7 +106,18 @@ login_session() {
     unset AGENT_DESKTOP_TOKEN DISPLAY XAUTHORITY
     lock_input || die 'Could not lock desktop input.'
     lock_desktops
-    stop_desktop
+    # Another login may have taken over this desktop while the locks were released.
+    if handoff_pending; then
+        unlock_desktops
+        log 'Another sign-in started on the login desktop. Leaving it open.'
+        exit 0
+    fi
+    if userctl is-active --quiet "$unit" &&
+        [[ $(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) == "$current_lease" ]]; then
+        stop_desktop
+    else
+        unlock_desktops
+    fi
     printf 'Saved. New desktops start with these sign-ins.\n'
 }
 

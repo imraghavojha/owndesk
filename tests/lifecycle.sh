@@ -274,6 +274,7 @@ connect() {
 }
 disconnect() { kill "${holders[@]}"; wait "${holders[@]}" 2>/dev/null || true; holders=(); }
 running() { [[ -f $fixture/units/agent-desktop@${tokens[$1]}.service ]]; }
+stopped() { [[ ! -f $fixture/units/agent-desktop@${tokens[$1]}.service ]]; }
 start_new() {
     local file=$fixture/units/agent-desktop@${tokens[new]}.service starter i
     AGENT_DESKTOP_ID=new timeout 15 "$cli" start > "$fixture/evict.out" 2> "$fixture/evict.err" &
@@ -300,13 +301,17 @@ connect two
 start_new
 [[ $(<"$fixture/evict.out") == DISPLAY=:21* ]]
 [[ $(<"$fixture/evict.err") == *"Stopping unused desktop one (${tokens[one]}) to free a slot."* ]]
-! running one && running two
+stopped one
+running two
+disconnect
 echo 'PASS a full pool stops an idle desktop without a connected session'
 
 pool one=1 two=1
 connect one
+connect two
 busy
-running one && running two
+running one
+running two
 disconnect
 echo 'PASS a full pool of connected desktops stays busy'
 
@@ -318,18 +323,28 @@ running one
 disconnect
 echo 'PASS a desktop with a pending handoff is never evicted'
 
-pool one="$(date +%s)" two=1
+pool one="$(($(date +%s) - 20))" two=1
 connect two
 busy
-AGENT_DESKTOP_EVICT_SECONDS=0 start_new
-! running one && running two
+AGENT_DESKTOP_EVICT_SECONDS=08 start_new
+stopped one
+running two
 disconnect
 echo 'PASS a desktop with a recent lease is not evicted'
 
 pool one=2000 two=1000
 start_new
-running one && ! running two
+running one
+stopped two
 echo 'PASS eviction stops the desktop with the oldest lease'
+
+# A second command of a thread whose start is already pending takes no further slot.
+pool one=1 two=1
+echo activating > "$fixture/units/agent-desktop@${tokens[new]}.service"
+"$fixture/lib/session" _evict "${tokens[new]}"
+running one
+running two
+echo 'PASS eviction leaves the pool alone once the caller has its slot'
 rm -f -- "$fixture"/units/*
 
 # The login desktop's Chrome profile seeds new profiles.
@@ -340,6 +355,7 @@ mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_
 echo cookie > "$source_profile/Default/Network/Cookies"
 echo state > "$source_profile/Local State"
 ln -s fixture-host-1 "$source_profile/SingletonLock"
+ln -s /etc/hostname "$source_profile/Default/linked"
 touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
 seed() { # TOKEN
     bash -c 'set -euo pipefail
@@ -352,7 +368,7 @@ seeded=${tokens[new]}
 seed "$seeded"
 target=$fixture/data/$seeded/chrome
 [[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
-for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache; do
+for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked; do
     [[ ! -e $target/$name && ! -L $target/$name ]]
 done
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
@@ -369,7 +385,15 @@ mkfifo "$source_profile/Default/blocked"
 [[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 rm -- "$source_profile/Default/blocked"
-echo 'PASS new Chrome profiles copy the login profile without locks or caches'
+# A copy waits while the login desktop holds the profile for its own start.
+(exec 7>>"$fixture/data/$login/seed.lock"; flock -x 7; sleep 1.5) &
+until ! flock -sn "$fixture/data/$login/seed.lock" true; do sleep 0.05; done
+before=$(date +%s%N)
+seed "$seeded"
+(( $(date +%s%N) - before >= 1000000000 ))
+[[ $(<"$target/Default/Network/Cookies") == changed ]]
+wait
+echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
 
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do
     read -r -a args <<< "$invalid"

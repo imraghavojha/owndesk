@@ -68,7 +68,7 @@ async def protocol(tmp):
 echo "$1" >> "$HOME/requests"
 lease=$(cat "$HOME/lease-id" 2>/dev/null || echo fixture)
 case $1 in
-    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=$lease XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
+    _env) [[ ! -e $HOME/slow-env ]] || sleep 6; unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=$lease XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
     _guard)
         [[ $AGENT_DESKTOP_EXPECTED_LEASE == "$lease" ]] || { echo 'The private desktop lease or display changed.' >&2; exit 4; }
         [[ ! -e $HOME/paused ]] || { echo 'Human takeover requires explicit release.' >&2; exit 3; }
@@ -148,14 +148,14 @@ esac
     assert gone(pid) and lock_free()
 
     # A call past the deadline kills the worker group and keeps the desktop.
-    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="1.5") as session:
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="4") as session:
         block, = await call(session, "import os, subprocess; value = 1; "
                             "child = subprocess.Popen(['sleep', '60']); log(os.getpid(), child.pid)")
         pid, child = map(int, block.text.split())
         started = time.monotonic()
         block, = await call(session, "time.sleep(30)", error=True)
-        assert time.monotonic() - started < 10
-        assert block.text == ("The call ran longer than 1.5 s and was stopped. Python variables were reset. "
+        assert time.monotonic() - started < 7
+        assert block.text == ("The call ran longer than 4 s and was stopped. Python variables were reset. "
                               "The desktop and its apps are still running. Split long waits across calls."), block.text
         assert gone(pid)
         for _ in range(100):
@@ -165,6 +165,17 @@ esac
         assert gone(child)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "False\n", block.text
+
+    # The same deadline covers a desktop that is slow to start.
+    (tmp / "slow-env").touch()
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="2") as session:
+        started = time.monotonic()
+        block, = await call(session, "log(1)", error=True)
+        assert time.monotonic() - started < 5
+        assert block.text == "The desktop did not start within 2 s. Retry the call.", block.text
+        (tmp / "slow-env").unlink()
+        block, = await call(session, "log(1)")
+        assert block.text == "1\n", block.text
 
 
 def test_chrome_deadline():

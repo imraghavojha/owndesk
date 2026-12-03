@@ -101,37 +101,54 @@ def checked(result):
         raise RuntimeError(os.fsdecode(result.stderr).strip() or "Could not attach the private desktop.")
 
 
-def spawn_worker():
-    """Attach the desktop, starting it if needed, and start a worker on it."""
-    global worker, worker_lease
+def check_open():
     if closing:
         raise RuntimeError("The MCP session is closing.")
+
+
+def spawn_worker(deadline):
+    """Attach the desktop, starting it if needed, and start a worker on it."""
+    global worker, worker_lease
+    check_open()
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
     result = subprocess.run([DESKTOP_CLI, "_env"], env=env, stdin=subprocess.DEVNULL,
-                            capture_output=True, timeout=55)
+                            capture_output=True, timeout=max(1, min(55, deadline - time.monotonic())))
     checked(result)
     values = dict(item.split(b"=", 1) for item in result.stdout.split(b"\0") if item)
     hold_client_lock()
+    # The client may have disconnected while the desktop was starting.
+    check_open()
     # Use the allocator's environment, including removals of inherited GUI settings.
     for name in (b"_", b"SHLVL", b"PWD", b"OLDPWD"):
         values.pop(name, None)
     worker = subprocess.Popen(
-        [sys.executable, "-B", SERVER_DIR / "worker.py"], env=values,
+        [sys.executable, "-Bu", SERVER_DIR / "worker.py"], env=values,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
     )
+    os.set_blocking(worker.stdin.fileno(), False)
     previous, worker_lease = worker_lease, values[b"AGENT_DESKTOP_LEASE_ID"]
     return previous is not None and previous != worker_lease
 
 
+def worker_exited(process):
+    # Look without reaping, so the worker's PID and group stay reserved.
+    try:
+        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    except ChildProcessError:
+        return True
+
+
 def kill_worker_group(process):
     # The worker leads its own process group, which also holds the
-    # Playwright driver and anything agent code started.
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-    process.wait()
+    # Playwright driver and anything agent code started. Once the worker
+    # has been reaped its group ID may belong to another process.
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        process.wait()
 
 
 def stop_worker():
@@ -145,11 +162,18 @@ def stop_worker():
 
 def exchange(code, deadline):
     """Send one batch. Return (started, reply); reply is None if the worker exited."""
-    try:
-        worker.stdin.write(json.dumps({"code": code}).encode() + b"\n")
-        worker.stdin.flush()
-    except BrokenPipeError:
-        return False, None
+    request = memoryview(json.dumps({"code": code}).encode() + b"\n")
+    send = worker.stdin.fileno()
+    while request:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([], [send], [], remaining)[1]:
+            raise TimeoutError
+        try:
+            request = request[os.write(send, request):]
+        except BlockingIOError:
+            continue
+        except BrokenPipeError:
+            return False, None
     fd = worker.stdout.fileno()
     buffer = b""
     started = False
@@ -162,8 +186,13 @@ def exchange(code, deadline):
             else:
                 return started, message
         remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+        if remaining <= 0:
             raise TimeoutError
+        if not select.select([fd], [], [], min(remaining, 0.5))[0]:
+            # A child of the worker can hold the pipe open after the worker exits.
+            if worker_exited(worker):
+                return started, None
+            continue
         chunk = os.read(fd, 1 << 20)
         if not chunk:
             return started, None
@@ -176,18 +205,24 @@ def error(text):
 
 def run_call(code):
     seconds = call_seconds()
+    # One deadline covers starting the desktop, any reattach and the code itself.
+    deadline = time.monotonic() + seconds
     notice = None
     for _ in range(2):
-        if worker is not None and worker.poll() is not None:
+        if worker is not None and worker_exited(worker):
             stop_worker()
             notice = "lost"
         if worker is None:
-            if spawn_worker():
+            try:
+                restarted = spawn_worker(deadline)
+            except subprocess.TimeoutExpired:
+                return error(f"The desktop did not start within {seconds:g} s. Retry the call.")
+            if restarted:
                 notice = RESTARTED
             elif notice == "lost":
                 notice = "The Python worker stopped. Python variables were reset."
         try:
-            started, reply = exchange(code, time.monotonic() + seconds)
+            started, reply = exchange(code, deadline)
         except TimeoutError:
             stop_worker()
             return error(f"The call ran longer than {seconds:g} s and was stopped. Python variables "
@@ -215,6 +250,7 @@ def run_call(code):
 def run_batch(arguments):
     with calls:
         try:
+            check_open()
             with batch_lock() as lock:
                 try:
                     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -250,3 +286,5 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+    # asyncio has joined the call thread by now, so nothing can start another worker.
+    stop_worker()
