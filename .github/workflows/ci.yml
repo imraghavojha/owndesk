@@ -12,6 +12,6 @@ jobs:
             xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
             tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
             xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg \
-            python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 libxkbcommon0
+            python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
       - run: shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh
       - run: tests/run.sh
