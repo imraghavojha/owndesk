@@ -168,6 +168,8 @@ lock_desktop_slot() {
         fi
         if (( ${#occupied[@]} < cap )); then return; fi
         unlock_desktops
+        # Without the allocation lock, try to free a slot from a desktop no session uses.
+        if "$lib_dir/session" _evict "$token"; then continue; fi
         if [[ -z $wait_seconds ]]; then
             log "All $cap desktop slots are busy. Run \`agent-desktop start --wait 900\` to queue (do not stop other agents' desktops)."
             exit 1

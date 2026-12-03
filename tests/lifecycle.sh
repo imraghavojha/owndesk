@@ -244,3 +244,91 @@ for file in systemd/*; do [[ ! -L $units/${file##*/} ]]; done
 [[ -f $prefix/decaf/.complete && -L $prefix/c0ffee && -f $fixture/unrelated/keep ]]
 [[ -f $fixture/data/$healthy/profile && -f $fixture/state/$healthy/recording.mp4 ]]
 echo 'PASS uninstall disables the timer and removes only its selector, releases and unit links'
+
+# A full pool takes one slot from a desktop no agent session is using.
+rm -f -- "$fixture"/units/* "$fixture/queued" "$fixture/slow-stop"
+declare -A tokens=()
+for id in one two new; do
+    digest=$(printf '%s' "$id" | sha256sum)
+    tokens[$id]=${digest:0:12}
+    mkdir -p "$fixture/state/${tokens[$id]}" "$fixture/agent-desktop-${tokens[$id]}"
+    echo "$id" > "$fixture/state/${tokens[$id]}/thread-id"
+    printf ':21\nunix:path=/unused\n' > "$fixture/agent-desktop-${tokens[$id]}/display"
+    echo fixture > "$fixture/agent-desktop-${tokens[$id]}/Xauthority"
+done
+holders=()
+trap 'kill "${holders[@]}" 2>/dev/null || true; rm -rf -- "$fixture"' EXIT
+pool() { # Each argument is ID=LEASE_EPOCH. A desktop of the new ID is never running.
+    local entry
+    rm -f -- "$fixture"/units/* "$fixture"/agent-desktop-*/lease "$fixture"/agent-desktop-*/last-handoff
+    for entry in "$@"; do
+        echo active > "$fixture/units/agent-desktop@${tokens[${entry%=*}]}.service"
+        touch -d "@${entry#*=}" "$fixture/agent-desktop-${tokens[${entry%=*}]}/lease"
+    done
+}
+connect() {
+    local file=$fixture/state/${tokens[$1]}/client.lock
+    (exec 7>>"$file"; flock -s 7; exec sleep 60) &
+    holders+=("$!")
+    until ! flock -xn "$file" true; do sleep 0.05; done
+}
+disconnect() { kill "${holders[@]}"; wait "${holders[@]}" 2>/dev/null || true; holders=(); }
+running() { [[ -f $fixture/units/agent-desktop@${tokens[$1]}.service ]]; }
+start_new() {
+    local file=$fixture/units/agent-desktop@${tokens[new]}.service starter i
+    AGENT_DESKTOP_ID=new timeout 15 "$cli" start > "$fixture/evict.out" 2> "$fixture/evict.err" &
+    starter=$!
+    for ((i=0; i<300; i++)); do
+        if [[ -f $file && $(<"$file") == activating ]]; then
+            echo active > "$fixture/next-state"
+            mv "$fixture/next-state" "$file"
+            break
+        fi
+        kill -0 "$starter" 2>/dev/null || break
+        sleep 0.05
+    done
+    wait "$starter"
+}
+busy() {
+    local status=0
+    start_new || status=$?
+    [[ $status == 1 && $(<"$fixture/evict.err") == *'desktop slots are busy'* ]] && ! running new
+}
+
+pool one=1 two=1
+connect two
+start_new
+[[ $(<"$fixture/evict.out") == DISPLAY=:21* ]]
+[[ $(<"$fixture/evict.err") == *"Stopping unused desktop one (${tokens[one]}) to free a slot."* ]]
+! running one && running two
+echo 'PASS a full pool stops an idle desktop without a connected session'
+
+pool one=1 two=1
+connect one
+busy
+running one && running two
+disconnect
+echo 'PASS a full pool of connected desktops stays busy'
+
+pool one=1 two=1
+connect two
+echo 123456789abcdef0123456789abcdef0 > "$fixture/agent-desktop-${tokens[one]}/last-handoff"
+busy
+running one
+disconnect
+echo 'PASS a desktop with a pending handoff is never evicted'
+
+pool one="$(date +%s)" two=1
+connect two
+busy
+AGENT_DESKTOP_EVICT_SECONDS=0 start_new
+! running one && running two
+disconnect
+echo 'PASS a desktop with a recent lease is not evicted'
+
+pool one=2000 two=1000
+start_new
+running one && ! running two
+echo 'PASS eviction stops the desktop with the oldest lease'
+rm -f -- "$fixture"/units/*
+
