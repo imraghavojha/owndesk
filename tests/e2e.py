@@ -64,7 +64,7 @@ async def initialize(session, index):
     token = tokens[index]
     color = ("red", "blue")[index]
     rgb = ((255, 0, 0), (0, 0, 255))[index]
-    html = f"<title>{token}</title><body style='background:{color}'><input autofocus>"
+    html = f"<title>{token}</title><body style='background:{color}'><input autofocus><br><textarea></textarea>"
     code = f"""import os, subprocess
 from pathlib import Path
 page = browser()
@@ -116,6 +116,9 @@ async def run(work):
             block, = await call(b, "paste_text('é' * 70000); time.sleep(1); log(len(page.locator('input').input_value()))\n"
                                 "page.locator('input').fill('')")
             assert block.text == "70000\n", block.text  # More than one argument could carry.
+            block, = await call(b, "page.locator('textarea').focus(); paste_text('one\\ntwo\\nthree'); time.sleep(0.5)\n"
+                                "log(repr(page.locator('textarea').input_value())); page.locator('input').focus()")
+            assert block.text == "'one\\ntwo\\nthree'\n", block.text  # Every line of a paste arrives.
             cli(1, "record", "start")
             await call(b, "page.locator('input').fill('recorded'); page.locator('input').fill('')")
             video = cli(1, "record", "stop")

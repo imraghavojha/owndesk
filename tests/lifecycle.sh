@@ -364,12 +364,14 @@ cat > "$fixture/fake/wmctrl" <<'FAKE'
 #!/bin/bash
 if [[ $1 == -i ]]; then echo "$3" >> "$fixture/closed"; exit 0; fi
 printf '%s\n' '0x00a00003 -1 xfce4-panel.Xfce4-panel host xfce4-panel' '0x01000007 -1 xfdesktop.Xfdesktop host Desktop'
-[[ -e $fixture/closed ]] || echo '0x01800024  0 libreoffice.libreoffice-writer host report.odt'
+for id in 0x01800024 0x01c00003; do
+    grep -qx "$id" "$fixture/closed" 2>/dev/null || echo "$id  0 libreoffice.libreoffice-writer host report.odt"
+done
 FAKE
 printf '#!/bin/bash\nexit 1\n' > "$fixture/fake/gdbus"
 chmod +x "$fixture/fake/wmctrl" "$fixture/fake/gdbus"
 PATH=$fixture/fake:$PATH "$fixture/lib/session" _service-stop "${tokens[one]}"
-[[ $(<"$fixture/closed") == 0x01800024 ]]
+[[ $(<"$fixture/closed") == $'0x01800024\n0x01c00003' ]]
 echo 'PASS stopping a desktop asks its app windows to close'
 
 pool one=1 two=1
