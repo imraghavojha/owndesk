@@ -161,6 +161,12 @@ async def login_checks(port):
     env = dict(os.environ)
     env.pop("T3CODE_THREAD_ID", None)
     env.pop("AGENT_DESKTOP_ID", None)
+    waited = subprocess.run([CLI, "login", "--timeout", "1"], env=env, capture_output=True, text=True, timeout=120)
+    assert waited.returncode == 124 and "agent-desktop release" in waited.stderr, (waited.returncode, waited.stderr)
+    cli(login, "handoff-active")  # Still waiting for the human.
+    cli(login, "release")
+    cli(login, "stop")
+    ok("login gives up at its timeout and leaves the handoff for the human to release")
     proc = subprocess.Popen([CLI, "login", "--timeout", "120", f"http://127.0.0.1:{port}/set"],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     url = proc.stdout.readline().strip()

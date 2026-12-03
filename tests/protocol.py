@@ -218,6 +218,15 @@ esac
     await asyncio.sleep(0.3)
     assert lock_free()
 
+    # A worker that dies after acting is reported, and its code is not run again.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        acted = tmp / "acted"
+        block, = await call(session, f"import os; open({str(acted)!r}, 'a').write('x'); os._exit(1)", error=True)
+        assert block.text.startswith("The Python worker exited during the call."), block.text
+        assert acted.read_text() == "x"
+        block, = await call(session, "log(1)")
+        assert block.text == "1\n", block.text
+
     # A cancelled call stops its code. The session keeps working with a new worker.
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         await call(session, "log(1)")
