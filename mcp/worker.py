@@ -381,7 +381,12 @@ def run_batch(code, send):
         with lease_path.open("rb") as lease_file:
             try:
                 initialize_namespace()
-                return run_code(code)
+                reply = run_code(code)
+                if reply["error"]:
+                    # Code that failed midway may have left a key or button held down.
+                    with suppress(Exception):
+                        release_input()
+                return reply
             finally:
                 os.utime(lease_file.fileno(), None)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:

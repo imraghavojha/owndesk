@@ -72,8 +72,8 @@ async def list_tools():
 def state_dir(create=True):
     if not thread_id or not thread_id.strip() or any(
         ord(char) < 32 or ord(char) == 127 or char == "$" for char in thread_id
-    ) or thread_id == "%T3CODE_THREAD_ID%" or os.environ.get("T3CODE_THREAD_ID") != thread_id:
-        raise RuntimeError("A resolved, unchanged T3CODE_THREAD_ID is required.")
+    ) or thread_id == "%T3CODE_THREAD_ID%":
+        raise RuntimeError("A resolved T3CODE_THREAD_ID is required.")
     if os.environ.get("AGENT_DESKTOP_ID", thread_id) != thread_id:
         raise RuntimeError("AGENT_DESKTOP_ID does not match T3CODE_THREAD_ID.")
     token = sha256(os.fsencode(thread_id)).hexdigest()[:12]

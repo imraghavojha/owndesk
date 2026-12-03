@@ -177,6 +177,8 @@ esac
             await asyncio.sleep(.02)
         assert gone(child)
         assert held() == (False, False)  # The stopped call's key and button were released.
+        block, = await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown(); raise ValueError('midway')", error=True)
+        assert "ValueError: midway" in block.text and held() == (False, False)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "False\n", block.text
 
@@ -211,9 +213,10 @@ esac
         request = session._request_id
         pending = asyncio.create_task(call(
             session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
-                     f"pyautogui.keyDown('ctrl'); time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+                     f"pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); time.sleep(1.5); "
+                     f"open({str(marker)!r}, 'w').close()"))
         await asyncio.sleep(0.5)
-        assert held()[0]
+        assert held() == (True, True)
         await session.send_notification(ClientNotification(CancelledNotification(
             params=CancelledNotificationParams(requestId=request, reason="test"))))
         try:
@@ -261,24 +264,27 @@ esac
 
     # SIGTERM to the front takes the running code down with it.
     marker, child = tmp / "terminated", tmp / "terminated-child"
-    front = None
+    front = down = signalled = None
     try:
         async with client(server, "protocol-test", HOME=str(tmp)) as session:
             block, = await call(session, "import os; log(os.getppid())")
             front = int(block.text)
             pending = asyncio.create_task(call(
                 session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
-                         f"pyautogui.keyDown('ctrl'); time.sleep(1.5); open({str(marker)!r}, 'w').close()"))
+                         f"pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); time.sleep(1.5); "
+                         f"open({str(marker)!r}, 'w').close()"))
             await asyncio.sleep(0.5)
-            assert held()[0]
+            down = held()
             os.kill(front, signal.SIGTERM)
+            signalled = True
             await asyncio.wait_for(pending, 3)
     except KeyboardInterrupt:
         raise
     except BaseException:
         pass  # The transport closes underneath the client.
     await asyncio.sleep(1.5)
-    assert front and gone(front) and not marker.exists() and not child.exists() and held() == (False, False)
+    assert signalled and down == (True, True)
+    assert gone(front) and not marker.exists() and not child.exists() and held() == (False, False)
 
 
 def test_chrome_deadline():

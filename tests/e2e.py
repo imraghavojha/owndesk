@@ -11,6 +11,8 @@ import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+from PIL import Image
+
 from protocol import call, client, png
 
 release = Path(sys.argv[1])
@@ -51,6 +53,11 @@ def type_in_viewer(url):
         page.keyboard.type("owndesk", delay=120)
         page.wait_for_timeout(1500)
         browser.close()
+
+
+def png_file(path):
+    with Image.open(path) as image:
+        return image.size
 
 
 async def initialize(session, index):
@@ -131,8 +138,12 @@ async def run(work):
         assert "vnc.html" in waiter.stdout.readline()
         cli(1, "release")
         shot, notes = waiter.communicate(timeout=30)
-        assert waiter.returncode == 0 and re.search(r"\.png 1280x800$", shot.strip()), (shot, notes)
-        assert "Screen recording stopped:" in notes, notes
+        assert waiter.returncode == 0 and shot.strip().endswith(".png 1280x800"), (shot, notes)
+        recorded = re.search(r"Screen recording stopped: (\S+\.mp4)", notes)
+        assert recorded, notes
+        frames = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                          "stream=nb_frames", "-of", "csv=p=0", recorded[1]], text=True)
+        assert int(frames) > 0 and png_file(shot.split()[0]) == (1280, 800)
         cli(1, "stop")
         assert all(not path.exists() for path in groups)
     finally:

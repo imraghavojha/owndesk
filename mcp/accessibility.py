@@ -47,9 +47,11 @@ def find_window(desktop, pid, title, focused, origin):
                         and (app.get_toolkit_version() or "").startswith("4."))
             windows = [node for node in children(app, min(app.get_child_count(), 100)) if showing(node)]
             # A dialog's accessible name can differ from its X11 title.
-            candidates = [node for node in windows if node.get_name() == title] or windows
-            if len(candidates) == 1:
-                return candidates[0], relative
+            titled = [node for node in windows if node.get_name() == title]
+            if len(titled) == 1:
+                return titled[0], relative
+            # Without a title match, only the active window or one at the same place will do.
+            candidates = titled or windows
             if focused:
                 active = [node for node in candidates
                           if node.get_state_set().contains(Atspi.StateType.ACTIVE)]
