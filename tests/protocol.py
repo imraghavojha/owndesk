@@ -1,4 +1,7 @@
 import asyncio
+import fcntl
+from hashlib import sha256
+import signal
 from base64 import b64decode
 from contextlib import asynccontextmanager, closing
 from io import BytesIO
@@ -13,7 +16,11 @@ from unittest.mock import patch
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.shared.exceptions import McpError
+from mcp.types import CancelledNotification, CancelledNotificationParams, ClientNotification
 from PIL import Image
+from Xlib import X
+from Xlib.display import Display
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -42,45 +49,294 @@ def png(block):
     return frame
 
 
+RESTARTED = "The desktop was restarted. Open apps and Python variables were reset."
+
+
+def gone(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 async def protocol(tmp):
+    # This connection also keeps the X server from resetting between workers.
+    observer = Display()
+
+    def held():
+        """Whether any key, and any mouse button, are down on the test display."""
+        keys = any(observer.query_keymap())
+        buttons = X.Button1Mask | X.Button2Mask | X.Button3Mask
+        return keys, bool(observer.screen().root.query_pointer().mask & buttons)
+
+    async def pressed():
+        """Wait until the running call holds a key and a button, however busy the host is."""
+        for _ in range(100):
+            if held() == (True, True):
+                return
+            await asyncio.sleep(0.05)
+        raise AssertionError("The call never pressed its key and button.")
+
+    # A patterned background, so a screenshot taken at the wrong place differs.
+    subprocess.run(["xsetroot", "-mod", "16", "16"], check=True)
+
+    for name in ("server.py", "worker.py"):
+        (tmp / "mcp").mkdir(exist_ok=True)
+        shutil.copy(ROOT / "mcp" / name, tmp / "mcp" / name)
     server = tmp / "mcp/server.py"
-    server.parent.mkdir()
-    shutil.copy(ROOT / "mcp/server.py", server)
     cli = tmp / "bin/agent-desktop"
     cli.parent.mkdir()
+    # The lease ID lives in a file so the test can simulate a desktop restart.
     cli.write_text("""#!/bin/bash
 echo "$1" >> "$HOME/requests"
+lease=$(cat "$HOME/lease-id" 2>/dev/null || echo fixture)
 case $1 in
-    _env) unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=fixture XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
-    _guard) [[ ! -e $HOME/paused ]] ;;
+    _env) [[ ! -e $HOME/slow-env ]] || sleep 6; unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=$lease XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
+    _guard)
+        [[ $AGENT_DESKTOP_EXPECTED_LEASE == "$lease" ]] || { echo 'The private desktop lease or display changed.' >&2; exit 4; }
+        [[ ! -e $HOME/paused ]] || { echo 'Human takeover requires explicit release.' >&2; exit 3; }
+        if [[ $# == 2 ]]; then [[ $2 == "$PPID" ]] || exit 1; echo "$2" >> "$HOME/joined"; fi ;;
     _launch) pwd > "$HOME/launch-cwd"; exit 1 ;;
     *) exit 2 ;;
 esac
 """)
     cli.chmod(0o700)
+    client_lock = tmp / ".local/state/agent-desktop" / sha256(b"protocol-test").hexdigest()[:12] / "client.lock"
+
+    def lock_free():
+        with open(client_lock, "rb") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return False
+            return True
+
+    lease = tmp / "lease"
+    lease.touch()
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         tools = (await session.list_tools()).tools
         assert [tool.name for tool in tools] == ["python"] and len(tools[0].description.encode()) < 1200
         assert not (tmp / "requests").exists() and not (tmp / ".local").exists()
-        lease = tmp / "lease"
-        lease.touch()
-        block, = await call(session, "value = 42; display(screenshot())")
+        # Text comes before images, and the first attach has no restart notice.
+        text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
+        assert text.text == "shown\n" and text.type == "text"
         png(block)
+        # Screenshots come straight from X, so none passes through a file in the working directory.
+        saved = tmp / "region.png"
+        block, = await call(session, "path = os.environ['PATH']; os.environ['PATH'] = ''  # no scrot to fall back on\n"
+                            f"try: size = pyautogui.screenshot({str(saved)!r}, region=(5, 5, 10, 20)).size; "
+                            "pixel = pyautogui.pixel(1, 1)\n"
+                            "finally: os.environ['PATH'] = path\n"
+                            "log(size, len(pixel))")
+        assert block.text == "(10, 20) 3\n" and Image.open(saved).size == (10, 20), block.text
+        block, = await call(session, "full, part = pyautogui.screenshot(), pyautogui.screenshot(region=(5, 3, 10, 20))\n"
+                            "log(part.tobytes() == full.crop((5, 3, 15, 23)).tobytes(), "
+                            "part.tobytes() != full.crop((0, 0, 10, 20)).tobytes())")
+        assert block.text == "True True\n", block.text  # The region is taken where it was asked for.
+        assert not lock_free()
+        with open(client_lock, "rb") as probe:      # Shared, so the thread's next session can connect.
+            fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        entered, leave = tmp / "entered", tmp / "leave"
+        busy = asyncio.create_task(call(session, f"open({str(entered)!r}, 'w').close()\n"
+                                                 f"while not os.path.exists({str(leave)!r}): time.sleep(0.02)"))
+        while not entered.exists():                 # The call is running for as long as the probe needs.
+            await asyncio.sleep(0.02)
+        with open(client_lock.with_name("batch.lock"), "rb") as probe:
+            try:
+                fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass                                # Exclusive, so nothing else drives the desktop mid-call.
+            else:
+                raise AssertionError("The batch lock is not exclusive.")
+        leave.touch()
+        await busy
+        block, = await call(session, "paste_text('x')", error=True)  # The stub tree has no paste helper.
+        assert "Traceback" in block.text, block.text
+        block, = await call(session, "log(subprocess.run(['true']).returncode)")  # The guide uses it unimported.
+        assert block.text == "0\n", block.text
         block, = await call(session, "log((value, windows(), ui()))")
         assert block.text.strip() == "(42, 'No app windows.', 'No matching app window.')"
+        block, = await call(session, "log(os.getpid())")
+        pid = int(block.text)
+        assert (tmp / "joined").read_text().split() == [str(pid)]
         os.utime(lease, (1, 1))
         await call(session, "launch('missing')", error=True)
         assert (tmp / "launch-cwd").read_text().strip() == str(tmp)
         assert lease.stat().st_mtime > 1
+
+        # A pending takeover blocks the batch but keeps the worker and its variables.
         (tmp / "paused").touch()
         block, = await call(session, "raise AssertionError('must not execute')", error=True)
-        assert "must not execute" not in block.text
+        assert block.text == "Human takeover requires explicit release.", block.text
         assert (tmp / "requests").read_text().splitlines()[-1] == "_guard"
+        (tmp / "paused").unlink()
+        block, = await call(session, "log(value, os.getpid())")
+        assert block.text.split() == ["42", str(pid)]
+
+        # The worker dies with its desktop, which restarts with a new lease.
+        os.kill(pid, signal.SIGKILL)
+        (tmp / "lease-id").write_text("restarted")
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == f"{RESTARTED}\nFalse\n", block.text
+        block, = await call(session, "import os; value = 7; log(os.getpid())")
+        assert int(block.text) != pid
+        pid = int(block.text)
+
+        # A lease change seen by the guard also reattaches once before running.
+        (tmp / "lease-id").write_text("again")
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == f"{RESTARTED}\nFalse\n", block.text
+        assert gone(pid)
+
+        # A worker that dies without a desktop restart only resets variables.
+        block, = await call(session, "import os; value = 8; log(os.getpid())")
+        pid = int(block.text)
+        os.kill(pid, signal.SIGKILL)
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
+        block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+    for _ in range(100):
+        if gone(pid):
+            break
+        await asyncio.sleep(.02)
+    assert gone(pid) and lock_free()
+
+    # A call past the deadline kills the worker group and keeps the desktop.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="4") as session:
+        block, = await call(session, "import os, subprocess; value = 1; pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
+                            "child = subprocess.Popen(['sleep', '60']); log(os.getpid(), child.pid)")
+        pid, child = map(int, block.text.split())
+        assert held() == (True, True)
+        started = time.monotonic()
+        block, = await call(session, "time.sleep(30)", error=True)
+        assert time.monotonic() - started < 7
+        assert block.text == ("The call ran longer than 4 s and was stopped. Python variables were reset. "
+                              "The desktop and its apps are still running. Split long waits across calls."), block.text
+        assert gone(pid)
+        for _ in range(100):
+            if gone(child):
+                break
+            await asyncio.sleep(.02)
+        assert gone(child)
+        assert held() == (False, False)  # The stopped call's key and button were released.
+        block, = await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown(button='right'); "
+                            "pyautogui.mouseDown(button='middle'); raise ValueError('midway')", error=True)
+        assert "ValueError: midway" in block.text and held() == (False, False)
+        block, = await call(session, "log('value' in globals())")
+        assert block.text == "False\n", block.text
+
+    # The same deadline covers a desktop that is slow to start.
+    (tmp / "slow-env").touch()
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="2") as session:
+        started = time.monotonic()
+        block, = await call(session, "log(1)", error=True)
+        assert time.monotonic() - started < 5
+        assert block.text == "The desktop did not start within 2 s. Retry the call.", block.text
+        (tmp / "slow-env").unlink()
+        block, = await call(session, "log(1)")
+        assert block.text == "1\n", block.text
+
+    # A thread that already has desktop state holds its client lock before its first call.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await session.list_tools()
+        assert not lock_free()
+    await asyncio.sleep(0.3)
+    assert lock_free()
+
+    # A worker that dies after acting is reported, and its code is not run again.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        acted = tmp / "acted"
+        block, = await call(session, f"import os; open({str(acted)!r}, 'a').write('x'); os._exit(1)", error=True)
+        assert block.text.startswith("The Python worker exited during the call."), block.text
+        assert acted.read_text() == "x"
+        block, = await call(session, "log(1)")
+        assert block.text == "1\n", block.text
+
+    # A cancelled call stops its code. The session keeps working with a new worker.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "log(1)")
+        marker, child = tmp / "cancelled", tmp / "cancelled-child"
+        request = session._request_id
+        pending = asyncio.create_task(call(
+            session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
+                     f"pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); time.sleep(1.5); "
+                     f"open({str(marker)!r}, 'w').close()"))
+        await pressed()
+        await session.send_notification(ClientNotification(CancelledNotification(
+            params=CancelledNotificationParams(requestId=request, reason="test"))))
+        try:
+            await pending
+        except McpError:
+            pass
+        else:
+            raise AssertionError("The cancelled call returned a result.")
+        await asyncio.sleep(1.5)
+        assert not marker.exists() and not child.exists() and held() == (False, False)
+        block, = await call(session, "log(2)")
+        assert block.text == "The Python worker stopped. Python variables were reset.\n2\n", block.text
+
+        # A call cancelled while it waits behind another never runs, and the other keeps its worker.
+        queued = tmp / "queued"
+        first = asyncio.create_task(call(session, "kept = 7; time.sleep(1.5); log('first')"))
+        await asyncio.sleep(0.3)
+        request = session._request_id
+        pending = asyncio.create_task(call(session, f"open({str(queued)!r}, 'w').close()"))
+        await asyncio.sleep(0.3)
+        await session.send_notification(ClientNotification(CancelledNotification(
+            params=CancelledNotificationParams(requestId=request, reason="test"))))
+        try:
+            await pending
+        except McpError:
+            pass
+        else:
+            raise AssertionError("The cancelled queued call returned a result.")
+        block, = await first
+        assert block.text == "first\n", block.text
+        block, = await call(session, "log(kept)")
+        assert block.text == "7\n" and not queued.exists(), block.text
+
+    # A queued call shares its deadline with the time it spent waiting.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="3") as session:
+        await call(session, "log(1)")
+        first = asyncio.create_task(call(session, "time.sleep(2.5); log('first')"))
+        await asyncio.sleep(0.2)
+        started = time.monotonic()
+        block, = await call(session, "time.sleep(1); log('second')", error=True)
+        assert time.monotonic() - started < 5
+        assert block.text.startswith("The call ran longer than 3 s and was stopped."), block.text
+        block, = await first
+        assert block.text == "first\n", block.text
+
+    # SIGTERM to the front takes the running code down with it.
+    marker, child = tmp / "terminated", tmp / "terminated-child"
+    front = down = signalled = None
+    try:
+        async with client(server, "protocol-test", HOME=str(tmp)) as session:
+            block, = await call(session, "import os; log(os.getppid())")
+            front = int(block.text)
+            pending = asyncio.create_task(call(
+                session, f"import subprocess; subprocess.Popen(['sh', '-c', 'sleep 1.5; touch {child}']); "
+                         f"pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); time.sleep(1.5); "
+                         f"open({str(marker)!r}, 'w').close()"))
+            await pressed()
+            down = held()
+            os.kill(front, signal.SIGTERM)
+            signalled = True
+            await asyncio.wait_for(pending, 3)
+    except KeyboardInterrupt:
+        raise
+    except BaseException:
+        pass  # The transport closes underneath the client.
+    await asyncio.sleep(1.5)
+    assert signalled and down == (True, True)
+    assert gone(front) and not marker.exists() and not child.exists() and held() == (False, False)
 
 
 def test_chrome_deadline():
     sys.path.insert(0, str(ROOT / "mcp"))
-    import server
+    import worker as server
 
     process = ("42", 1, True)
     with (patch.object(server, "time") as clock,
@@ -103,15 +359,18 @@ def test_chrome_deadline():
 
 
 def test_output_cap():
-    import server
+    import worker
 
-    result = server.run_code({"code": "print('x' * 100_000)"})
-    text = result.content[0].text
-    assert len(text) < 41_000 and "characters omitted" in text, len(text)
+    text = worker.run_code("import sys; sys.stdout.write('h' * 30_000 + 'm' * 60_000 + 't' * 10_000)")["text"]
+    assert text == "h" * 30_000 + "\n[60000 characters omitted]\n" + "t" * 10_000, len(text)
+    import importlib
+    with patch.dict(os.environ):
+        os.environ.pop("OWNDESK_CALL_SECONDS", None)
+        assert importlib.import_module("server").call_seconds() == 100
 
 
 def test_launch_wait():
-    import server
+    import worker as server
 
     accepted = subprocess.CompletedProcess([], 0, b"42")
     with (patch.object(server, "desktop_command", return_value=accepted),
@@ -135,6 +394,10 @@ def test_launch_wait():
 def test_window_match():
     sys.path.insert(0, str(ROOT / "lib"))
     import apps
+
+    # A window that vanishes while wmctrl lists them fails one poll, not the launch.
+    with patch.object(apps.subprocess, "check_output", side_effect=subprocess.CalledProcessError(1, "wmctrl")):
+        assert apps.app_windows() == []
 
     # The editor forks a child in a separate session. A reminder from an
     # unrelated process even reports the same class before the editor maps.
@@ -187,7 +450,7 @@ def test_launch(tmp):
 
 
 def test_popup_coordinates():
-    import server
+    import worker as server
     from Xlib import X, Xatom
     from Xlib.display import Display
 
@@ -280,4 +543,4 @@ if __name__ == "__main__":
         test_launch(Path(work))
         test_popup_coordinates()
         test_prune(Path(work))
-    print("PASS protocol discovery, PNG, native text reads, persistence, launch errors, output cap, CLI arguments and retention")
+    print("PASS protocol discovery, PNG, worker deadline, restarts, takeover, native text reads, persistence, launch errors, output cap, CLI arguments and retention")

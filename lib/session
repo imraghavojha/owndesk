@@ -112,10 +112,11 @@ reclaim_display() {
 }
 
 start_session() {
-    local number port server_pid session_pid apps_pid listening attempt allocation display
+    local number server_pid session_pid apps_pid attempt allocation display
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
+    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
@@ -132,10 +133,7 @@ start_session() {
         [[ ! ${reserved[$number]+set} ]] || continue
         reclaim_display "$number"
         [[ ! -e /tmp/.X$number-lock && ! -L /tmp/.X$number-lock &&
-           ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] || continue
-        port=$((5900 + number))
-        listening=$(ss -Hlt "sport = :$port")
-        [[ -z $listening ]] && break
+           ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] && break
     done
     (( number <= 99 )) || die 'No free X11 displays in :20 through :99.'
     DISPLAY=:$number
@@ -146,8 +144,10 @@ start_session() {
     seed_config
     touch -- "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
+    # Serve RFB only on a private socket. Handoffs reach it through websockify.
     Xtigervnc "$DISPLAY" -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
-        -localhost -rfbport "$port" -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
+        -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
+        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
     for ((attempt=0; attempt<100; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
@@ -192,25 +192,41 @@ unmount_document_portal() {
     fi
 }
 
+# True while a browser process remains in this service's cgroup.
+chrome_running() {
+    local pid name procs
+    procs=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cgroup.procs
+    [[ -r $procs ]] || return 1
+    while read -r pid; do
+        name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
+        case $name in chrome|chromium|chromium-browser) return 0 ;; esac
+    done < "$procs"
+    return 1
+}
+
+# App windows on this desktop, without the panel and the desktop background.
+app_windows() {
+    wmctrl -l -x | awk '$3 !~ /^(xfce4-panel|xfdesktop)\./ {print $1}'
+}
+
 stop_session() {
     local matches window attempt
     load_display || return 0
-    # Ask the browser to close its windows before systemd signals the cgroup.
-    matches=$(wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {print $1}') || true
-    if [[ -n $matches ]]; then
-        for window in $matches; do wmctrl -i -c "$window" || true; done
-    fi
+    # Ask apps to close before systemd signals the cgroup, so they release
+    # their document locks and Chrome writes its cookies.
+    matches=$(app_windows) || true
+    for window in $matches; do wmctrl -i -c "$window" || true; done
     if [[ -S $runtime/apps.sock ]]; then
         timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
-    if [[ -n $matches ]]; then
-        for ((attempt=0; attempt<20; attempt++)); do
-            if ! wmctrl -l -x | awk 'tolower($3) ~ /google-chrome|chromium/ {found=1} END {exit !found}'; then
-                break
-            fi
-            sleep 0.2
-        done
-    fi
+    # Chrome writes its cookies as its last processes exit, which can be after
+    # its window has gone. Signalling the cgroup before then can end its network
+    # process ahead of the write. An app that asks about unsaved work keeps its
+    # window and is stopped anyway.
+    for ((attempt=0; attempt<30; attempt++)); do
+        if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
+        sleep 0.2
+    done
     # The panel can still finish its X11 and D-Bus work before those servers stop.
     gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
         --method org.xfce.Panel.Terminate false >/dev/null || true
@@ -224,7 +240,7 @@ stop_session_post() {
 }
 
 reap_desktops() {
-    local timeout=${AGENT_DESKTOP_IDLE_SECONDS:-1800} running now last found
+    local timeout=${AGENT_DESKTOP_IDLE_SECONDS:-1800} running now found
     [[ $# == 0 || ( $# == 2 && $1 == --only && $2 =~ ^[a-f0-9]{12}$ ) ]] ||
         die 'Usage: agent-desktop _reap [--only TOKEN]'
     [[ $timeout =~ ^[1-9][0-9]{0,8}$ ]] || die 'AGENT_DESKTOP_IDLE_SECONDS must be a positive integer.'
@@ -237,20 +253,82 @@ reap_desktops() {
     while read -r found; do
         [[ -n $found ]] || continue
         select_desktop "$found"
-        (
-            # Take the same lock order as handoff and skip busy desktops.
-            exec 9>>"$state/batch.lock"
-            flock -n 9 || exit 0
-            lock_input -n || exit 0
-            lock_desktops -x
-            if desktop_stopping || handoff_pending; then exit 0; fi
-            last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
-            (( now - last >= timeout )) || exit 0
-            log "Stopping idle desktop $(desktop_name "$token") ($token)."
-            stop_desktop
-        )
+        reap_desktop idle "$timeout" "$now"
     done <<< "$running"
 }
+
+# Stop the selected desktop if its lease is older than the timeout. Eviction
+# also requires that no agent session holds the desktop's client lock.
+# Call it as a plain command so errors still stop the caller.
+reap_desktop() (
+    local mode=$1 timeout=$2 now=$3 last patience=-n
+    # The reaper holds these locks for a moment on every pass. Eviction waits
+    # that long, so a starter does not miss its only candidate.
+    [[ $mode != evict ]] || patience='-w 1'
+    # Take the same lock order as handoff and skip busy desktops.
+    exec 9>>"$state/batch.lock"
+    # shellcheck disable=SC2086
+    flock $patience 9 || exit 0
+    # shellcheck disable=SC2086
+    lock_input $patience || exit 0
+    lock_desktops -x
+    if desktop_stopping || handoff_pending; then exit 0; fi
+    if [[ $mode == evict && -e $state/client.lock ]]; then
+        exec {client_lock}<"$state/client.lock"
+        flock -xn "$client_lock" || exit 0
+    fi
+    last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
+    (( now - last >= timeout )) || exit 0
+    if [[ $mode == evict ]]; then
+        log "Stopping unused desktop $(desktop_name "$token") ($token) to free a slot."
+    else
+        log "Stopping idle desktop $(desktop_name "$token") ($token)."
+    fi
+    stop_desktop
+)
+
+# Free one slot for CALLER from a desktop no agent session is using. Call
+# without the allocation lock. Return 1 if no desktop could be stopped.
+evict_desktop() {
+    local caller=$1 timeout=${AGENT_DESKTOP_EVICT_SECONDS:-60} running now found
+    [[ $caller =~ ^[a-f0-9]{12}$ ]] || die 'Usage: session _evict TOKEN'
+    [[ $timeout =~ ^[0-9]{1,9}$ ]] || die 'AGENT_DESKTOP_EVICT_SECONDS must be a non-negative integer.'
+    timeout=$((10#$timeout))
+    running=$(live_desktops) || die 'Cannot list desktops from the systemd user manager.'
+    now=$(date +%s)
+    # Try the oldest lease first, and stop after the first desktop that goes.
+    while read -r _ found; do
+        [[ -n $found && $found != "$caller" ]] || continue
+        select_desktop "$found"
+        reap_desktop evict "$timeout" "$now"
+        # A desktop that was live and is now inactive has freed its slot.
+        case $(userctl show -p ActiveState --value "$unit") in
+            inactive|failed) return 0 ;;
+        esac
+    done < <(for found in $running; do
+                 stat -c "%Y $found" -- "$manager_runtime/agent-desktop-$found/lease" 2>/dev/null || :
+             done | sort -n)
+    return 1
+}
+
+# A new desktop starts with a copy of the login desktop's Chrome profile.
+seed_chrome_profile() (
+    local login profile target=$data/chrome staged active_state
+    login=$(login_desktop_token)
+    profile=$desktop_data/$login/chrome
+    [[ $token != "$login" && ! -e $target && ! -L $target && -d $profile ]] || return 0
+    active_state=$(userctl show -p ActiveState --value "agent-desktop@$login.service") || return
+    if [[ $active_state != inactive && $active_state != failed ]]; then
+        log "Not copying sign-ins into $token while the login desktop is running."
+        return 0
+    fi
+    mkdir -p -- "$data" || return
+    staged=$(mktemp -d -- "$data/.chrome.XXXXXXXX") || return
+    trap 'rm -rf -- "$staged"' EXIT
+    python3 "$lib_dir/chrome-seed.py" "$profile" "$staged" || return
+    # Publish the complete profile only if it is still absent.
+    mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
+)
 
 case $1 in
     _service-start)
@@ -277,5 +355,6 @@ case $1 in
         (reap_desktops "${@:2}")
         if [[ $# == 1 ]]; then exec python3 "$lib_dir/prune.py"; fi
         ;;
+    _evict) evict_desktop "$2" ;;
     *) die "Unknown session operation $1" ;;
 esac

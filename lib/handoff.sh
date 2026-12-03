@@ -106,7 +106,7 @@ start_handoff() {
             systemd-run --user --quiet --collect --unit="$handoff_unit" --slice=agent-desktops.slice \
             --property=Type=exec --property="BindsTo=$unit" --property="After=$unit" \
             --property="ExecStopPost=/usr/bin/rm -f -- \"$state/handoff.json\"" \
-            -- "$websockify" --web=/usr/share/novnc "127.0.0.1:$port" "127.0.0.1:$vnc_port" ||
+            -- "$websockify" --web=/usr/share/novnc "127.0.0.1:$port" --unix-target="$runtime/vnc.sock" ||
             die "Could not start $handoff_unit. See journalctl --user -u $handoff_unit."
 
         pid=$(userctl show -p MainPID --value "$handoff_unit")
@@ -122,10 +122,6 @@ start_handoff() {
             [[ $listeners != *"127.0.0.1:$port "* || $listeners != *"pid=$pid,"* ]]; then
             stop_handoff
             die "Websockify did not listen on 127.0.0.1:$port. See journalctl --user -u $handoff_unit."
-        fi
-        if desktop_stopping || [[ $(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) != "$current_lease" ]]; then
-            stop_handoff
-            die 'The private desktop changed before the handoff was ready.'
         fi
         if ! save_handoff "$url" "$reason" "$recording_path" "$id" || ! handoff_active; then
             stop_handoff

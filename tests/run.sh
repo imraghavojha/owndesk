@@ -5,14 +5,22 @@ venv=$PWD/mcp/.venv
 [[ -x $venv/bin/python ]] || ./mcp/build-venv.sh
 for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tests/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null
-for invalid in 'click 1280 1' 'key -h' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do
+for invalid in 'shot --full' 'open --wait' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do
     read -r -a args <<< "$invalid"
     if message=$(env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop "${args[@]}" 2>&1); then
         echo "Accepted $invalid" >&2; exit 1
     fi
     [[ $message == *Usage:* || $message == *"error: --days"* ]] || { echo "$message" >&2; exit 1; }
 done
+for removed in click dclick move drag type paste key scroll windows; do
+    message=$(./bin/agent-desktop "$removed" 1 2>&1) && { echo "Accepted $removed" >&2; exit 1; }
+    [[ $message == *"Unknown verb $removed"* ]] || { echo "$message" >&2; exit 1; }
+done
 if env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop status 2>/dev/null; then exit 1; fi
+# The guides release the login desktop by the ID the CLI reserves for it.
+login_id=$(bash -c 'source lib/common.sh; echo "$login_desktop_id"')
+grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
+grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" AGENTS.md
 tests/lifecycle.sh
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py
 runtime=$(mktemp -d)

@@ -10,14 +10,16 @@ Outside a thread, give shell commands a unique `AGENT_DESKTOP_ID`.
 
 `log(launch("app", *args, wait=15))` returns the new window’s line, or the current windows and a timeout note. Use `wait=0` for commands without a window.
 Read native controls with `log(ui())`. Pass a window ID to inspect another window.
-For private web work use `page = browser()`. Prefer text, role and label locators. Read one region, such as a dialog, with `page.locator(...).aria_snapshot()`.
+Bring an open window forward with `subprocess.run(["wmctrl", "-ia", WINDOW_ID])`, then `log(windows())`.
+For private web work use `page = browser()`. Prefer text, role and label locators. Read one region, such as a dialog, with `log(page.locator(...).aria_snapshot())`.
 Check responsive layouts with `page.set_viewport_size(...)` and `page.evaluate(...)` to measure overflow.
-Read visual states with `pyautogui.pixel(x, y)` or sample a saved `screenshot()`. For blinking lights, sample until both phases appear or a deadline expires.
+Read visual states with `log(pyautogui.pixel(x, y))` or sample a saved `screenshot()`. For blinking lights, sample until both phases appear or a deadline expires.
 Use `view()` only for layout or canvas work. For a small target, `display(screenshot().crop(box))` and add the crop origin back to click coordinates.
 Use pyautogui for mouse and keyboard input and `paste_text(text)` for Unicode.
 Batch known inputs while the target stays focused. End the batch when a dialog opens or another app takes over, and check the foreground before typing again.
 On timeout, inspect the current state before repeating input. If the same step fails twice, confirm the window and switch between text reads and a screenshot. Check the file on disk or `page.url` before waiting again on a download or navigation.
 Finish GUI actions inside the tool call. Apps started with launch may persist.
+Code that runs past 100 seconds is stopped and its variables are reset. Split long waits across calls and start apps with launch.
 Verify the result by reading it back: reopen or parse the saved file, or reload the page or setting.
 
 ## Evidence and takeover
@@ -32,8 +34,11 @@ Closing the tab leaves the handoff pending until `agent-desktop release`. Wait f
 Keep credentials in the human viewer and clipboard contents out of logs.
 If the wait expires or the listener stops, have the operator resolve control with `agent-desktop release`.
 After release check the fresh screen and foreground. Resume recording once sensitive content is off screen.
+New desktops start with the sign-ins saved by `agent-desktop login`. A desktop that already has a Chrome profile keeps its own.
+To save a sign-in for every later desktop, run `agent-desktop login URL` in a streaming shell and send its link.
+When the human says they have signed in, run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release` and wait for login to print `Saved.`
 
 ## Capacity and cleanup
 
-Check slots with `agent-desktop list`. If full, queue with `agent-desktop start --wait 900`.
+A full pool frees an idle desktop whose agent has gone. If every desktop is in use, queue with `agent-desktop start --wait 900`.
 Clean up only with `agent-desktop stop` for your thread. Never use pkill or killall.

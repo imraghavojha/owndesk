@@ -1,4 +1,4 @@
-"""Type through the X11 keymap or temporarily paste through CLIPBOARD."""
+"""Paste text through a temporary CLIPBOARD owner and restore the previous one."""
 
 import ctypes as C
 import marshal
@@ -28,14 +28,6 @@ def bind(library, name, result, *arguments):
     function.restype = result
     function.argtypes = arguments
     return function
-
-
-def in_keymap(text):
-    keymap = subprocess.check_output(["xmodmap", "-pk"])
-    decode = bind(C.CDLL("libxkbcommon.so.0"), "xkb_keysym_to_utf32", C.c_uint32, C.c_uint32)
-    characters = {decode(int(symbol, 16)) for symbol in re.findall(rb"0x[0-9a-f]+", keymap)}
-    return all((character.isprintable() or character == "\t") and ord(character) in characters
-               for character in text)
 
 
 def clipboard_owner():
@@ -183,32 +175,16 @@ def paste(text):
                 restore_clipboard(saved)
 
 
-def type_text(text):
-    if in_keymap(text):
-        result = subprocess.run(["xdotool", "type", "--clearmodifiers", "--", text],
-                                env=UTF8_ENV, stderr=subprocess.PIPE)
-        if result.returncode or result.stderr:
-            raise RuntimeError(result.stderr.decode(errors="replace").strip() or "xdotool type failed.")
-        return
-    # Keep tabs as navigation keys even when a field needs clipboard input.
-    for index, field in enumerate(text.split("\t")):
-        if index:
-            subprocess.run(["xdotool", "key", "--clearmodifiers", "Tab"], check=True)
-        if field:
-            paste(field)
-
-
 def main():
     action = sys.argv[1]
     if action == "_hold":
         hold_clipboard(marshal.load(sys.stdin.buffer))
         return
-    text = sys.argv[2]
-    if not text:
-        return
-    if action == "type":
-        type_text(text)
-    else:
+    if action != "paste":
+        sys.exit(f"ERROR Unknown text action {action}")
+    # The text arrives on stdin, since one argument cannot carry a large paste.
+    text = sys.stdin.buffer.read().decode()
+    if text:
         paste(text)
 
 

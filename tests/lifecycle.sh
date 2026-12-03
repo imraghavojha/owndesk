@@ -6,7 +6,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 export fixture
 mkdir "$fixture/bin" "$fixture/lib" "$fixture/units"
 cp bin/agent-desktop "$fixture/bin/"
-cp lib/{session,common.sh,handoff.sh} "$fixture/lib/"
+cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py} "$fixture/lib/"
 # Redirect all three desktop roots and manager calls away from live services.
 cat >> "$fixture/lib/common.sh" <<'STUB'
 manager_runtime=$fixture
@@ -22,6 +22,11 @@ userctl() {
             done ;;
         list-jobs)
             if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi
+            if [[ ${!#} == 'agent-desktop@*.service' ]]; then
+                for file in "$fixture/units"/agent-desktop@*.service; do
+                    if [[ -f $file && $(<"$file") == deactivating ]]; then echo "42 ${file##*/} stop running"; fi
+                done
+            fi
             if [[ -e $fixture/queued && ${!#} == 'agent-desktop@*.service' ]]; then
                 echo "43 agent-desktop@$(<"$fixture/queued").service start waiting"
             fi ;;
@@ -85,6 +90,20 @@ flock -x 8
 exec 8>&-
 generation=123456789abcdef0123456789abcdef0
 echo "$generation" > "$fixture/agent-desktop-$healthy/last-handoff"
+# A waiter reports a lost viewer (2) and a timeout (124), and agent input stays paused until release.
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" wait-release --timeout 5 || status=$?
+[[ $status == 2 ]]
+echo active > "$fixture/units/agent-desktop-handoff@$healthy.service"
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" wait-release --timeout 1 || status=$?
+[[ $status == 124 ]]
+rm "$fixture/units/agent-desktop-handoff@$healthy.service"
+status=0
+AGENT_DESKTOP_EXPECTED_LEASE=$(stat -c '%d:%i' -- "$lease") AGENT_DESKTOP_EXPECTED_DISPLAY=:20 \
+    AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 3 ]]
+echo 'PASS a handoff waiter reports a lost viewer and a timeout while input stays paused'
 AGENT_DESKTOP_ID=healthy "$cli" handoff-active
 AGENT_DESKTOP_ID=healthy "$cli" release
 [[ $(<"$fixture/state/$healthy/handoff-releases/$generation") == "$(stat -c '%d:%i' -- "$lease")" ]]
@@ -112,6 +131,12 @@ for ((i=0; i<100; i++)); do
 done
 [[ $(<"$cold_unit") == inactive ]]
 AGENT_DESKTOP_ID=healthy "$cli" _guard
+# A worker bound to an earlier desktop is told to reattach.
+for changed in AGENT_DESKTOP_EXPECTED_LEASE=0:0 AGENT_DESKTOP_EXPECTED_DISPLAY=:99; do
+    status=0
+    env "$changed" AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+    [[ $status == 4 ]]
+done
 status=0
 AGENT_DESKTOP_ID=third "$cli" start --wait 0 || status=$?
 [[ $status == 124 ]]
@@ -172,8 +197,9 @@ for args in stop "_reap --only $cold"; do
     AGENT_DESKTOP_ID=healthy "$cli" _guard
     for id in third cold; do
         status=0
-        AGENT_DESKTOP_ID=$id "$cli" start --wait 0 || status=$?
-        [[ $status == 124 ]]
+        AGENT_DESKTOP_ID=$id timeout 5 "$cli" start --wait 0 2> "$fixture/wait.err" || status=$?
+        # The watchdog also exits 124, so check that the CLI gave up by itself.
+        [[ $status == 124 && $(<"$fixture/wait.err") == *'Timed out waiting for a desktop slot.'* ]]
     done
     kill -0 "$stopper"
     rm "$cold_unit"
@@ -244,3 +270,223 @@ for file in systemd/*; do [[ ! -L $units/${file##*/} ]]; done
 [[ -f $prefix/decaf/.complete && -L $prefix/c0ffee && -f $fixture/unrelated/keep ]]
 [[ -f $fixture/data/$healthy/profile && -f $fixture/state/$healthy/recording.mp4 ]]
 echo 'PASS uninstall disables the timer and removes only its selector, releases and unit links'
+
+# A full pool takes one slot from a desktop no agent session is using.
+rm -f -- "$fixture"/units/* "$fixture/queued" "$fixture/slow-stop"
+declare -A tokens=()
+for id in one two new; do
+    digest=$(printf '%s' "$id" | sha256sum)
+    tokens[$id]=${digest:0:12}
+    mkdir -p "$fixture/state/${tokens[$id]}" "$fixture/agent-desktop-${tokens[$id]}"
+    echo "$id" > "$fixture/state/${tokens[$id]}/thread-id"
+    printf ':21\nunix:path=/unused\n' > "$fixture/agent-desktop-${tokens[$id]}/display"
+    echo fixture > "$fixture/agent-desktop-${tokens[$id]}/Xauthority"
+done
+holders=()
+trap 'kill "${holders[@]}" 2>/dev/null || true; rm -rf -- "$fixture"' EXIT
+pool() { # Each argument is ID=LEASE_EPOCH. A desktop of the new ID is never running.
+    local entry
+    rm -f -- "$fixture"/units/* "$fixture"/agent-desktop-*/lease "$fixture"/agent-desktop-*/last-handoff
+    for entry in "$@"; do
+        echo active > "$fixture/units/agent-desktop@${tokens[${entry%=*}]}.service"
+        touch -d "@${entry#*=}" "$fixture/agent-desktop-${tokens[${entry%=*}]}/lease"
+    done
+}
+connect() {
+    local file=$fixture/state/${tokens[$1]}/client.lock
+    (exec 7>>"$file"; flock -s 7; exec sleep 60) &
+    holders+=("$!")
+    until ! flock -xn "$file" true; do sleep 0.05; done
+}
+disconnect() { kill "${holders[@]}"; wait "${holders[@]}" 2>/dev/null || true; holders=(); }
+running() { [[ -f $fixture/units/agent-desktop@${tokens[$1]}.service ]]; }
+stopped() { [[ ! -f $fixture/units/agent-desktop@${tokens[$1]}.service ]]; }
+start_new() {
+    local file=$fixture/units/agent-desktop@${tokens[new]}.service starter i
+    AGENT_DESKTOP_ID=new timeout 15 "$cli" start > "$fixture/evict.out" 2> "$fixture/evict.err" &
+    starter=$!
+    for ((i=0; i<300; i++)); do
+        if [[ -f $file && $(<"$file") == activating ]]; then
+            echo active > "$fixture/next-state"
+            mv "$fixture/next-state" "$file"
+            break
+        fi
+        kill -0 "$starter" 2>/dev/null || break
+        sleep 0.05
+    done
+    wait "$starter"
+}
+busy() {
+    local status=0
+    start_new || status=$?
+    [[ $status == 1 && $(<"$fixture/evict.err") == *'desktop slots are busy'* ]] && ! running new
+}
+
+pool one=1 two=1
+connect two
+start_new
+[[ $(<"$fixture/evict.out") == 'DISPLAY=:21 size=1280x800' ]]
+[[ $(<"$fixture/evict.err") == *"Stopping unused desktop one (${tokens[one]}) to free a slot."* ]]
+stopped one
+running two
+disconnect
+echo 'PASS a full pool stops an idle desktop without a connected session'
+
+pool one=1 two=1
+connect one
+connect two
+busy
+running one
+running two
+status=0
+"$cli" login 2> "$fixture/login.err" || status=$?
+[[ $status == 1 && $(<"$fixture/login.err") == *'again when one is free.'* ]]
+disconnect
+echo 'PASS a full pool of connected desktops stays busy'
+
+# A queued start takes the slot when one of them leaves.
+pool one=1 two=1
+connect one
+connect two
+AGENT_DESKTOP_ID=new timeout 30 "$cli" start --wait 20 > "$fixture/queue.out" 2> "$fixture/queue.err" &
+waiter=$!
+until grep -q 'Waiting for a desktop slot' "$fixture/queue.err"; do kill -0 "$waiter"; sleep 0.1; done
+rm "$fixture/units/agent-desktop@${tokens[one]}.service"
+file=$fixture/units/agent-desktop@${tokens[new]}.service
+until [[ -f $file && $(<"$file") == activating ]]; do kill -0 "$waiter"; sleep 0.1; done
+echo active > "$fixture/next-state"
+mv "$fixture/next-state" "$file"
+wait "$waiter"
+[[ $(<"$fixture/queue.out") == DISPLAY=:21* ]]
+disconnect
+echo 'PASS a queued start takes a slot when one frees'
+
+# Stopping a desktop asks every app window to close, and leaves the panel and background alone.
+mkdir "$fixture/fake"
+cat > "$fixture/fake/wmctrl" <<'FAKE'
+#!/bin/bash
+if [[ $1 == -i ]]; then echo "$3" >> "$fixture/closed"; exit 0; fi
+printf '%s\n' '0x00a00003 -1 xfce4-panel.Xfce4-panel host xfce4-panel' '0x01000007 -1 xfdesktop.Xfdesktop host Desktop'
+polls=$(cat "$fixture/polls" 2>/dev/null || echo 0)
+if [[ -e $fixture/closed ]]; then echo "$((polls + 1))" > "$fixture/polls"; fi
+for id in 0x01800024 0x01c00003; do
+    # A window outlives its close request by one look, as an app saving its state does.
+    if ! grep -qx "$id" "$fixture/closed" 2>/dev/null || (( polls < 1 )); then
+        echo "$id  0 libreoffice.libreoffice-writer host report.odt"
+    fi
+done
+FAKE
+printf '#!/bin/bash\nexit 1\n' > "$fixture/fake/gdbus"
+chmod +x "$fixture/fake/wmctrl" "$fixture/fake/gdbus"
+PATH=$fixture/fake:$PATH "$fixture/lib/session" _service-stop "${tokens[one]}"
+[[ $(<"$fixture/closed") == $'0x01800024\n0x01c00003' ]]
+(( $(<"$fixture/polls") >= 2 ))  # It kept looking until the windows had gone.
+echo 'PASS stopping a desktop asks its app windows to close'
+
+pool one=1 two=1
+connect two
+echo 123456789abcdef0123456789abcdef0 > "$fixture/agent-desktop-${tokens[one]}/last-handoff"
+busy
+running one
+disconnect
+echo 'PASS a desktop with a pending handoff is never evicted'
+
+# A desktop in the middle of a command keeps its slot. The default grace is one minute.
+pool one="$(($(date +%s) - 65))" two=1
+connect two
+(exec 7>>"$fixture/state/${tokens[one]}/input.lock"; flock -x 7; until [[ -e $fixture/command-done ]]; do sleep 0.1; done) &
+holder=$!
+until ! flock -xn "$fixture/state/${tokens[one]}/input.lock" true; do sleep 0.05; done
+busy
+running one
+touch "$fixture/command-done"
+wait "$holder"
+start_new
+stopped one
+disconnect
+echo 'PASS eviction waits for a command in progress and for a minute of idleness'
+
+pool one="$(($(date +%s) - 20))" two=1
+connect two
+busy
+AGENT_DESKTOP_EVICT_SECONDS=08 start_new
+stopped one
+running two
+disconnect
+echo 'PASS a desktop with a recent lease is not evicted'
+
+pool one=2000 two=1000
+start_new
+running one
+stopped two
+pool one=1000 two=2000
+start_new
+stopped one
+running two
+echo 'PASS eviction stops the desktop with the oldest lease'
+
+rm -f -- "$fixture"/units/*
+
+# The login desktop's Chrome profile seeds new profiles.
+login=$(bash -c 'source "$1"; login_desktop_token' _ lib/common.sh)
+[[ $login == "$(python3 -c 'import sys; sys.path.insert(0, "lib"); import prune; print(prune.LOGIN_TOKEN)')" ]]
+source_profile=$fixture/data/$login/chrome
+mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_Data" "$source_profile/GrShaderCache" \
+    "$source_profile/Default/Code Cache/js"
+echo cookie > "$source_profile/Default/Network/Cookies"
+echo state > "$source_profile/Local State"
+ln -s fixture-host-1 "$source_profile/SingletonLock"
+ln -s /etc/hostname "$source_profile/Default/linked"
+touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
+seed() { # TOKEN
+    bash -c 'set -euo pipefail
+        source "$fixture/lib/common.sh"
+        eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
+        select_desktop "$1"
+        seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
+}
+seeded=${tokens[new]}
+seed "$seeded"
+target=$fixture/data/$seeded/chrome
+[[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
+for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked \
+    'Default/Code Cache'; do
+    [[ ! -e $target/$name && ! -L $target/$name ]]
+done
+[[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
+echo changed > "$source_profile/Default/Network/Cookies"
+seed "$seeded"
+[[ $(<"$target/Default/Network/Cookies") == cookie ]]
+seed "$login"
+[[ $(<"$source_profile/Default/Network/Cookies") == changed && ! -e $source_profile/chrome ]]
+rm -rf -- "$target"
+echo active > "$fixture/units/agent-desktop@$login.service"
+[[ $(seed "$seeded" 2>&1) == *'while the login desktop is running'* && ! -e $target ]]
+rm -- "$fixture/units/agent-desktop@$login.service"
+mkfifo "$source_profile/Default/blocked"
+[[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
+[[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
+rm -- "$source_profile/Default/blocked"
+echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
+
+for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do
+    read -r -a args <<< "$invalid"
+    status=0
+    message=$("$cli" "${args[@]}" 2>&1) || status=$?
+    [[ $status == 1 && $message == *'Usage: agent-desktop login [--timeout SECONDS] [URL]'* ]]
+done
+"$cli" --help | grep -q '^  login \[--timeout SECONDS\] \[URL\]'
+echo 'PASS login validates its arguments'
+
+prune_root=$fixture/prune-data
+mkdir -p "$prune_root/$login/chrome" "$prune_root/${tokens[one]}/chrome" "$fixture/prune-run"
+find "$prune_root" -exec touch -h -d @1 {} +
+python3 - "$fixture/lib" "$prune_root" "$fixture/prune-run" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, sys.argv[1])
+from prune import prune
+prune(Path(sys.argv[2]), Path(sys.argv[3]), 7, False)
+PY
+[[ -d $prune_root/$login/chrome && ! -e $prune_root/${tokens[one]} ]]
+echo 'PASS prune keeps the login profile however old'

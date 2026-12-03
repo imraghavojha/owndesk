@@ -9,42 +9,37 @@ usage() {
 Usage: agent-desktop VERB [ARGS]
 Selects the desktop for T3CODE_THREAD_ID. AGENT_DESKTOP_ID overrides it.
 Desktop commands start the session as needed and renew its 30-minute lease.
-Coordinates are framebuffer pixels from the top-left of the 1280x800 screen.
 
   start [--wait [SECONDS]]
-                         Start or reuse the session and print its display and VNC port
+                         Start or reuse the session and print its display and size
                          Wait for a slot for up to SECONDS (default 900, exit 124 on timeout)
-  status                 Show the display, VNC port, and desktop identifier
+  status                 Show the display, size, and desktop identifier
   list                   List running desktops without selecting one
   prune [--days N] [--dry-run]  Remove unused profiles (default 7 days)
   stop                   Stop the session and keep persistent profiles
   shot [--window]        Save a PNG of the desktop or focused window; print path and WxH
-  click X Y [BUTTON]     Click at X,Y (left=1, middle=2, right=3)
-  dclick X Y [BUTTON]    Double-click at X,Y
-  move X Y               Move the pointer
-  drag X1 Y1 X2 Y2       Drag with the left button
-  type TEXT              Type text into the focused window, sending tabs as Tab keys
-  paste TEXT             Paste text into the focused window and restore the clipboard
-  key COMBO [COMBO...]   Send X keys/chords in order, e.g. Ctrl+Shift+t Tab
-  scroll up|down N       Scroll N wheel clicks
   open [--wait] APP [ARGS...]
                          Launch a command or .desktop entry on the private desktop
                          Aliases: chrome [URL], obsidian
                          Print a mapped window and PNG when available
                          With --wait, allow 15 seconds for a mapped window (124 on timeout)
-  windows                List windows with position and size
   record start|stop      Record the full desktop at 15 fps (H.264) and print the MP4 path
   handoff [--view-only] [--wait [--timeout SECONDS]] [REASON]
                          Pause agent input and print a loopback noVNC URL
                          --view-only sets a viewer preference the operator can change
                          Closing the viewer leaves the handoff pending until release
-                         With --wait, print a screenshot after release (default timeout 1800 seconds)
+                         With --wait, print a screenshot path after release (default timeout 1800 seconds)
                          Exit 124 on timeout or 2 if the listener stops before release
   handoffs               List active handoffs across desktops
-  handoff-active         Check for a handoff (exit 0 active, 1 inactive)
+  handoff-active         Check whether a handoff awaits release (exit 0 yes, 1 no)
   release                End the handoff and resume agent input
   wait-release [--timeout SECONDS]
                          Wait for release (exit 124 on timeout)
+  login [--timeout SECONDS] [URL]
+                         Open Chrome on the shared login desktop for a human to sign in
+                         Run it in a shell so the viewer link prints immediately
+                         New desktops start with a copy of these sign-ins
+                         Stop the login desktop after release (exit 124 on timeout)
   env                    Print shell commands to use this desktop's X11 and D-Bus session
                          Start GUI apps with open to use the desktop's memory limit
 HELP
@@ -77,44 +72,58 @@ parse_handoff_args() {
     handoff_reason=${1:-}
 }
 
-position() {
-    [[ $1 =~ ^[0-9]{1,4}$ && $2 =~ ^[0-9]{1,4}$ ]] &&
-        (( 10#$1 < width && 10#$2 < height ))
+parse_login_args() {
+    local usage='login [--timeout SECONDS] [URL]'
+    login_timeout=1800
+    if [[ ${1:-} == --timeout ]]; then
+        [[ ${2:-} =~ ^[0-9]{1,9}$ ]] || fail_usage "$usage"
+        login_timeout=$2
+        shift 2
+    fi
+    [[ $# -le 1 && ${1:-} != -* ]] || fail_usage "$usage"
+    login_url=${1:-}
+}
+
+# Let a human sign in on the login desktop, then stop it so Chrome saves its cookies.
+login_session() {
+    local status=0 waiting_id
+    local finish="To save the sign-ins made so far, run \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop release\`, then \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop stop\`."
+    if ! handoff_pending; then
+        /usr/bin/python3 "$lib_dir/apps.py" open "$runtime" accept chrome ${login_url:+"$login_url"} >/dev/null ||
+            die 'Could not open Chrome on the login desktop.'
+    fi
+    start_handoff '' 'Sign in to the sites agents should use'
+    waiting_id=$(current_handoff_id) || { log "$finish"; handoff_listener_stopped; }
+    exec {input_lock}>&- {batch_lock}>&-
+    wait_release "$login_timeout" "$waiting_id" || status=$?
+    if (( status != 0 )); then
+        log "$finish"
+        if (( status == 2 )); then handoff_listener_stopped; fi
+        exit "$status"
+    fi
+    # Stop cleanup ends processes that carry this desktop's environment.
+    # Keep it out of the helpers this command runs while it waits for the stop.
+    unset AGENT_DESKTOP_TOKEN DISPLAY XAUTHORITY
+    lock_input || die 'Could not lock desktop input.'
+    lock_desktops
+    stop_desktop
+    printf 'Saved. New desktops start with these sign-ins.\n'
 }
 
 check_args() {
-    local combo
     case $verb in
         start)
             [[ $# == 0 || ( $1 == --wait && ( $# == 1 || ( $# == 2 && $2 =~ ^[0-9]{1,9}$ ) ) ) ]] ||
                 fail_usage 'start [--wait [SECONDS]]' ;;
-        status|stop|list|windows|env|_env|handoffs|handoff-active|release)
+        status|stop|list|env|_env|handoffs|handoff-active|release)
             [[ $# == 0 ]] || fail_usage "$verb" ;;
         _guard) [[ $# == 0 || ( $# == 1 && $1 =~ ^[1-9][0-9]*$ ) ]] || fail_usage "$verb" ;;
         handoff) parse_handoff_args "$@" ;;
+        login) parse_login_args "$@" ;;
         wait-release)
             [[ $# == 0 || ( $# == 2 && $1 == --timeout && $2 =~ ^[0-9]{1,9}$ ) ]] ||
                 fail_usage 'wait-release [--timeout SECONDS]' ;;
         shot) [[ $# == 0 || ( $# == 1 && $1 == --window ) ]] || fail_usage 'shot [--window]' ;;
-        click|dclick)
-            if [[ $# != 2 && $# != 3 ]] || ! position "$1" "$2" || [[ ! ${3:-1} =~ ^[1-3]$ ]]; then
-                fail_usage "$verb X Y [BUTTON=1|2|3]"
-            fi ;;
-        move) if [[ $# != 2 ]] || ! position "$1" "$2"; then fail_usage 'move X Y'; fi ;;
-        drag)
-            if [[ $# != 4 ]] || ! position "$1" "$2" || ! position "$3" "$4"; then
-                fail_usage 'drag X1 Y1 X2 Y2'
-            fi ;;
-        type|paste) [[ $# == 1 ]] || fail_usage "$verb TEXT" ;;
-        key)
-            (( $# )) || fail_usage 'key COMBO [COMBO...]'
-            for combo in "$@"; do
-                [[ -n $combo && $combo != -* ]] || fail_usage 'key COMBO [COMBO...]'
-            done
-            ;;
-        scroll)
-            [[ $# == 2 && ( $1 == up || $1 == down ) && $2 =~ ^[1-9][0-9]{0,3}$ ]] ||
-                fail_usage 'scroll up|down N' ;;
         open|_launch)
             [[ $# -ge 1 && -n $1 ]] || fail_usage 'open APP|CMD [ARGS...]'
             if [[ $1 == --wait && ( -z ${2:-} || $2 == --wait ) ]]; then
@@ -168,8 +177,14 @@ lock_desktop_slot() {
         fi
         if (( ${#occupied[@]} < cap )); then return; fi
         unlock_desktops
+        # Without the allocation lock, try to free a slot from a desktop no session uses.
+        if "$lib_dir/session" _evict "$token"; then continue; fi
         if [[ -z $wait_seconds ]]; then
-            log "All $cap desktop slots are busy. Run \`agent-desktop start --wait 900\` to queue (do not stop other agents' desktops)."
+            if [[ $verb == login ]]; then
+                log "All $cap desktop slots are busy. Run \`agent-desktop login\` again when one is free."
+            else
+                log "All $cap desktop slots are busy. Run \`agent-desktop start --wait 900\` to queue (do not stop other agents' desktops)."
+            fi
             exit 1
         fi
         remaining=$((deadline - SECONDS))
@@ -300,6 +315,7 @@ if [[ ${AGENT_DESKTOP_ID+x} ]]; then
 else
     thread_id=${T3CODE_THREAD_ID:-}
 fi
+if [[ $verb == login ]]; then thread_id=$login_desktop_id; fi
 [[ $thread_id =~ [^[:space:]] && $thread_id != *[[:cntrl:]]* && $thread_id != *'$'* &&
     $thread_id != '%T3CODE_THREAD_ID%' ]] ||
     die 'A resolved T3CODE_THREAD_ID is required. Set AGENT_DESKTOP_ID for manual use.'
@@ -307,21 +323,21 @@ digest=$(printf '%s' "$thread_id" | sha256sum)
 select_desktop "${digest:0:12}"
 
 # A takeover takes the batch lock before input and allocation. Python can still
-# call CLI input helpers inside a batch because they only use the input lock.
-if [[ $verb == handoff ]]; then
+# call CLI helpers inside a batch because they only use the input lock.
+if [[ $verb == handoff || $verb == login ]]; then
     mkdir -p -- "$state"
     exec {batch_lock}>>"$state/batch.lock"
     flock -x -w 30 "$batch_lock" ||
         die 'Desktop input is still running. Retry the takeover after it finishes.'
 fi
 
-# Always acquire input before the allocation lock. CLI input retains its
-# descriptor until the command exits, including an exec of a Python helper.
+# Always acquire input before the allocation lock. CLI commands retain the
+# descriptor until they exit, including an exec of a Python helper.
 case $verb in
-    handoff)
+    handoff|login)
         lock_input -w 30 || die 'Desktop input is still running. Retry the takeover after it finishes.'
         ;;
-    shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch|_guard|record|release|handoff-active|stop)
+    shot|open|_launch|_guard|record|release|handoff-active|stop)
         lock_input || die 'Could not lock desktop input.'
         ;;
 esac
@@ -334,8 +350,8 @@ case $verb in
         lock_desktops -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
             die 'The worker must supply the private desktop lease.'
-        if ! (require_current_desktop) || ! load_display || [[ $DISPLAY != "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]; then
-            log 'The private desktop lease or display changed. Reconnect MCP.'
+        if ! (require_current_desktop && [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]); then
+            log 'The private desktop lease or display changed.'
             exit 4
         fi
         unlock_desktops
@@ -376,12 +392,12 @@ else
     lock_desktop_slot "$wait_seconds"
 fi
 [[ -n $current_lease ]] || start_desktop
-if [[ $verb == handoff ]]; then
+if [[ $verb == handoff ]] && "$handoff_wait"; then
     current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
 fi
 unlock_desktops
 case $verb in
-    shot|windows|click|dclick|move|drag|type|paste|key|scroll|open|_launch) require_agent_control ;;
+    shot|open|_launch) require_agent_control ;;
     record) [[ $1 != start ]] || require_agent_control ;;
 esac
 case $verb in
@@ -406,26 +422,8 @@ case $verb in
             shot
         fi
         ;;
+    login) login_session ;;
     shot) shot "$@" ;;
-    click|dclick)
-        count=1
-        [[ $verb != dclick ]] || count=2
-        xdotool mousemove "$((10#$1))" "$((10#$2))" click --repeat "$count" --delay 80 "${3:-1}"
-        ;;
-    move) xdotool mousemove "$((10#$1))" "$((10#$2))" ;;
-    drag)
-        xdotool mousemove "$((10#$1))" "$((10#$2))" mousedown 1 sleep 0.1 \
-            mousemove "$((10#$3))" "$((10#$4))" sleep 0.1 mouseup 1
-        ;;
-    type|paste) join_desktop_cgroup; exec /usr/bin/python3 "$lib_dir/text.py" "$verb" "$1" ;;
-    # xdotool ignores trailing chord separators. Keep arguments such as Sleep
-    # from being parsed as chained xdotool commands instead of key names.
-    key) xdotool key --clearmodifiers "${@/%/+}" ;;
-    scroll)
-        button=4
-        [[ $1 != down ]] || button=5
-        xdotool click --repeat "$2" --delay 45 "$button"
-        ;;
     open|_launch)
         wait=observe
         if [[ $verb == _launch ]]; then wait=accept
@@ -437,7 +435,6 @@ case $verb in
             [[ $wait == observe && $result == 124 ]] || exit "$result"
         fi
         ;;
-    windows) wmctrl -l -G ;;
     record) exec python3 "$lib_dir/apps.py" request "$runtime" "record-$1" ;;
     env) print_env ;;
     _env) exec env -0 ;;

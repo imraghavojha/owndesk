@@ -9,17 +9,23 @@ import time
 
 import gi
 
+gi.require_version("Atk", "1.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Atk, GLib, Gtk
 
 dialog = Gtk.Dialog(title="Save As")
+# Writer exposes document text through these two roles.
+for role, text in ((Atk.Role.HEADING, "Title text"), (Atk.Role.PARAGRAPH, "Body text")):
+    entry = Gtk.Entry(text=text)
+    entry.get_accessible().set_role(role)
+    dialog.get_content_area().add(entry)
 dialog.show_all()
 helper = Path(__file__).resolve().parents[1] / "mcp/accessibility.py"
 args = [sys.executable, "-IB", helper, str(os.getpid()), "1", "0", "0", "1280", "800", "5", "Save As"]
 context = GLib.MainContext.default()
 
 
-def observe(worker, busy_seconds):
+def observe(worker, busy_seconds, args=args):
     reply = worker.submit(subprocess.check_output, args, text=True, timeout=3)
     time.sleep(busy_seconds)
     while not reply.done():
@@ -38,4 +44,28 @@ with ThreadPoolExecutor(1) as worker:
         raise AssertionError("GTK did not register the dialog")
     output = observe(worker, .65)
     assert 'dialog "Save As"' in output, output
-    print("PASS busy GTK dialog lookup")
+    # LibreOffice titles a dialog "Save Document?" in X11 and "Warning" for accessibility.
+    output = observe(worker, 0, [*args[:-1], "Save Document?"])
+    assert 'dialog "Save As"' in output, output
+    # The same dialog is found by its place on screen when another window has the focus.
+    output = observe(worker, 0, [*args[:4], "0", *args[5:-1], "Save Document?"])
+    assert 'dialog "Save As"' in output, output
+    # A window of the same process elsewhere on screen, with no accessible tree, matches nothing.
+    elsewhere = [*args[:4], "0", "640", "400", *args[7:10], "Preview"]
+    assert observe(worker, 0, elsewhere) == "No matching accessible window.", observe(worker, 0, elsewhere)
+    # A matching title is enough, wherever the window is.
+    assert 'dialog "Save As"' in observe(worker, 0, [*args[:4], "0", "640", "400", *args[7:]])
+    # Two windows in the same place and neither with the title: no guess is made.
+    second = Gtk.Dialog(title="Other")
+    second.show_all()
+    for _ in range(10):
+        if 'dialog "Other"' in observe(worker, 0, [*args[:-1], "Other"]):
+            break
+    else:
+        raise AssertionError("GTK did not register the second dialog")
+    neither = observe(worker, 0, [*args[:4], "0", *args[5:-1], "Neither"])
+    assert neither == "No matching accessible window.", neither
+    second.destroy()
+    output = observe(worker, 0, [*args[:9], "40", "Save As"])
+    assert 'heading "" value="Title text"' in output and 'paragraph "" value="Body text"' in output, output
+    print("PASS busy GTK dialog lookup, also under a different X11 title, with document text")

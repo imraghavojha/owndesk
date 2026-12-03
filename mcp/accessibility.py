@@ -45,10 +45,13 @@ def find_window(desktop, pid, title, focused, origin):
             # window-relative coordinates can be translated using X11.
             relative = ((app.get_toolkit_name() or "").casefold() == "gtk"
                         and (app.get_toolkit_version() or "").startswith("4."))
-            candidates = [node for node in children(app, min(app.get_child_count(), 100))
-                          if node.get_name() == title and showing(node)]
-            if len(candidates) == 1:
-                return candidates[0], relative
+            windows = [node for node in children(app, min(app.get_child_count(), 100)) if showing(node)]
+            # A dialog's accessible name can differ from its X11 title.
+            titled = [node for node in windows if node.get_name() == title]
+            if len(titled) == 1:
+                return titled[0], relative
+            # Without a title match, only the active window or one at the same place will do.
+            candidates = titled or windows
             if focused:
                 active = [node for node in candidates
                           if node.get_state_set().contains(Atspi.StateType.ACTIVE)]
@@ -99,7 +102,7 @@ def describe(node, state, role, name, coord_type, offset, screen):
                     local = component.get_extents(Atspi.CoordType.WINDOW)
                     window_origin = (bounds.x - local.x, bounds.y - local.y)
     value = ""
-    if role in {"text", "table cell"}:
+    if role in {"text", "table cell", "paragraph", "heading"}:
         with suppress(GLib.Error):
             text = node.get_text_iface()
             if text is not None:

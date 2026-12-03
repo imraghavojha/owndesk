@@ -1,4 +1,4 @@
-"""Interactive cutover acceptance on an idle host with two slots."""
+"""Acceptance on an idle host with two slots, including takeover through the viewer."""
 
 import asyncio
 from hashlib import sha256
@@ -10,6 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
+
+from PIL import Image
 
 from protocol import call, client, png
 
@@ -34,25 +36,56 @@ def cli(index, *args, status=0):
     return proc.stdout.strip()
 
 
+def type_in_viewer(url):
+    """Act as the human: type into the page's field through the noVNC viewer."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        page = browser.new_page(viewport={"width": 1300, "height": 900})
+        page.goto(url)
+        canvas = page.locator("canvas").first
+        canvas.wait_for(state="visible", timeout=20000)
+        page.wait_for_timeout(2000)
+        box = canvas.bounding_box()
+        # The field sits at (125, 151) on the 1280x800 desktop.
+        page.mouse.click(box["x"] + box["width"] * 125 / 1280, box["y"] + box["height"] * 151 / 800)
+        page.keyboard.type("owndesk", delay=120)
+        page.wait_for_timeout(1500)
+        browser.close()
+
+
+def png_file(path):
+    with Image.open(path) as image:
+        return image.size
+
+
 async def initialize(session, index):
     token = tokens[index]
     color = ("red", "blue")[index]
-    html = f"<title>{token}</title><body style='background:{color}'><input autofocus>"
+    rgb = ((255, 0, 0), (0, 0, 255))[index]
+    html = f"<title>{token}</title><body style='background:{color}'><input autofocus><br><textarea></textarea>"
     code = f"""import os, subprocess
 from pathlib import Path
 page = browser()
 page.goto({'data:text/html,' + html!r})
 page.bring_to_front()
 assert {token!r} in windows().splitlines()[0]
+page.locator('input').focus(); paste_text('первый')  # Nothing owns the clipboard yet.
+page.wait_for_function("document.querySelector('input').value == 'первый'", timeout=10000)
+page.locator('input').fill('')
 assert Path(os.environ['XDG_CONFIG_HOME']).parent == Path({str(profiles[index])!r})
 assert {units[index]!r} in Path('/proc/self/cgroup').read_text()
 subprocess.run(['xclip','-selection','clipboard'], input={token.encode()!r}, check=True,
                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 log(os.environ['DISPLAY'])
-view(0.3)"""
+deadline = time.monotonic() + 20
+while pyautogui.pixel(640, 450) != {rgb!r} and time.monotonic() < deadline:
+    time.sleep(0.1)  # A cold Chrome maps its window before it paints.
+view(0)"""
     display, image = await call(session, code)
     frame = png(image)
-    assert frame.getpixel((640, 450))[:3] == ((255, 0, 0), (0, 0, 255))[index]
+    assert frame.getpixel((640, 450))[:3] == rgb
     return display.text.strip()
 
 
@@ -76,9 +109,20 @@ async def run(work):
                 assert all(path.name == unit for path, unit in zip(groups, units))
             cli(0, "stop")
             assert not groups[0].exists() and groups[1].exists()
+            block, = await call(b, "page.locator('input').focus(); paste_text('Zürich 東京'); time.sleep(0.5)\n"
+                                "log(page.locator('input').input_value()); page.locator('input').fill('')\n"
+                                "log(subprocess.check_output(['xclip','-o','-selection','clipboard']).decode())")
+            assert block.text.split("\n")[:2] == ["Zürich 東京", tokens[1]], block.text  # Pasted, clipboard restored.
+            block, = await call(b, "paste_text('é' * 70000); time.sleep(1); log(len(page.locator('input').input_value()))\n"
+                                "page.locator('input').fill('')")
+            assert block.text == "70000\n", block.text  # More than one argument could carry.
+            block, = await call(b, "page.locator('textarea').focus(); paste_text('one\\ntwo\\nthree'); time.sleep(0.5)\n"
+                                "log(repr(page.locator('textarea').input_value())); page.locator('input').focus()")
+            assert block.text == "'one\\ntwo\\nthree'\n", block.text  # Every line of a paste arrives.
             cli(1, "record", "start")
             await call(b, "page.locator('input').fill('recorded'); page.locator('input').fill('')")
             video = cli(1, "record", "stop")
+            assert cli(1, "shot", "--window").split()[-1] != "1280x800"  # Chrome's window, not the screen.
             frame = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", video, "-frames:v", "1",
                                              "-f", "image2pipe", "-c:v", "png", "-"])
             assert frame.startswith(b"\x89PNG\r\n\x1a\n")
@@ -89,17 +133,32 @@ async def run(work):
                     await asyncio.sleep(.02)
             viewer = await asyncio.to_thread(cli, 1, "handoff", "Test human keyboard control")
             await batch
-            print(viewer, flush=True)
-            input("Open the viewer, type owndesk into the page's field, then press Enter here. ")
+            await asyncio.to_thread(type_in_viewer, viewer)
             ctl("stop", f"agent-desktop-handoff@{tokens[1]}.service")
             blocked, = await call(b, "view(0)", error=True)
             assert "release" in blocked.text
-            for args in (("shot",), ("click", "0", "0"), ("record", "start")):
+            for args in (("shot",), ("open", "true"), ("record", "start")):
                 cli(1, *args, status=3)
             cli(1, "release")
         async with client(server, ids[1]) as reattached:
             await call(reattached, f"assert {tokens[1]!r} in windows().splitlines()[0]; "
                        "page = browser(); assert page.locator('input').input_value() == 'owndesk'")
+        # The documented takeover: a recording ends first, and the wait returns a screenshot.
+        cli(1, "record", "start")
+        env = dict(os.environ, T3CODE_THREAD_ID=ids[1])
+        env.pop("AGENT_DESKTOP_ID", None)
+        waiter = subprocess.Popen([release / "bin/agent-desktop", "handoff", "--view-only", "--wait", "--timeout", "60", "Second takeover"],
+                                  env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        link = waiter.stdout.readline()
+        assert "vnc.html" in link and "view_only=1" in link, link
+        cli(1, "release")
+        shot, notes = waiter.communicate(timeout=30)
+        assert waiter.returncode == 0 and shot.strip().endswith(".png 1280x800"), (shot, notes)
+        recorded = re.search(r"Screen recording stopped: (\S+\.mp4)", notes)
+        assert recorded, notes
+        frames = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                          "stream=nb_frames", "-of", "csv=p=0", recorded[1]], text=True)
+        assert int(frames) > 0 and png_file(shot.split()[0]) == (1280, 800)
         cli(1, "stop")
         assert all(not path.exists() for path in groups)
     finally:

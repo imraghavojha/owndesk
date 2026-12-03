@@ -1,26 +1,43 @@
 # Benchmark
 
-GPT-6 Luna Medium through Codex, 5 runs per task per configuration, on a 2-core Dell XPS with 4 private desktops in parallel. A hidden checker graded each run from the files and app state it left behind. Medians are per run. Input tokens include cached input.
+Run on a 2-core Dell XPS between 22 and 28 November 2026, before the code was extracted into this repository. The model was GPT-6 Luna Medium through Codex 0.171. Each configuration ran each of its tasks 5 times in a fresh session, with up to 4 desktops in parallel. A hidden checker graded each run from the files and app state it left behind, and a run that reached the result outside its assigned tool counted as a failure. Tokens, seconds and calls are medians per run. Tokens are input tokens and include cached input.
 
-## One tool against Cua-style drivers
+## Process
 
-Six shared tasks: web form, Obsidian notes, Galculator, Calc to PDF, schedule, budget.
+1. **Cua Driver behind a custom wrapper.** The first build put Cua Driver behind a wrapper that grew to 4,500 lines. On this private X11 desktop a screenshot, click, type, screenshot round trip took about 3.5 s through Cua against about 0.7 s with plain XTEST, and many of the screenshots the wrapper returned never reached the model.
+2. **Bake-off.** Six tool designs, each in up to two Codex tool modes, on six tasks: web form, Obsidian notes, Galculator, Calc to PDF, schedule, budget.
+3. **Text reads.** The winning tool then gained `browser()`, `ui()` and `windows()`, and the two releases were compared on eight tasks.
 
-| Configuration | Passes | Median input tokens | Median seconds | Median MCP calls |
+## Bake-off
+
+| Design | Passes of 30 | Input tokens | MCP calls |
+|---|---:|---:|---:|
+| One `python` tool, as shipped | 27 | 197k | 9 |
+| Two tools, one action per call | 27 | 604k | 27 |
+| Microsoft HCU, stock | 22 | 495k | 20.5 |
+| Stock Cua Driver 0.57.0 † | 19 | 2.10M | 30 |
+| Cua computer-server | 17 | 487k | 24.5 |
+| Custom Cua wrapper † | 4 | 261k | 8 |
+
+† At least 208 of the stock driver's screenshots and 68 of the wrapper's never reached the model, so these scores partly reflect the client.
+
+The `python` row is the configuration that shipped. Every other row is that design's better Codex tool mode where two were tested. The first version of the `python` tool scored 26, and the shipped version scored 29 with a Codex setting that was not kept.
+
+## Decision
+
+The `python` tool matched the per-action design on passes with a third of the tokens and calls. Its first version was 99 lines. It follows OpenAI's [code-execution recipe](https://developers.openai.com/api/docs/guides/tools-computer-use-integration#expose-a-code-execution-tool) and the [OSWorld](https://github.com/xlang-ai/OSWorld) PyAutoGUI action space.
+
+## Text reads
+
+| Release | Passes of 40 | Seconds | Input tokens | MCP calls |
 |---|---:|---:|---:|---:|
-| One `python` tool | 29/30 | 183,506 | 79.9 | 9.5 |
-| Stock Cua Driver 0.57.0, code mode | 19/30 | 2,102,825 | 202.9 | 30 |
-| Custom Cua wrapper | 3/30 | 393,141 | 72.7 | 14 |
+| Screenshots only | 34 | 80.8 | 255k | 12.5 |
+| Text first | 38 | 61.0 | 197k | 9 |
 
-Codex dropped the screenshots the custom wrapper returned, which explains much of its score. The stock driver had 208 undelivered screenshots across its runs.
+Text reads were kept for the time and tokens. The releases also differ in other fixes, and 38 against 34 passes is not a significant difference (Fisher exact p = 0.26).
 
-## Text-first reads
+## Limits
 
-Two releases of the same `python` tool on eight tasks: the six above plus a web shop and a docs lookup. The newer release added `browser()`, `ui()` and `windows()`.
-
-| Release | Passes | Median seconds | Median input tokens | Median MCP calls |
-|---|---:|---:|---:|---:|
-| Screenshots only | 34/40 | 80.8 | 255,220 | 12.5 |
-| Text-first reads | 38/40 | 61.0 | 196,978 | 9 |
-
-The docs lookup moved from 2/5 to 5/5. These numbers come from the benchmark run before owndesk was extracted into this repository, using the same server design.
+- Five runs per task, so small gaps in passes are not meaningful. 27 against 22 of 30 has p = 0.18.
+- One model, short local tasks, no real logins.
+- The raw runs are not in this repository.
