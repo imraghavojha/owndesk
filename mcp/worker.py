@@ -119,6 +119,9 @@ def chrome_endpoint():
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
             endpoint = read_chrome_endpoint(started)
             if endpoint and chrome_process() == process:
+                if launched:
+                    # A Chrome that has just started drops keyboard pastes for a moment.
+                    time.sleep(1)
                 return endpoint
         elif not launched:
             launch("chrome", "about:blank", wait=0)

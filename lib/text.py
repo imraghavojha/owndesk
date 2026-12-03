@@ -12,7 +12,6 @@ import time
 
 XCLIP = ("xclip", "-selection", "clipboard")
 UTF8_ENV = {**os.environ, "LC_ALL": "C.UTF-8"}
-CHROME = {"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"}
 TERMINALS = {
     "xfce4-terminal", "gnome-terminal", "gnome-terminal-server", "org.gnome.console",
     "kgx", "konsole", "mate-terminal", "lxterminal", "tilix", "terminator", "xterm",
@@ -120,38 +119,28 @@ def restore_clipboard(entries):
         raise
 
 
-def wait_for_paste(temporary, press, needed):
+def wait_for_paste(temporary):
+    deadline = time.monotonic() + 5
     progress = b""
-    answered = 0  # Selection requests xclip has served so far.
-
-    def read(wait):
-        nonlocal progress, answered
-        if not select.select([temporary.stderr], [], [], wait)[0]:
-            return False
+    received = False
+    while (remaining := deadline - time.monotonic()) > 0:
+        # GTK clients can follow a selection request with further conversions.
+        interval = min(0.15, remaining) if received else remaining
+        if not select.select([temporary.stderr], [], [], interval)[0]:
+            if received:
+                return
+            break
         chunk = os.read(temporary.stderr.fileno(), 4096)
         if not chunk:
             raise RuntimeError("xclip lost ownership before the paste completed.")
-        *lines, progress = (progress + chunk).split(b"\n")
+        progress += chunk
+        lines = progress.split(b"\n")
+        progress = lines.pop()
         for line in lines:
             match = re.search(rb"Waiting for selection request number (\d+)", line)
-            if match:
-                answered = max(answered, int(match[1]) - 1)
-        return True
-
-    # A window that opened a moment ago can ignore the key, or ask what the
-    # clipboard holds and then not fetch it. Press again until the paste is taken.
-    for _ in range(3):
-        target = answered + needed
-        press()
-        deadline = time.monotonic() + 1.5
-        while answered < target and (remaining := deadline - time.monotonic()) > 0:
-            read(remaining)
-        if answered >= target:
-            # GTK clients can follow a selection request with further conversions.
-            while read(0.15):
-                pass
-            return
-    raise RuntimeError("The focused window did not take the paste.")
+            if match and int(match[1]) > 1:
+                received = True
+    raise RuntimeError("The focused window did not finish requesting the paste.")
 
 
 def paste(text):
@@ -176,9 +165,8 @@ def paste(text):
                 time.sleep(0.01)
             else:
                 raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
-            # Chrome asks for the formats and then for the text. Other apps may ask once.
-            wait_for_paste(temporary, lambda: subprocess.run(
-                ["xdotool", "key", "--clearmodifiers", chord], check=True), 2 if classes & CHROME else 1)
+            subprocess.run(["xdotool", "key", "--clearmodifiers", chord], check=True)
+            wait_for_paste(temporary)
         finally:
             if temporary.poll() is None:
                 temporary.kill()
