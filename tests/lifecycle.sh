@@ -90,6 +90,20 @@ flock -x 8
 exec 8>&-
 generation=123456789abcdef0123456789abcdef0
 echo "$generation" > "$fixture/agent-desktop-$healthy/last-handoff"
+# A waiter reports a lost viewer (2) and a timeout (124), and agent input stays paused until release.
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" wait-release --timeout 5 || status=$?
+[[ $status == 2 ]]
+echo active > "$fixture/units/agent-desktop-handoff@$healthy.service"
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" wait-release --timeout 1 || status=$?
+[[ $status == 124 ]]
+rm "$fixture/units/agent-desktop-handoff@$healthy.service"
+status=0
+AGENT_DESKTOP_EXPECTED_LEASE=$(stat -c '%d:%i' -- "$lease") AGENT_DESKTOP_EXPECTED_DISPLAY=:20 \
+    AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 3 ]]
+echo 'PASS a handoff waiter reports a lost viewer and a timeout while input stays paused'
 AGENT_DESKTOP_ID=healthy "$cli" handoff-active
 AGENT_DESKTOP_ID=healthy "$cli" release
 [[ $(<"$fixture/state/$healthy/handoff-releases/$generation") == "$(stat -c '%d:%i' -- "$lease")" ]]

@@ -9,10 +9,16 @@ import time
 
 import gi
 
+gi.require_version("Atk", "1.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+from gi.repository import Atk, GLib, Gtk
 
 dialog = Gtk.Dialog(title="Save As")
+# Writer exposes document text through these two roles.
+for role, text in ((Atk.Role.HEADING, "Title text"), (Atk.Role.PARAGRAPH, "Body text")):
+    entry = Gtk.Entry(text=text)
+    entry.get_accessible().set_role(role)
+    dialog.get_content_area().add(entry)
 dialog.show_all()
 helper = Path(__file__).resolve().parents[1] / "mcp/accessibility.py"
 args = [sys.executable, "-IB", helper, str(os.getpid()), "1", "0", "0", "1280", "800", "5", "Save As"]
@@ -44,4 +50,6 @@ with ThreadPoolExecutor(1) as worker:
     # A window of the same process elsewhere on screen, with no accessible tree, matches nothing.
     elsewhere = [*args[:4], "0", "640", "400", *args[7:10], "Preview"]
     assert observe(worker, 0, elsewhere) == "No matching accessible window.", observe(worker, 0, elsewhere)
-    print("PASS busy GTK dialog lookup, also under a different X11 title")
+    output = observe(worker, 0, [*args[:9], "40", "Save As"])
+    assert 'heading "" value="Title text"' in output and 'paragraph "" value="Body text"' in output, output
+    print("PASS busy GTK dialog lookup, also under a different X11 title, with document text")

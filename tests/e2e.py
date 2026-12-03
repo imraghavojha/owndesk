@@ -106,6 +106,10 @@ async def run(work):
                 assert all(path.name == unit for path, unit in zip(groups, units))
             cli(0, "stop")
             assert not groups[0].exists() and groups[1].exists()
+            block, = await call(b, "page.locator('input').focus(); paste_text('Zürich 東京'); time.sleep(0.5)\n"
+                                "log(page.locator('input').input_value()); page.locator('input').fill('')\n"
+                                "log(subprocess.check_output(['xclip','-o','-selection','clipboard']).decode())")
+            assert block.text.split("\n")[:2] == ["Zürich 東京", tokens[1]], block.text  # Pasted, clipboard restored.
             cli(1, "record", "start")
             await call(b, "page.locator('input').fill('recorded'); page.locator('input').fill('')")
             video = cli(1, "record", "stop")

@@ -350,7 +350,7 @@ case $verb in
         lock_desktops -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
             die 'The worker must supply the private desktop lease.'
-        if ! (require_current_desktop) || ! load_display || [[ $DISPLAY != "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]; then
+        if ! (require_current_desktop && [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]); then
             log 'The private desktop lease or display changed.'
             exit 4
         fi
