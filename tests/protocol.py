@@ -135,6 +135,20 @@ esac
                             "part.tobytes() != full.crop((0, 0, 10, 20)).tobytes())")
         assert block.text == "True True\n", block.text  # The region is taken where it was asked for.
         assert not lock_free()
+        with open(client_lock, "rb") as probe:      # Shared, so the thread's next session can connect.
+            fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        busy = asyncio.create_task(call(session, "time.sleep(1)"))
+        await asyncio.sleep(0.5)
+        with open(client_lock.with_name("batch.lock"), "rb") as probe:
+            try:
+                fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass                                # Exclusive, so nothing else drives the desktop mid-call.
+            else:
+                raise AssertionError("The batch lock is not exclusive.")
+        await busy
+        block, = await call(session, "paste_text('x')", error=True)  # The stub tree has no paste helper.
+        assert "Traceback" in block.text, block.text
         block, = await call(session, "log(subprocess.run(['true']).returncode)")  # The guide uses it unimported.
         assert block.text == "0\n", block.text
         block, = await call(session, "log((value, windows(), ui()))")
@@ -343,8 +357,12 @@ def test_chrome_deadline():
 def test_output_cap():
     import worker
 
-    text = worker.run_code("print('x' * 100_000)")["text"]
-    assert len(text) < 41_000 and "characters omitted" in text, len(text)
+    text = worker.run_code("import sys; sys.stdout.write('h' * 30_000 + 'm' * 60_000 + 't' * 10_000)")["text"]
+    assert text == "h" * 30_000 + "\n[60000 characters omitted]\n" + "t" * 10_000, len(text)
+    import importlib
+    with patch.dict(os.environ):
+        os.environ.pop("OWNDESK_CALL_SECONDS", None)
+        assert importlib.import_module("server").call_seconds() == 100
 
 
 def test_launch_wait():

@@ -325,7 +325,7 @@ busy() {
 pool one=1 two=1
 connect two
 start_new
-[[ $(<"$fixture/evict.out") == DISPLAY=:21* ]]
+[[ $(<"$fixture/evict.out") == 'DISPLAY=:21 size=1280x800' ]]
 [[ $(<"$fixture/evict.err") == *"Stopping unused desktop one (${tokens[one]}) to free a slot."* ]]
 stopped one
 running two
@@ -338,6 +338,9 @@ connect two
 busy
 running one
 running two
+status=0
+"$cli" login 2> "$fixture/login.err" || status=$?
+[[ $status == 1 && $(<"$fixture/login.err") == *'again when one is free.'* ]]
 disconnect
 echo 'PASS a full pool of connected desktops stays busy'
 
@@ -364,14 +367,20 @@ cat > "$fixture/fake/wmctrl" <<'FAKE'
 #!/bin/bash
 if [[ $1 == -i ]]; then echo "$3" >> "$fixture/closed"; exit 0; fi
 printf '%s\n' '0x00a00003 -1 xfce4-panel.Xfce4-panel host xfce4-panel' '0x01000007 -1 xfdesktop.Xfdesktop host Desktop'
+polls=$(cat "$fixture/polls" 2>/dev/null || echo 0)
+if [[ -e $fixture/closed ]]; then echo "$((polls + 1))" > "$fixture/polls"; fi
 for id in 0x01800024 0x01c00003; do
-    grep -qx "$id" "$fixture/closed" 2>/dev/null || echo "$id  0 libreoffice.libreoffice-writer host report.odt"
+    # A window outlives its close request by one look, as an app saving its state does.
+    if ! grep -qx "$id" "$fixture/closed" 2>/dev/null || (( polls < 1 )); then
+        echo "$id  0 libreoffice.libreoffice-writer host report.odt"
+    fi
 done
 FAKE
 printf '#!/bin/bash\nexit 1\n' > "$fixture/fake/gdbus"
 chmod +x "$fixture/fake/wmctrl" "$fixture/fake/gdbus"
 PATH=$fixture/fake:$PATH "$fixture/lib/session" _service-stop "${tokens[one]}"
 [[ $(<"$fixture/closed") == $'0x01800024\n0x01c00003' ]]
+(( $(<"$fixture/polls") >= 2 ))  # It kept looking until the windows had gone.
 echo 'PASS stopping a desktop asks its app windows to close'
 
 pool one=1 two=1
@@ -381,6 +390,20 @@ busy
 running one
 disconnect
 echo 'PASS a desktop with a pending handoff is never evicted'
+
+# A desktop in the middle of a command keeps its slot. The default grace is one minute.
+pool one="$(($(date +%s) - 65))" two=1
+connect two
+(exec 7>>"$fixture/state/${tokens[one]}/input.lock"; flock -x 7; sleep 4) &
+holder=$!
+until ! flock -xn "$fixture/state/${tokens[one]}/input.lock" true; do sleep 0.05; done
+busy
+running one
+wait "$holder"
+start_new
+stopped one
+disconnect
+echo 'PASS eviction waits for a command in progress and for a minute of idleness'
 
 pool one="$(($(date +%s) - 20))" two=1
 connect two
@@ -407,7 +430,8 @@ rm -f -- "$fixture"/units/*
 login=$(bash -c 'source "$1"; login_desktop_token' _ lib/common.sh)
 [[ $login == "$(python3 -c 'import sys; sys.path.insert(0, "lib"); import prune; print(prune.LOGIN_TOKEN)')" ]]
 source_profile=$fixture/data/$login/chrome
-mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_Data" "$source_profile/GrShaderCache"
+mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_Data" "$source_profile/GrShaderCache" \
+    "$source_profile/Default/Code Cache/js"
 echo cookie > "$source_profile/Default/Network/Cookies"
 echo state > "$source_profile/Local State"
 ln -s fixture-host-1 "$source_profile/SingletonLock"
@@ -424,7 +448,8 @@ seeded=${tokens[new]}
 seed "$seeded"
 target=$fixture/data/$seeded/chrome
 [[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
-for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked; do
+for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked \
+    'Default/Code Cache'; do
     [[ ! -e $target/$name && ! -L $target/$name ]]
 done
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]

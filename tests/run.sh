@@ -17,6 +17,10 @@ for removed in click dclick move drag type paste key scroll windows; do
     [[ $message == *"Unknown verb $removed"* ]] || { echo "$message" >&2; exit 1; }
 done
 if env -u T3CODE_THREAD_ID -u AGENT_DESKTOP_ID ./bin/agent-desktop status 2>/dev/null; then exit 1; fi
+# The guides release the login desktop by the ID the CLI reserves for it.
+login_id=$(bash -c 'source lib/common.sh; echo "$login_desktop_id"')
+grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
+grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" AGENTS.md
 tests/lifecycle.sh
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py
 runtime=$(mktemp -d)

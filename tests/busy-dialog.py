@@ -53,6 +53,19 @@ with ThreadPoolExecutor(1) as worker:
     # A window of the same process elsewhere on screen, with no accessible tree, matches nothing.
     elsewhere = [*args[:4], "0", "640", "400", *args[7:10], "Preview"]
     assert observe(worker, 0, elsewhere) == "No matching accessible window.", observe(worker, 0, elsewhere)
+    # A matching title is enough, wherever the window is.
+    assert 'dialog "Save As"' in observe(worker, 0, [*args[:4], "0", "640", "400", *args[7:]])
+    # Two windows in the same place and neither with the title: no guess is made.
+    second = Gtk.Dialog(title="Other")
+    second.show_all()
+    for _ in range(10):
+        if 'dialog "Other"' in observe(worker, 0, [*args[:-1], "Other"]):
+            break
+    else:
+        raise AssertionError("GTK did not register the second dialog")
+    neither = observe(worker, 0, [*args[:4], "0", *args[5:-1], "Neither"])
+    assert neither == "No matching accessible window.", neither
+    second.destroy()
     output = observe(worker, 0, [*args[:9], "40", "Save As"])
     assert 'heading "" value="Title text"' in output and 'paragraph "" value="Body text"' in output, output
     print("PASS busy GTK dialog lookup, also under a different X11 title, with document text")

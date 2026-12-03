@@ -111,8 +111,13 @@ async def worker_checks():
         assert "second" in out, out
         ok("browser() page persists across calls, and moves to an open tab when its own is closed")
 
+        video, _ = cli(a, "record", "start")
+        await call(s, "pyautogui.moveTo(300, 300, duration=1)")
         cli(a, "stop")
         assert not active(a)
+        frames = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                          "stream=nb_frames", "-of", "csv=p=0", video], text=True)
+        assert int(frames) > 0, frames  # Stopping finished the recording instead of cutting it off.
         out = text(await call(s, "log(windows())"))
         assert out.startswith("The desktop was restarted."), out
         assert "Galculator" not in out and active(a)
