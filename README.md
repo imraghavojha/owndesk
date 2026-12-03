@@ -8,13 +8,18 @@
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Four agents on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>
 
-Each agent thread gets a private desktop and one MCP tool, `python`. Variables persist between calls:
+Each agent thread gets a private desktop and one MCP tool, `python`. It reads apps and pages as text and takes a screenshot only when asked. Variables persist between calls:
 
 ```python
 log(launch("galculator"))   # any installed app
 pyautogui.write("12*34\n")
 log(ui())                   # the app's controls as text
 page = browser()            # Playwright page in this desktop's Chrome
+view()                      # a screenshot, when text is not enough
+```
+
+```text
+agent thread → python tool → its own TigerVNC + XFCE desktop ← you, in a browser tab
 ```
 
 ## Install
@@ -42,8 +47,9 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 ## Use
 
 - **Sign in once:** `agent-desktop login` prints a link to a desktop. Sign in to your sites there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release`. Once login prints `Saved.`, new desktops start with those sign-ins.
-- **Take over:** `agent-desktop handoff` pauses the agent and prints a link to its screen.
+- **Take over:** `agent-desktop handoff` pauses the agent and prints a link to its screen. `agent-desktop release` hands it back.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
+- **Stuck code:** a call is stopped after 100 seconds. The desktop and its apps stay up.
 - **Not a sandbox:** agents run as your user.
 
 `agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.

@@ -13,7 +13,6 @@ Desktop commands start the session as needed and renew its 30-minute lease.
   start [--wait [SECONDS]]
                          Start or reuse the session and print its display and size
                          Wait for a slot for up to SECONDS (default 900, exit 124 on timeout)
-                         An eviction already under way is allowed to finish
   status                 Show the display, size, and desktop identifier
   list                   List running desktops without selecting one
   prune [--days N] [--dry-run]  Remove unused profiles (default 7 days)
@@ -107,18 +106,7 @@ login_session() {
     unset AGENT_DESKTOP_TOKEN DISPLAY XAUTHORITY
     lock_input || die 'Could not lock desktop input.'
     lock_desktops
-    # Another login may have taken over this desktop while the locks were released.
-    if handoff_pending; then
-        unlock_desktops
-        log 'Another sign-in started on the login desktop. Leaving it open.'
-        exit 0
-    fi
-    if userctl is-active --quiet "$unit" &&
-        [[ $(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) == "$current_lease" ]]; then
-        stop_desktop
-    else
-        unlock_desktops
-    fi
+    stop_desktop
     printf 'Saved. New desktops start with these sign-ins.\n'
 }
 
@@ -149,7 +137,7 @@ check_args() {
 
 lock_desktop_slot() {
     local wait_seconds=$1 deadline remaining next_notice=$SECONDS result
-    local cap running other evicted
+    local cap running other
     local -a occupied
     local holders
     local timeout_message='Timed out waiting for a desktop slot.'
@@ -190,18 +178,7 @@ lock_desktop_slot() {
         if (( ${#occupied[@]} < cap )); then return; fi
         unlock_desktops
         # Without the allocation lock, try to free a slot from a desktop no session uses.
-        evicted=0
-        "$lib_dir/session" _evict "$token" || evicted=$?
-        if (( evicted == 0 )); then continue; fi
-        if (( evicted == 2 )); then
-            # Another desktop is on its way out. Look again unless the wait has run out.
-            if [[ -n $wait_seconds ]] && (( SECONDS >= deadline )); then
-                log "$timeout_message"
-                exit 124
-            fi
-            sleep 0.2
-            continue
-        fi
+        if "$lib_dir/session" _evict "$token"; then continue; fi
         if [[ -z $wait_seconds ]]; then
             log "All $cap desktop slots are busy. Run \`agent-desktop start --wait 900\` to queue (do not stop other agents' desktops)."
             exit 1

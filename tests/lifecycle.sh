@@ -348,54 +348,6 @@ stopped one
 running two
 echo 'PASS eviction stops the desktop with the oldest lease'
 
-# A desktop that is recording, or whose launcher does not answer, keeps its slot.
-answer() { # ID REPLY_JSON DELAY
-    python3 - "$fixture/agent-desktop-${tokens[$1]}/apps.sock" "$2" "$3" <<'PY' &
-import socket, sys, time
-path, reply, delay = sys.argv[1], sys.argv[2], float(sys.argv[3])
-with socket.socket(socket.AF_UNIX) as server:
-    server.bind(path)
-    server.listen()
-    while True:
-        client, _ = server.accept()
-        with client:
-            client.makefile().readline()
-            time.sleep(delay)
-            try:
-                client.sendall(reply.encode() + b"\n")
-            except OSError:
-                pass
-PY
-    holders+=("$!")
-    until [[ -S $fixture/agent-desktop-${tokens[$1]}/apps.sock ]]; do sleep 0.05; done
-}
-cp lib/apps.py "$fixture/lib/"
-for reply in '{"output":"/recordings/demo.mp4"} 0' '{"output":""} 5' '{"error":"busy"} 0'; do
-    read -r json delay <<< "$reply"
-    pool one=1 two=1
-    connect two
-    answer one "$json" "$delay"
-    busy
-    running one
-    disconnect
-    rm -f -- "$fixture/agent-desktop-${tokens[one]}/apps.sock"
-done
-pool one=1 two=1
-connect two
-answer one '{"output": ""}' 0
-start_new
-stopped one
-disconnect
-rm -f -- "$fixture/agent-desktop-${tokens[one]}/apps.sock"
-echo 'PASS eviction spares a recording desktop and one whose launcher does not answer'
-
-# A second command of a thread whose start is already pending takes no further slot.
-pool one=1 two=1
-echo activating > "$fixture/units/agent-desktop@${tokens[new]}.service"
-"$fixture/lib/session" _evict "${tokens[new]}"
-running one
-running two
-echo 'PASS eviction leaves the pool alone once the caller has its slot'
 rm -f -- "$fixture"/units/*
 
 # The login desktop's Chrome profile seeds new profiles.
@@ -408,17 +360,15 @@ echo state > "$source_profile/Local State"
 ln -s fixture-host-1 "$source_profile/SingletonLock"
 ln -s /etc/hostname "$source_profile/Default/linked"
 touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
-prepare() { # TOKEN. Runs what desktop startup runs, with a short wait for the login desktop.
+seed() { # TOKEN
     bash -c 'set -euo pipefail
         source "$fixture/lib/common.sh"
-        eval "$(sed -n -e "/^await_profile_copies() (/,/^)/p" -e "/^seed_chrome_profile() (/,/^)/p" \
-            -e "/^prepare_chrome_profile() {/,/^}/p" "$fixture/lib/session" |
-            sed "/^await_profile_copies/,/^)/s/-w 30/-w 1/")"
+        eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
         select_desktop "$1"
-        prepare_chrome_profile' _ "$1"
+        seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
 }
 seeded=${tokens[new]}
-prepare "$seeded"
+seed "$seeded"
 target=$fixture/data/$seeded/chrome
 [[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
 for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked; do
@@ -426,32 +376,18 @@ for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Ca
 done
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 echo changed > "$source_profile/Default/Network/Cookies"
-prepare "$seeded"
+seed "$seeded"
 [[ $(<"$target/Default/Network/Cookies") == cookie ]]
-prepare "$login"
+seed "$login"
 [[ $(<"$source_profile/Default/Network/Cookies") == changed && ! -e $source_profile/chrome ]]
 rm -rf -- "$target"
 echo active > "$fixture/units/agent-desktop@$login.service"
-[[ $(prepare "$seeded" 2>&1) == *'while the login desktop is running'* && ! -e $target ]]
+[[ $(seed "$seeded" 2>&1) == *'while the login desktop is running'* && ! -e $target ]]
 rm -- "$fixture/units/agent-desktop@$login.service"
 mkfifo "$source_profile/Default/blocked"
-[[ $(prepare "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
+[[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 rm -- "$source_profile/Default/blocked"
-# A copy waits while the login desktop holds the profile for its own start.
-(exec 7>>"$fixture/data/$login/seed.lock"; flock -x 7; sleep 1.5) &
-until ! flock -sn "$fixture/data/$login/seed.lock" true; do sleep 0.05; done
-before=$(date +%s%N)
-prepare "$seeded"
-(( $(date +%s%N) - before >= 1000000000 ))
-[[ $(<"$target/Default/Network/Cookies") == changed ]]
-wait
-# The login desktop does not start while a copy of its profile is still running.
-(exec 7>>"$fixture/data/$login/seed.lock"; flock -s 7; sleep 3) &
-until ! flock -xn "$fixture/data/$login/seed.lock" true; do sleep 0.05; done
-if prepare "$login" 2>/dev/null; then exit 1; fi
-wait
-prepare "$login"
 echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
 
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do

@@ -116,7 +116,7 @@ start_session() {
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
-    prepare_chrome_profile
+    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
@@ -263,33 +263,21 @@ reap_desktops() {
 # also requires that no agent session holds the desktop's client lock.
 # Call it as a plain command so errors still stop the caller.
 reap_desktop() (
-    local mode=$1 timeout=$2 now=$3 caller=${4:-} last patience=-n recording
+    local mode=$1 timeout=$2 now=$3 last patience=-n
     # The reaper holds these locks for a moment on every pass. Eviction waits
     # that long, so a starter does not miss its only candidate.
     [[ $mode != evict ]] || patience='-w 1'
-    # Look before locking, so eviction never holds up a call from a connected session.
-    if [[ $mode == evict && -e $state/client.lock ]] && ! flock -xn "$state/client.lock" true; then exit 0; fi
     # Take the same lock order as handoff and skip busy desktops.
     exec 9>>"$state/batch.lock"
     # shellcheck disable=SC2086
     flock $patience 9 || exit 0
     # shellcheck disable=SC2086
     lock_input $patience || exit 0
-    if [[ $mode == evict && -S $runtime/apps.sock ]]; then
-        # A recording does not renew the lease. Ask before taking the allocation
-        # lock, and leave the desktop alone unless it answers that none is running.
-        recording=$(timeout 3s python3 "$lib_dir/apps.py" request "$runtime" recording 2>/dev/null) || exit 0
-        [[ -z $recording ]] || exit 0
-    fi
     lock_desktops -x
     if desktop_stopping || handoff_pending; then exit 0; fi
-    if [[ $mode == evict ]]; then
-        # Another starter may have freed the slot since the caller looked.
-        if stop_in_progress || ! slot_needed "$caller"; then exit 0; fi
-        if [[ -e $state/client.lock ]]; then
-            exec {client_lock}<"$state/client.lock"
-            flock -xn "$client_lock" || exit 0
-        fi
+    if [[ $mode == evict && -e $state/client.lock ]]; then
+        exec {client_lock}<"$state/client.lock"
+        flock -xn "$client_lock" || exit 0
     fi
     last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
     (( now - last >= timeout )) || exit 0
@@ -302,8 +290,7 @@ reap_desktop() (
 )
 
 # Free one slot for CALLER from a desktop no agent session is using. Call
-# without the allocation lock. Return 0 once the caller can look for its slot,
-# 2 while another desktop is still stopping, and 1 if nothing could be stopped.
+# without the allocation lock. Return 1 if no desktop could be stopped.
 evict_desktop() {
     local caller=$1 timeout=${AGENT_DESKTOP_EVICT_SECONDS:-60} running now found
     [[ $caller =~ ^[a-f0-9]{12}$ ]] || die 'Usage: session _evict TOKEN'
@@ -315,7 +302,7 @@ evict_desktop() {
     while read -r _ found; do
         [[ -n $found && $found != "$caller" ]] || continue
         select_desktop "$found"
-        reap_desktop evict "$timeout" "$now" "$caller"
+        reap_desktop evict "$timeout" "$now"
         # A desktop that was live and is now inactive has freed its slot.
         case $(userctl show -p ActiveState --value "$unit") in
             inactive|failed) return 0 ;;
@@ -323,31 +310,15 @@ evict_desktop() {
     done < <(for found in $running; do
                  stat -c "%Y $found" -- "$manager_runtime/agent-desktop-$found/lease" 2>/dev/null || :
              done | sort -n)
-    # Nothing was stopped here. Let the caller look again if a slot is opening anyway.
-    if stop_in_progress; then return 2; fi
-    lock_desktops
-    if slot_needed "$caller"; then found=1; else found=0; fi
-    unlock_desktops
-    return "$found"
+    return 1
 }
-
-# Copies of the login profile must finish before its own Chrome can write it.
-await_profile_copies() (
-    [[ $token == "$(login_desktop_token)" ]] || exit 0
-    mkdir -p -- "$data"
-    exec {seed_lock}>>"$data/seed.lock"
-    flock -x -w 30 "$seed_lock"
-)
 
 # A new desktop starts with a copy of the login desktop's Chrome profile.
 seed_chrome_profile() (
     local login profile target=$data/chrome staged active_state
     login=$(login_desktop_token)
     profile=$desktop_data/$login/chrome
-    [[ $token != "$login" ]] || return 0
-    [[ ! -e $target && ! -L $target && -d $profile ]] || return 0
-    exec {seed_lock}>>"$desktop_data/$login/seed.lock"
-    flock -s -w 30 "$seed_lock" || return
+    [[ $token != "$login" && ! -e $target && ! -L $target && -d $profile ]] || return 0
     active_state=$(userctl show -p ActiveState --value "agent-desktop@$login.service") || return
     if [[ $active_state != inactive && $active_state != failed ]]; then
         log "Not copying sign-ins into $token while the login desktop is running."
@@ -360,11 +331,6 @@ seed_chrome_profile() (
     # Publish the complete profile only if it is still absent.
     mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
 )
-
-prepare_chrome_profile() {
-    await_profile_copies || die 'Sign-ins are still being copied to another desktop. Run the login again.'
-    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
-}
 
 case $1 in
     _service-start)

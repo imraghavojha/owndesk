@@ -144,25 +144,15 @@ def spawn_worker(deadline, cancelled):
     worker_env = values
     worker = subprocess.Popen(
         [sys.executable, "-Bu", SERVER_DIR / "worker.py"], env=values,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, start_new_session=True,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, start_new_session=True,
     )
-    os.set_blocking(worker.stdin.fileno(), False)
     previous, worker_lease = worker_lease, values[b"AGENT_DESKTOP_LEASE_ID"]
     return previous is not None and previous != worker_lease
 
 
-def worker_exited(process):
-    # Look without reaping, so the worker's PID and group stay reserved.
-    try:
-        return os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
-    except ChildProcessError:
-        return True
-
-
 def kill_worker_group(process):
     # The worker leads its own process group, which also holds the
-    # Playwright driver and anything agent code started. Once the worker
-    # has been reaped its group ID may belong to another process.
+    # Playwright driver and anything agent code started.
     if process.returncode is None:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -191,18 +181,10 @@ def release_input():
 
 def exchange(code, deadline):
     """Send one batch. Return (started, reply); reply is None if the worker exited."""
-    request = memoryview(json.dumps({"code": code}).encode() + b"\n")
-    send = worker.stdin.fileno()
-    while request:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0 or not select.select([], [send], [], remaining)[1]:
-            raise TimeoutError
-        try:
-            request = request[os.write(send, request):]
-        except BlockingIOError:
-            continue
-        except BrokenPipeError:
-            return False, None
+    try:
+        worker.stdin.write(json.dumps({"code": code}).encode() + b"\n")
+    except BrokenPipeError:
+        return False, None
     fd = worker.stdout.fileno()
     buffer = b""
     started = False
@@ -215,13 +197,8 @@ def exchange(code, deadline):
             else:
                 return started, message
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
             raise TimeoutError
-        if not select.select([fd], [], [], min(remaining, 0.5))[0]:
-            # A child of the worker can hold the pipe open after the worker exits.
-            if worker_exited(worker):
-                return started, None
-            continue
         chunk = os.read(fd, 1 << 20)
         if not chunk:
             return started, None
@@ -236,7 +213,7 @@ def run_call(code, seconds, deadline, cancelled):
     global unreported_reset
     notice = None
     for _ in range(2):
-        if worker is not None and worker_exited(worker):
+        if worker is not None and worker.poll() is not None:
             stop_worker()
             notice = "lost"
         if worker is None:

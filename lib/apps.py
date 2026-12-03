@@ -38,9 +38,6 @@ class DesktopApps(socketserver.UnixStreamServer):
             return app.pid
         if action == "record-start":
             return self.start_recording()
-        if action == "recording":
-            active = self.recording is not None and self.recording[0].poll() is None
-            return str(self.recording[1]) if active else ""
         if action in ("record-stop", "shutdown"):
             if action == "shutdown" and self.recording is None:
                 return ""
