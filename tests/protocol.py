@@ -494,7 +494,7 @@ def test_prune(tmp):
     sys.path.insert(0, str(ROOT / "lib"))
     from prune import prune
     root = tmp / ".local/share/agent-desktop"
-    tokens = [f"{n:012x}" for n in range(9)]
+    tokens = [f"{n:012x}" for n in range(10)]
     for token in tokens:
         profile = root / token
         profile.mkdir(parents=True)
@@ -502,12 +502,23 @@ def test_prune(tmp):
         for file in (profile / "nested", profile):
             os.utime(file, (1, 1))
     (root / tokens[1] / "nested").touch()
-    # Recent profiles with Chrome caches: stopped, running and leased.
+    # Recent profiles with Chrome caches: stopped, running, leased and just stopped.
     caches = ("chrome/Default/Cache", "chrome/Default/Code Cache", "chrome/component_crx_cache")
-    for token in (tokens[1], tokens[7], tokens[8]):
+    hour_ago = time.time() - 3600
+    for token in (tokens[1], *tokens[7:]):
         for cache in caches:
             (root / token / cache / "data").mkdir(parents=True)
-        (root / token / "chrome/Default/Cookies").touch()
+        for name in ("Cookies", "Preferences"):
+            (root / token / "chrome/Default" / name).touch()
+        if token != tokens[9]:
+            os.utime(root / token, (hour_ago, hour_ago))
+    # Only caches inside Chrome's own profile directories are cleared, and links are not followed.
+    kept = ("chrome/CustomData/Cache", "chrome/Linked/Cache")
+    (root / tokens[1] / kept[0]).mkdir(parents=True)
+    (tmp / "elsewhere/Cache").mkdir(parents=True)
+    (tmp / "elsewhere/Preferences").touch()
+    (root / tokens[1] / "chrome/Linked").symlink_to(tmp / "elsewhere", target_is_directory=True)
+    os.utime(root / tokens[1], (hour_ago, hour_ago))
     for token in (tokens[2], tokens[8]):
         runtime = tmp / f"agent-desktop-{token}"
         runtime.mkdir()
@@ -531,7 +542,29 @@ def test_prune(tmp):
     # A stopped profile loses its caches and keeps its sign-ins.
     assert not any((root / tokens[1] / cache).exists() for cache in caches)
     assert (root / tokens[1] / "chrome/Default/Cookies").exists()
+    assert all((root / tokens[1] / name).is_dir() for name in kept)
     assert all((root / token / cache).is_dir() for token in tokens[7:] for cache in caches)
+
+    # A profile whose caches cannot be moved is reported and does not stop the sweep.
+    os.utime(root / tokens[9], (hour_ago, hour_ago))
+    manager.write_text('#!/bin/bash\necho ActiveState=inactive\necho Job=\n')
+    (root / tokens[7] / "chrome/Default").chmod(0o555)
+    try:
+        prune(root, tmp, 7, False)
+    except SystemExit as stop:
+        assert "1 profile" in str(stop.code)
+    else:
+        raise AssertionError("prune hid a failure")
+    finally:
+        (root / tokens[7] / "chrome/Default").chmod(0o755)
+    assert (root / tokens[7] / "chrome/Default/Cache").is_dir()
+    assert not (root / tokens[9] / "chrome/Default/Cache").exists()
+    with (tmp / "agent-desktop-prune.lock").open("a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+        (root / ".prune-busy").mkdir()
+        prune(root, tmp, 7, False)
+        assert (root / ".prune-busy").is_dir()
+    (root / ".prune-busy").rmdir()
 
     # A detached tree that failed to delete is retried by the next run.
     stuck = root / ".prune-stuck" / "cache"

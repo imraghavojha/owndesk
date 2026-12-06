@@ -432,7 +432,7 @@ login=$(bash -c 'source "$1"; login_desktop_token' _ lib/common.sh)
 [[ $login == "$(python3 -c 'import sys; sys.path.insert(0, "lib"); import prune; print(prune.LOGIN_TOKEN)')" ]]
 source_profile=$fixture/data/$login/chrome
 mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_Data" "$source_profile/GrShaderCache" \
-    "$source_profile/optimization_guide_model_store/43" \
+    "$source_profile/optimization_guide_model_store/43" "$source_profile/Default/Extensions/WasmTtsEngine" \
     "$source_profile/Default/Code Cache/js"
 echo cookie > "$source_profile/Default/Network/Cookies"
 echo state > "$source_profile/Local State"
@@ -450,6 +450,7 @@ seeded=${tokens[new]}
 seed "$seeded"
 target=$fixture/data/$seeded/chrome
 [[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
+[[ -d $target/Default/Extensions/WasmTtsEngine ]]
 for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked \
     optimization_guide_model_store \
     'Default/Code Cache'; do
