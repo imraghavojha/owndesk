@@ -22,10 +22,12 @@ done
 # Use the same binary for every alias, with absolute paths to avoid recursion.
 for browser in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium /usr/bin/chromium-browser; do
     if [[ -x $browser ]]; then
+        # Component updates and optimization hints download about 160 MB of
+        # components and models into every new profile, on top of the page load.
         exec "$browser" "--user-data-dir=$data/chrome" --no-first-run \
             --password-store=basic --no-default-browser-check --disable-background-mode \
-            --disable-sync --disable-gpu \
-            --disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess \
+            --disable-sync --disable-gpu --disable-component-update \
+            --disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints \
             --hide-crash-restore-bubble --ozone-platform=x11 \
             --force-renderer-accessibility \
             --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 "$@"

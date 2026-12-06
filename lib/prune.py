@@ -1,4 +1,6 @@
-"""Retire inactive desktop profiles while preserving state and recorded evidence."""
+"""Retire inactive desktop profiles and clear the Chrome caches of stopped ones.
+
+State and recorded evidence live elsewhere and are kept."""
 
 import argparse
 import fcntl
@@ -14,6 +16,11 @@ import time
 
 # lib/common.sh names the login desktop. Its Chrome profile seeds every new desktop.
 LOGIN_TOKEN = hashlib.sha256(b"owndesk-login").hexdigest()[:12]
+# Caches and downloaded components under a Chrome user data directory. They are
+# most of a profile's size and hold no sign-ins or site data.
+CACHES = ("component_crx_cache", "optimization_guide_model_store", "WasmTtsEngine", "OnDeviceHeadSuggestModel",
+          "GrShaderCache", "ShaderCache", "GraphiteDawnCache",
+          "*/Cache", "*/Code Cache", "*/GPUCache", "*/DawnGraphiteCache", "*/DawnWebGPUCache")
 
 
 def old_tree(path, cutoff):
@@ -33,7 +40,7 @@ def has_mount(path):
 
 def prune(root, runtime, days, dry_run):
     cutoff = time.time() - days * 86400
-    count = 0
+    count = cleared = 0
     root = root.resolve()
     env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
     if not dry_run and root.is_dir():
@@ -51,9 +58,12 @@ def prune(root, runtime, days, dry_run):
             continue
         try:
             original = path.lstat()
-            if not old_tree(path, cutoff):
-                continue
+            expired = old_tree(path, cutoff)
+            caches = [] if expired else [cache for pattern in CACHES for cache in (path / "chrome").glob(pattern)
+                                         if cache.is_dir() and not cache.is_symlink()]
         except FileNotFoundError:
+            continue
+        if not expired and not caches:
             continue
 
         # A completed stop touches the profile root. Check for reuse or replacement
@@ -75,16 +85,22 @@ def prune(root, runtime, days, dry_run):
             if not dry_run:
                 retired = Path(mkdtemp(dir=root, prefix=".prune-"))
                 try:
-                    path.replace(retired)
+                    if expired:
+                        path.replace(retired)
+                    for number, cache in enumerate(caches):
+                        cache.replace(retired / str(number))
                 except OSError:
-                    retired.rmdir()
+                    shutil.rmtree(retired, ignore_errors=True)
                     raise
         if not dry_run:
             # A tree that cannot be removed now stays detached and is retried next run.
             shutil.rmtree(retired, ignore_errors=True)
-        print(path)
-        count += 1
-    print(f"{'Would remove' if dry_run else 'Removed'} {count} profile(s).")
+        if expired:
+            print(path)
+            count += 1
+        else:
+            cleared += 1
+    print(f"{'Would remove' if dry_run else 'Removed'} {count} profile(s) and the caches of {cleared}.")
 
 
 if __name__ == "__main__":

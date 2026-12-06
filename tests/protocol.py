@@ -494,7 +494,7 @@ def test_prune(tmp):
     sys.path.insert(0, str(ROOT / "lib"))
     from prune import prune
     root = tmp / ".local/share/agent-desktop"
-    tokens = [f"{n:012x}" for n in range(7)]
+    tokens = [f"{n:012x}" for n in range(9)]
     for token in tokens:
         profile = root / token
         profile.mkdir(parents=True)
@@ -502,24 +502,36 @@ def test_prune(tmp):
         for file in (profile / "nested", profile):
             os.utime(file, (1, 1))
     (root / tokens[1] / "nested").touch()
-    runtime = tmp / f"agent-desktop-{tokens[2]}"
-    runtime.mkdir()
-    (runtime / "lease").touch()
+    # Recent profiles with Chrome caches: stopped, running and leased.
+    caches = ("chrome/Default/Cache", "chrome/Default/Code Cache", "chrome/component_crx_cache")
+    for token in (tokens[1], tokens[7], tokens[8]):
+        for cache in caches:
+            (root / token / cache / "data").mkdir(parents=True)
+        (root / token / "chrome/Default/Cookies").touch()
+    for token in (tokens[2], tokens[8]):
+        runtime = tmp / f"agent-desktop-{token}"
+        runtime.mkdir()
+        (runtime / "lease").touch()
     (root / tokens[4]).touch()
     (root / "ffffffffffff").symlink_to(root / tokens[1])
     (root / "other").mkdir()
     manager = tmp / "systemctl"
-    manager.write_text(f'#!/bin/bash\ncase "${{!#}}" in *{tokens[3]}*) echo ActiveState=active;; *) echo ActiveState=inactive;; esac\necho Job=\n')
+    manager.write_text(f'#!/bin/bash\ncase "${{!#}}" in *{tokens[3]}*|*{tokens[7]}*) echo ActiveState=active;; *) echo ActiveState=inactive;; esac\necho Job=\n')
     manager.chmod(0o700)
     os.environ["PATH"] = str(tmp) + os.pathsep + os.environ["PATH"]
     prune(root, tmp, 7, True)
     assert all((root / t).is_dir() for t in tokens)
+    assert all((root / tokens[1] / cache).is_dir() for cache in caches)
     alias = tmp / "profile root"
     alias.symlink_to(root, target_is_directory=True)
     mountinfo = f"1 0 0:1 / {root / tokens[6] / 'nested'} rw - tmpfs tmpfs rw"
     with patch.object(Path, "read_text", return_value=mountinfo):
         prune(alias, tmp, 7, False)
-    assert {p.name for p in root.iterdir()} == {*tokens[1:5], tokens[6], "ffffffffffff", "other"}
+    assert {p.name for p in root.iterdir()} == {*tokens[1:5], *tokens[6:], "ffffffffffff", "other"}
+    # A stopped profile loses its caches and keeps its sign-ins.
+    assert not any((root / tokens[1] / cache).exists() for cache in caches)
+    assert (root / tokens[1] / "chrome/Default/Cookies").exists()
+    assert all((root / token / cache).is_dir() for token in tokens[7:] for cache in caches)
 
     # A detached tree that failed to delete is retried by the next run.
     stuck = root / ".prune-stuck" / "cache"

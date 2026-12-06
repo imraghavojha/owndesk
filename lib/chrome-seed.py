@@ -6,7 +6,8 @@ import sys
 
 NAMES = shutil.ignore_patterns(
     "Singleton*", "DevToolsActivePort", "Cache", "Code Cache", "GPUCache", "DawnCache",
-    "GrShaderCache", "ShaderCache", "Crashpad", "component_crx_cache", "BrowserMetrics*")
+    "GrShaderCache", "ShaderCache", "Crashpad", "component_crx_cache", "BrowserMetrics*",
+    "optimization_guide_model_store", "WasmTtsEngine", "OnDeviceHeadSuggestModel")
 
 
 def skip(directory, names):
