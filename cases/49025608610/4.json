@@ -1,0 +1,32 @@
+{
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [],
+    "done": true
+  },
+  "multi": {
+    "calls": [
+      "pyautogui.write('order 3f0dcd51ebe5',interval=0.015)",
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": true
+  },
+  "unicode": {
+    "calls": [
+      "paste_text('Revisión 206 — 東京\\nreplace me')\npyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  }
+}
