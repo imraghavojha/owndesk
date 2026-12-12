@@ -7,7 +7,7 @@ import sys
 import time
 
 from gui import Driver, calculator_value, inputs, paste
-from lab import HOME, RESULTS, elapsed, leaves, require, run_lab, until
+from lab import runtime, HOME, RESULTS, elapsed, leaves, require, run_lab, until
 from runtime import argv, pids, verify_desktop
 from tasks import grade
 
@@ -32,14 +32,14 @@ async def office(lab, row):
     cells += [f"{k}\t{q}\t{r}\t=B{i}*C{i}" for i, (k,q,r) in enumerate(items,2)]
     cells.append("total\t\t\t=SUM(D2:D9)")
     contents = "\n".join(cells)
-    async with lab.connect(t) as s:
+    async with lab.connect(t,AGENT_DESKTOP_MAX="4") as s:
         d = Driver(lab,t,s,allowed,"")
         await d.launch(("libreoffice", "--calc", str(path)), path.name)
         verify_desktop(lab.release,t)
         group = lab.observe(t)
         pid = office_pid(group)
         require(pid, "no calc")
-        if row["trial"]!="no-tree":
+        if row["mask"]&1:
             tree=await d.send("log(ui(max_lines=250))")
             require('table cell "A1"' in tree, "blank sheet")
         else:
@@ -48,11 +48,11 @@ async def office(lab, row):
         await d.send(paste(contents))
         row["phase"]="dialog"
         await d.focus("text import",timeout=6)
-        if row["trial"]!="no-tree":
+        if row["mask"]&2:
             tree=await d.send("log(ui(max_lines=250))")
             ok=re.search(r'push button "OK".*?\((\d+), (\d+)\)',tree)
             require(ok and '"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree,"dialog")
-        await asyncio.sleep(77)
+        await asyncio.sleep(int(row['delay']))
         row["phase"]="resume"
         def proc():
             main=Path(f"/proc/{pid}")
@@ -71,15 +71,9 @@ async def office(lab, row):
             return {"ticks":sum(map(int,(main/"stat").read_text().split()[13:15])), "types":dict(status)}
         row["baseline"]=proc()
         row["samples"]=[]
-        if row["trial"]=="recheck":
-            check=await d.send("log(ui(max_lines=250))")
-            row["ready"]="Evaluate formulas" in check
-        if row["trial"] in ("no-tree","enter"):
-            await d.key("enter")
-        else:
-            await d.send(f"pyautogui.click({ok[1]}, {ok[2]})")
+        await d.key("enter")
         begin=time.monotonic()
-        for step in (1,4,9,16,24,32,42,53,65):
+        for step in (1,4,9,16,24):
             await asyncio.sleep(max(0,step-(time.monotonic()-begin)))
             windows=await d.send("log(windows())")
             active=windows.splitlines()[0].lower()
@@ -91,11 +85,17 @@ async def office(lab, row):
             if not snap["alive"]:break
             if step==1 and snap["matched"] and snap["focused"]:
                 await d.key("ctrl","s")
-            if step in (1,16,42) and row["trial"]!="no-tree":
+            if step==1 and row["mask"]&4:
                 tree=await d.send("log(ui(max_lines=250))")
                 snap["timeout"]="timed out" in tree
                 snap["sheet"]='table cell "A1"' in tree
-            if path.stat().st_size>2500:break
+            if snap["recovery"] or path.stat().st_size>2500:break
+        log=(runtime(t)/"apps.log").read_text(errors="replace")
+        row["symptoms"]=[key for key in ("SIGSEGV","Segmentation fault","Fatal exception","Signal 11","Signal 6",
+                                           "assertion","VCL","Atk","atk","Gtk","clipboard","Aborted","libreoffice")
+                         if key in log]
+        # Limit evidence to stack module names and offsets from the packaged libraries.
+        row["stack"]=re.findall(r'/(lib[a-zA-Z0-9_-]+\.so(?:\.\d+)*)\([^()\n]*?\+(0x[a-f0-9]+)\)',log)[:35]
         row["alive"]=office_pid(group)==pid
         row["saved"]=path.stat().st_size>2500
         lab.event("import-result", alive=int(row["alive"]), saved=int(path.stat().st_size > 2500))
@@ -108,24 +108,23 @@ async def office(lab, row):
 
 async def test(lab):
     rev, arm, repeat = sys.argv[2:5]
-    failures = 0
-    trials = ("paste","recheck") if int(repeat)<2 else ("enter","no-tree")
-    for trial in trials:
-        row = dict(revision=rev, arm=arm, repeat=int(repeat), trial=trial, phase="open", success=False)
+    stop = 4*(int(repeat)//2)
+    import os
+    async def trial(mask):
+        row = dict(revision=rev, arm=arm, repeat=int(repeat), mask=mask, delay=int(os.environ["VERIFY_SEED"]),
+                   trial="probe", phase="open", success=False)
         start = time.monotonic()
-        lab.event(trial)
         try:
             await office(lab,row)
             row.update(success=True,phase="done")
         except Exception as exc:
-            row["errors"] = [type(e).__name__ for e in leaves(exc)]
-            failures += 1
-            lab.cleanup()
-        finally:
-            row.update(ms=elapsed(start))
-            with (RESULTS / "apps.jsonl").open("a") as f:
-                print(json.dumps(row), file=f)
-    require(not failures,"native failure")
+            row["errors"]=[type(e).__name__ for e in leaves(exc)]
+        row.update(ms=elapsed(start))
+        with (RESULTS/"apps.jsonl").open("a") as f:
+            print(json.dumps(row),file=f)
+        return row["success"]
+    results=await asyncio.gather(*(trial(n) for n in range(stop,stop+4)))
+    require(all(results),"native failure")
 
 
 if __name__ == "__main__":
