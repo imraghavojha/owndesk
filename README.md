@@ -34,7 +34,7 @@ sudo apt-get install -y \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
   tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
   git cargo rustc xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
-  python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
+  python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 python3-dbus
 git clone https://github.com/imraghavojha/owndesk.git && cd owndesk
 ./install.sh
 export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to keep it

@@ -6,14 +6,14 @@ use std::collections::VecDeque;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
+use std::sync::mpsc::{channel, sync_channel, RecvTimeoutError, Sender, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -25,6 +25,7 @@ const EXITED: &str = "The Python worker exited during the call. Python variables
 enum Event {
     Command(Option<Json>),
     Shutdown,
+    Flushed,
     Environment(u64, io::Result<(Vec<u8>, Vec<u8>)>),
     Reply(u64, Option<Json>),
 }
@@ -61,32 +62,34 @@ struct Server {
     notice: Option<&'static str>,
     epoch: u64,
     events: SyncSender<Event>,
+    output: Sender<Json>,
+    unflushed: usize,
 }
 
-fn write(id: Json, mut response: Json) {
-    response["jsonrpc"] = json!("2.0");
-    response["id"] = id;
-    let mut stdout = io::stdout().lock();
-    let _ = serde_json::to_writer(&mut stdout, &response);
-    let _ = stdout.write_all(b"\n");
-    let _ = stdout.flush();
-}
+impl Server {
+    fn write(&mut self, id: Json, mut response: Json) {
+        response["jsonrpc"] = json!("2.0");
+        response["id"] = id;
+        let _ = self.output.send(response);
+        self.unflushed += 1;
+    }
 
-fn reject(id: Json, code: i32, message: &str) {
-    write(id, json!({"error":{"code":code,"message":message}}));
-}
+    fn reject(&mut self, id: Json, code: i32, message: &str) {
+        self.write(id, json!({"error":{"code":code,"message":message}}));
+    }
 
-fn response(id: Json, value: Json) {
-    let mut body = Json::Null;
-    body["result"] = value;
-    write(id, body);
-}
+    fn response(&mut self, id: Json, value: Json) {
+        let mut body = Json::Null;
+        body["result"] = value;
+        self.write(id, body);
+    }
 
-fn error(id: Json, text: &str) {
-    response(
-        id,
-        json!({"content":[{"type":"text", "text":text}], "isError":true}),
-    );
+    fn error(&mut self, id: Json, text: &str) {
+        self.response(
+            id,
+            json!({"content":[{"type":"text", "text":text}], "isError":true}),
+        );
+    }
 }
 
 fn kill_group(pid: u32) {
@@ -138,7 +141,7 @@ impl Server {
     fn command(&mut self, message: Json) {
         let method = message["method"].as_str();
         if method.is_none() || message["jsonrpc"] != "2.0" {
-            return reject(Json::Null, -32600, "Invalid request");
+            return self.reject(Json::Null, -32600, "Invalid request");
         }
         let params = &message["params"];
         let Some(id) = message.get("id").cloned() else {
@@ -154,33 +157,33 @@ impl Server {
                 } else {
                     return;
                 }
-                reject(target.clone(), -32800, "Request cancelled");
+                self.reject(target.clone(), -32800, "Request cancelled");
             }
             return;
         };
         if !id.is_string() && !id.is_i64() && !id.is_u64() {
-            return reject(Json::Null, -32600, "Invalid request id");
+            return self.reject(Json::Null, -32600, "Invalid request id");
         }
         if self.current.as_ref().is_some_and(|r| r.call.id == id)
             || self.queue.iter().any(|r| r.id == id)
         {
-            return reject(id, -32600, "Duplicate request id");
+            return self.reject(id, -32600, "Duplicate request id");
         }
         if message.get("params").is_some_and(|p| !p.is_object()) {
-            return reject(id, -32602, "Invalid request parameters");
+            return self.reject(id, -32602, "Invalid request parameters");
         }
         match method.unwrap() {
-            "ping" => response(id, json!({})),
+            "ping" => self.response(id, json!({})),
             "initialize" if !self.negotiated => {
                 let requested = params["protocolVersion"].as_str();
                 if requested.is_none()
                     || !params["clientInfo"].is_object()
                     || !params["capabilities"].is_object()
                 {
-                    return reject(id, -32602, "Invalid initialization");
+                    return self.reject(id, -32602, "Invalid initialization");
                 }
                 self.negotiated = true;
-                response(
+                self.response(
                     id,
                     json!({
                         "protocolVersion":requested.filter(|v| PROTOCOL.contains(v)).unwrap_or(PROTOCOL[3]),
@@ -189,22 +192,22 @@ impl Server {
                     }),
                 );
             }
-            _ if !self.ready => reject(id, -32600, "Initialize the MCP session first"),
+            _ if !self.ready => self.reject(id, -32600, "Initialize the MCP session first"),
             "tools/list" => {
                 let tool: Json = serde_json::from_str(include_str!("tool.json")).unwrap();
-                response(id, json!({"tools":[tool]}));
+                self.response(id, json!({"tools":[tool]}));
             }
             "tools/call" => {
                 let args = &params["arguments"];
                 if params["name"] != "python" {
-                    error(
+                    self.error(
                         id,
                         &format!("Unknown tool: {}", params["name"].as_str().unwrap_or("")),
                     );
                 } else if args.as_object().map(|obj| obj.len()) != Some(1)
                     || !args["code"].is_string()
                 {
-                    error(
+                    self.error(
                         id,
                         "Input validation error: expected exactly one string argument 'code'.",
                     );
@@ -216,16 +219,16 @@ impl Server {
                     });
                 }
             }
-            _ => reject(id, -32601, "Method not found"),
+            _ => self.reject(id, -32601, "Method not found"),
         }
     }
 
     fn begin(&mut self, call: Request) {
         if !self.invalid.is_empty() {
-            return error(call.id, &self.invalid);
+            return self.error(call.id, &self.invalid.clone());
         }
         if Instant::now() >= call.deadline {
-            return error(
+            return self.error(
                 call.id,
                 "An earlier call was still running, so this one did not start. Retry the call.",
             );
@@ -236,7 +239,7 @@ impl Server {
             .create(&self.state)
             .and_then(|_| self.lock("batch.lock", libc::LOCK_EX | libc::LOCK_NB));
         match batch {
-            Err(_) => error(
+            Err(_) => self.error(
                 call.id,
                 "The desktop is busy. Retry after the current batch or takeover.",
             ),
@@ -253,7 +256,8 @@ impl Server {
     }
 
     fn fail(&mut self, reason: &str) {
-        error(self.current.take().unwrap().call.id, reason);
+        let id = self.current.take().unwrap().call.id;
+        self.error(id, reason);
     }
 
     fn submit(&mut self) {
@@ -472,7 +476,8 @@ impl Server {
         }
         let mut body = json!({"isError":msg["error"]});
         body["content"] = Json::Array(content);
-        response(self.current.take().unwrap().call.id, body);
+        let id = self.current.take().unwrap().call.id;
+        self.response(id, body);
     }
 
     fn timeout(&mut self) {
@@ -501,6 +506,25 @@ fn main() -> io::Result<()> {
         }
     }
     let (send, recv) = sync_channel(128);
+    // A full stdout pipe must never block shutdown, cancellation or a deadline.
+    // Use a separate file handle so exit doesn't wait on Rust's stdout lock.
+    let (output, frames) = channel::<Json>();
+    let sent = send.clone();
+    let mut stream = BufWriter::new(File::from(io::stdout().as_fd().try_clone_to_owned()?));
+    thread::spawn(move || {
+        for frame in frames {
+            if serde_json::to_writer(&mut stream, &frame).is_err()
+                || stream.write_all(b"\n").is_err()
+                || stream.flush().is_err()
+            {
+                let _ = sent.send(Event::Shutdown);
+                break;
+            }
+            if sent.send(Event::Flushed).is_err() {
+                break;
+            }
+        }
+    });
     let argv: Vec<OsString> = env::args_os().collect();
     let secs: f64 = argv[3].to_str().unwrap().parse().unwrap();
     let mut server = Server {
@@ -522,6 +546,8 @@ fn main() -> io::Result<()> {
         notice: None,
         epoch: 0,
         events: send.clone(),
+        output,
+        unflushed: 0,
     };
     if server.state.is_dir() {
         server.client = server.lock("client.lock", libc::LOCK_SH).ok();
@@ -546,7 +572,8 @@ fn main() -> io::Result<()> {
         let _ = send.send(Event::Shutdown);
     });
     loop {
-        while server.current.is_none() {
+        // Keep at most one tool reply (including any PNGs) in flight.
+        while server.current.is_none() && server.unflushed == 0 {
             let Some(call) = server.queue.pop_front() else {
                 break;
             };
@@ -581,7 +608,8 @@ fn main() -> io::Result<()> {
                 }
             }
             Ok(Event::Command(Some(request))) => server.command(request),
-            Ok(Event::Command(None)) => reject(Json::Null, -32700, "Parse error"),
+            Ok(Event::Flushed) => server.unflushed -= 1,
+            Ok(Event::Command(None)) => server.reject(Json::Null, -32700, "Parse error"),
             Ok(Event::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
             _ => (),
         }

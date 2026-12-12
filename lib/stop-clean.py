@@ -105,6 +105,15 @@ def reclaim_display(display, expected=None):
         else:
             if info.st_uid != os.getuid() or not stat.S_ISSOCK(info.st_mode):
                 return
+            # A stale lock alone cannot establish that a second server hasn't
+            # bound the path. Leave bound endpoints alone, without connecting.
+            try:
+                suffix = b" " + os.fsencode(socket)
+                with Path("/proc/net/unix").open("rb") as sockets:
+                    if any(row.rstrip(b"\n").endswith(suffix) for row in sockets):
+                        return
+            except OSError:
+                return
             socket.unlink()
         lock.unlink()
     except FileNotFoundError:
@@ -149,10 +158,10 @@ def main():
     # after sweeping the cgroup, while this unit still reserves the display.
     if (not args.check and number and (runtime / "xpid").is_file()
             and (runtime / "display-reservation").is_file()):
-        pid = (runtime / "xpid").read_bytes().strip()
         with (runtime.parent / "agent-desktop-displays.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            reclaim_display(number, pid)
+            if (runtime / "display-reservation").read_bytes() == number + b"\n":
+                reclaim_display(number, (runtime / "xpid").read_bytes().strip())
 
 
 if __name__ == "__main__":

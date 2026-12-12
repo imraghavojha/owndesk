@@ -5,7 +5,7 @@ umask 077
 cli_path=$(realpath -- "${BASH_SOURCE[0]}")
 # shellcheck source=../lib/common.sh
 source "${cli_path%/*/*}/lib/common.sh"
-source "$lib_dir/handoff.sh"
+
 usage() {
     cat <<'HELP'
 Usage: agent-desktop VERB [ARGS]
@@ -128,7 +128,10 @@ check_args() {
             [[ $# == 0 || ( $# == 2 && $1 == --timeout && $2 =~ ^[0-9]{1,9}$ ) ]] ||
                 fail_usage 'wait-release [--timeout SECONDS]' ;;
         shot) [[ $# == 0 || ( $# == 1 && $1 == --window ) ]] || fail_usage 'shot [--window]' ;;
-        open|_launch)
+        _launch)
+            [[ -n ${1:-} && ( $1 != --wait || -n ${4:-} ) ]] ||
+                fail_usage '_launch [--wait SECONDS WINDOWS] APP [ARGS...]' ;;
+        open)
             [[ $# -ge 1 && -n $1 ]] || fail_usage 'open APP|CMD [ARGS...]'
             if [[ $1 == --wait && ( -z ${2:-} || $2 == --wait ) ]]; then
                 fail_usage 'open [--wait] APP [ARGS...]'
@@ -274,8 +277,8 @@ print_env() {
 }
 
 join_desktop_cgroup() {
-    local pid=${1:-$BASHPID} cgroup
-    cgroup=$(userctl show -p ControlGroup --value "$unit") || die "Cannot query the cgroup for $unit."
+    local pid=$1 cgroup=${2#*ControlGroup=}
+    cgroup=${cgroup%%$'\n'*}
     [[ $cgroup == /*/"$unit" ]] || die "No live cgroup for $unit."
     { printf '%s\n' "$pid" > "/sys/fs/cgroup$cgroup/cgroup.procs"; } 2>/dev/null ||
         die "Cannot join the cgroup for $unit. Run the client or CLI inside the systemd user manager’s delegated cgroup."
@@ -301,6 +304,7 @@ require_current_desktop() {
 
 verb=${1:---help}
 case $verb in
+    handoff|handoffs|login|release|wait-release) source "$lib_dir/handoff.sh" ;;
     --help|-h|help) usage; exit 0 ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
     _service-start|_service-stop|_service-stop-post|_reap)
@@ -368,7 +372,7 @@ case $verb in
             die 'The worker must supply the private desktop lease.'
         # We hold both input and allocation locks. Fetch both units in one
         # systemctl invocation and check their identities before using the states.
-        properties=$(userctl show -p Id -p ActiveState -p Job "$unit" "$handoff_unit") ||
+        properties=$(userctl show -p Id -p ActiveState -p Job ${1:+-pControlGroup} "$unit" "$handoff_unit") ||
             die 'Could not query desktop and takeover state.'
         desktop=${properties%%$'\n\n'*}
         listener=${properties#*$'\n\n'}
@@ -384,7 +388,7 @@ case $verb in
         require_agent_control "${listener%%$'\n'*}"
         if [[ $# == 1 ]]; then
             [[ $1 == "$PPID" ]] || die 'Only the calling desktop worker can join the cgroup.'
-            join_desktop_cgroup "$1"
+            join_desktop_cgroup "$1" "$desktop"
         fi
         exit 0
         ;;
@@ -450,12 +454,14 @@ case $verb in
         ;;
     login) login_session ;;
     shot) shot "$@" ;;
-    open|_launch)
+    _launch)
+        if [[ $1 == --wait ]]; then shift; else set -- 0 '' "$@"; fi
+        exec /usr/bin/python3 -IB "$lib_dir/apps.py" launch "$runtime" "$input_lock" "$@" ;;
+    open)
         wait=observe
-        if [[ $verb == _launch ]]; then wait=accept
-        elif [[ $1 == --wait ]]; then shift; wait=strict; fi
+        if [[ $1 == --wait ]]; then shift; wait=strict; fi
         if /usr/bin/python3 "$lib_dir/apps.py" open "$runtime" "$wait" "$@"; then
-            if [[ $wait != accept ]]; then shot; fi
+            shot
         else
             result=$?
             [[ $wait == observe && $result == 124 ]] || exit "$result"

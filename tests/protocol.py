@@ -4,7 +4,7 @@ import json
 from hashlib import sha256
 import signal
 from base64 import b64decode
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
 from io import BytesIO
 import os
 from pathlib import Path
@@ -55,6 +55,29 @@ def png(block):
 
 
 RESTARTED = "The desktop was restarted. Open apps and Python variables were reset."
+
+
+@contextmanager
+def viewer_input(connection):
+    """Hold viewer input independently of any worker or Python batch."""
+    from Xlib import XK
+    from Xlib.ext.xtest import fake_input
+
+    shift = connection.keysym_to_keycode(XK.string_to_keysym("Shift_L"))
+    def held():
+        mask = connection.screen().root.query_pointer().mask
+        return bool(mask & X.ShiftMask), bool(mask & X.Button1Mask)
+
+    try:
+        fake_input(connection, X.KeyPress, shift)
+        fake_input(connection, X.ButtonPress, 1)
+        connection.sync()
+        assert held() == (True, True)
+        yield held
+    finally:
+        fake_input(connection, X.ButtonRelease, 1)
+        fake_input(connection, X.KeyRelease, shift)
+        connection.sync()
 
 
 def gone(pid):
@@ -394,13 +417,7 @@ log(windows())""")
         block, = await first
         assert block.text == "first\n", block.text
 
-    # Writes to a stopped worker can exceed the pipe's capacity. The call
-    # deadline still applies, before the worker can acknowledge or act.
-    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="2") as session:
-        marker = tmp / "late-input"
-        block, = await call(session, "import os; log(os.getpid())")
-        pid = int(block.text)
-        data = "東" * 175000
+    async def blocked_write(pid, session, marker, data):
         os.kill(pid, signal.SIGSTOP)
         pending = asyncio.create_task(call(session,
             f"open({str(marker)!r}, 'a').write('late')\n# {data}", error=True))
@@ -415,6 +432,19 @@ log(windows())""")
                 os.kill(pid, signal.SIGKILL)
         assert block.text.startswith("The call ran longer than 2 s and was stopped.")
         assert gone(pid) and not marker.exists()
+
+    # Writes to a stopped worker can exceed the pipe's capacity. The call
+    # deadline still applies, before the worker can acknowledge or act.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="2") as session:
+        marker = tmp / "late-input"
+        block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+        data = "東" * 175000
+        (tmp / "paused").touch()
+        with viewer_input(observer) as still_held:
+            await blocked_write(pid, session, marker, data)
+            assert still_held() == (True, True), "agent timeout released viewer input"
+        (tmp / "paused").unlink()
         block, = await call(session, f"value = {data!r}; log(len(value), value[-1])")
         assert block.text == f"{len(data)} 東\n" and not marker.exists()
 
@@ -589,6 +619,25 @@ def test_output_cap():
 
     text = worker.run_code("import sys; sys.stdout.write('h' * 30_000 + 'm' * 60_000 + 't' * 10_000)")["text"]
     assert text == "h" * 30_000 + "\n[60000 characters omitted]\n" + "t" * 10_000, len(text)
+    # A page dump can contain non-BMP characters, invalid bytes and CRLF
+    # across decoder boundaries. Limit the worker's peak, even on one long line.
+    import tracemalloc
+    chunk = "東" * 8191 + "🌎\r\n�"
+    code = """import sys
+for _ in range(256):
+    sys.stdout.buffer.write(('東'*8191+'🌎\\r\\n').encode() + b'\\xff')
+"""
+    tracemalloc.start()
+    try:
+        response = worker.run_code(code)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    sample = chunk * 4
+    expected = sample[:30000] + f"\n[{256*len(chunk)-40000} characters omitted]\n" + sample[-10000:]
+    assert not response["error"] and response["text"] == expected
+    assert peak < 2 << 20, f"capturing a bounded reply used {peak} bytes"
+
     import importlib
     with patch.dict(os.environ):
         os.environ.pop("OWNDESK_CALL_SECONDS", None)
@@ -598,23 +647,23 @@ def test_output_cap():
 def test_launch_wait():
     import worker as server
 
-    accepted = subprocess.CompletedProcess([], 0, b"42")
-    with (patch.object(server, "desktop_command", return_value=accepted),
-          patch.object(server.subprocess, "run") as match,
+    with (patch.object(server, "desktop_command") as command,
+          patch.object(server.subprocess, "run") as extra,
           patch.object(server, "window_lines") as read):
-        match.return_value = subprocess.CompletedProcess([], 0, b"0x3")
+        command.return_value = subprocess.CompletedProcess([], 0, b"0x3")
         read.side_effect = [{1: "old"}, {2: "reminder", 3: "editor [focused]"}]
         assert server.launch("editor") == "editor [focused]"
-        assert match.call_args.args[0][-4:] == ["editor", "42", "15", "0x00000001"]
-        match.return_value = subprocess.CompletedProcess([], 124)
+        assert command.call_args.args == ("_launch", "--wait", "15.0", "0x00000001", "editor")
+        command.return_value = subprocess.CompletedProcess([], 124)
         read.side_effect = None
         read.return_value = {1: "old"}
         assert server.launch("app", wait=.01) == "old\nNo new app window appeared within 0.01 seconds."
         read.reset_mock()
-        match.reset_mock()
+        command.return_value = subprocess.CompletedProcess([], 0, b"42")
         assert server.launch("app", wait=0) is None
+        assert command.call_args.args == ("_launch", "app")
         read.assert_not_called()
-        match.assert_not_called()
+        extra.assert_not_called()
 
 
 def test_window_match():

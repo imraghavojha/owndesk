@@ -15,7 +15,7 @@ import traceback
 from base64 import b64encode
 from contextlib import closing, suppress
 from functools import cache
-from io import BytesIO
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryFile
 from weakref import WeakSet
@@ -63,20 +63,16 @@ def display(img):
 def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
-    before = window_lines() if wait else {}
-    result = desktop_command("_launch", *argv, cwd=Path.home())
-    checked(result)
-    if not wait:
-        return
-
-    match = subprocess.run(
-        ["/usr/bin/python3", "-IB", SERVER_DIR.parent / "lib/apps.py", "wait-window",
-         argv[0], str(int(result.stdout)), str(wait), *(f"{xid:#010x}" for xid in before)],
-        capture_output=True,
-    )
-    if match.returncode != 124:
-        checked(match)
-        line = window_lines().get(int(match.stdout, 16))
+    options = ()
+    if wait:
+        before = " ".join(f"{xid:#010x}" for xid in window_lines())
+        options = ("--wait", str(float(wait)), before)
+    result = desktop_command("_launch", *options, *argv, cwd=Path.home(), timeout=55 + float(wait))
+    if result.returncode != 124:
+        checked(result)
+        if not wait:
+            return
+        line = window_lines().get(int(result.stdout, 16))
         if line is not None:
             return line
     return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
@@ -386,13 +382,13 @@ def ui(window=None, max_lines=100):
     return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
 
 
-def desktop_command(*args, cwd=None):
+def desktop_command(*args, cwd=None, timeout=55):
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
     if lease:
         env["AGENT_DESKTOP_EXPECTED_LEASE"] = lease
         env["AGENT_DESKTOP_EXPECTED_DISPLAY"] = bound_display
-    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=55)
+    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=timeout)
 
 
 def checked(result):
@@ -423,6 +419,26 @@ def run_batch(code, send):
         return {"text": str(error), "images": [], "error": True}
 
 
+def bounded_text(output):
+    # Decode through chunk boundaries without holding a full page or tree
+    # in both bytes and Unicode. Count omitted characters, preserving CRLF.
+    output.seek(0)
+    size = os.fstat(output.fileno()).st_size
+    if size <= MAX_OUTPUT:
+        return output.read(size).decode("utf-8", errors="replace")
+    with TextIOWrapper(output, encoding="utf-8", errors="replace", newline="\n") as stream:
+        head = stream.read(MAX_OUTPUT)
+        tail = head
+        omitted = 0
+        keep = MAX_OUTPUT // 4
+        while chunk := stream.read(16384):
+            omitted += len(chunk)
+            tail = (tail + chunk)[-keep:]
+        if not omitted:
+            return head
+        return f"{head[:-keep]}\n[{omitted} characters omitted]\n{tail}"
+
+
 def run_code(code):
     failed = False
     with TemporaryFile() as output, os.fdopen(os.dup(2)) as stderr:
@@ -444,12 +460,7 @@ def run_code(code):
             finally:
                 os.dup2(stderr.fileno(), 1)
                 os.dup2(stderr.fileno(), 2)
-        output.seek(0)
-        text = output.read().decode("utf-8", errors="replace")
-    if len(text) > MAX_OUTPUT:
-        # An accidental page or tree dump would otherwise fill the model's context.
-        omitted = len(text) - MAX_OUTPUT
-        text = f"{text[:MAX_OUTPUT * 3 // 4]}\n[{omitted} characters omitted]\n{text[-MAX_OUTPUT // 4:]}"
+        text = bounded_text(output)
     attached = images[:]
     images.clear()
     return {"text": text, "images": attached, "error": failed}
@@ -605,7 +616,11 @@ def release_input():
 
 def main():
     if sys.argv[1:] == ["release"]:
-        return release_input()
+        # Cancellation can race the guard or its acknowledgement. The front
+        # still holds the batch lock, so recheck control before sending X events.
+        if desktop_command("_guard", timeout=3).returncode == 0:
+            release_input()
+        return
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
     with open(os.devnull, "rb") as no_input:

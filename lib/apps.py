@@ -218,7 +218,8 @@ def app_classes(app):
 
 def wait_window(app, pid, before, timeout, *, new_only=False):
     classes = None
-    deadline = time.monotonic() + timeout
+    start = time.monotonic()
+    deadline = start + timeout
     previous = None
     while time.monotonic() < deadline:
         rows = [row for row in app_windows() if not new_only or row[0] not in before]
@@ -243,9 +244,9 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
             previous = xid
         else:
             previous = None
-        # Recheck a single candidate promptly. Keep the slower path for
-        # missing and ambiguous windows while complex applications load.
-        time.sleep(.05 if previous is not None else .15)
+        # Recheck quickly at launch and once one window appears. Keep
+        # the lower polling rate for applications with longer load times.
+        time.sleep(.05 if previous is not None or time.monotonic() < start + .15 else .15)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 
@@ -260,24 +261,28 @@ def main():
                 # a child that exits before dispatch has appended its Popen.
                 signal.signal(signal.SIGCHLD, server.service_actions)
                 server.serve_forever(poll_interval=None)
-        elif operation == "open":
-            runtime, wait, app, *arguments = args
-            before = {row[0] for row in app_windows()} if wait != "accept" else set()
+        elif operation in {"open", "launch"}:
+            worker = operation == "launch"
+            if worker:
+                runtime, lock, seconds, known, app, *arguments = args
+                before, timeout = set(known.split()), float(seconds)
+            else:
+                runtime, wait, app, *arguments = args
+                timeout = {"accept": 0, "strict": 15, "observe": 3}[wait]
+                before = {row[0] for row in app_windows()} if timeout else set()
             command = launch_command(app, arguments)
             pid = request(Path(runtime), ["open-with-pid", os.getcwd(), *command])
-            if wait == "accept":
-                print(pid)
-            else:
-                row = wait_window(app, pid, before, 15 if wait == "strict" else 3)
+            if worker:
+                # Release input at acceptance, as before. An application can
+                # wait for a window longer than a human wants to wait for input.
+                os.close(int(lock))
+            if timeout:
+                row = wait_window(app, pid, before, timeout, new_only=worker)
                 if row is None:
                     sys.exit(124)
-                print(" ".join(row))
-        elif operation == "wait-window":
-            app, pid, timeout, *before = args
-            row = wait_window(app, int(pid), set(before), float(timeout), new_only=True)
-            if row is None:
-                sys.exit(124)
-            print(row[0])
+                print(row[0] if worker else " ".join(row))
+            else:
+                print(pid)
         elif operation == "request":
             output = request(Path(args[0]), args[1:])
             if output:
