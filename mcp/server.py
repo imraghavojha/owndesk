@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import cache
 from hashlib import sha256
 from pathlib import Path
 
@@ -176,6 +177,16 @@ def release_input():
         pass
 
 
+@cache
+def large_frames():
+    # After the first large frame glibc can raise its dynamic mmap threshold,
+    # keeping several frame-sized scratch buffers on the front's idle heap.
+    if not any(k.startswith("MALLOC_") or k == "GLIBC_TUNABLES" for k in os.environ):
+        import ctypes
+        mmap_threshold = -3  # glibc M_MMAP_THRESHOLD in malloc.h
+        ctypes.CDLL(None).mallopt(mmap_threshold, 1 << 20)
+
+
 def exchange(code, deadline):
     """Send one batch. Return (started, reply); reply is None if the worker exited."""
     try:
@@ -192,6 +203,8 @@ def exchange(code, deadline):
         chunk = os.read(fd, 1 << 20)
         if not chunk:
             return started, None
+        if len(buffer) < 1 << 20 <= len(buffer) + len(chunk):
+            large_frames()
         # Split only new bytes. Large PNGs span many pipe reads and
         # partitioning the growing buffer copies the entire frame.
         while b"\n" in chunk:
