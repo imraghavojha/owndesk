@@ -128,6 +128,10 @@ class Lab:
                         disconnected="connection closed", worker="worker exited", color="acknowledged input",
                         display="desktop display", policy="takeover", chrome="chrome")
             self.event("mcp-error", **{k: int(v in reason) for k, v in tags.items()})
+            if match := re.search(r"(?m)^browser-step ([0-4]) ([01]) (-?1|0) (-?1|0) (-?1|0)$", reason):
+                stage, window, page, field, entered = map(int, match.groups())
+                self.event("browser-step", stage=stage, window=window, valid=int(page >= 0),
+                           page=int(page == 1), field=int(field == 1), entered=int(entered == 1))
         require(bool(reply.isError) == error, "MCP result")
         kinds = [b.type for b in reply.content]
         require(kinds.count("image") == int(image) and not set(kinds) - {"text", "image"}, "unexpected output")

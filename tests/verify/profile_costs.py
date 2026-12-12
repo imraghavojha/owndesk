@@ -110,6 +110,52 @@ log(json.dumps(dict(windows=measure(windows), ui=measure(ui,4),
 """
 
 
+DESKTOP_DEFAULTS = """
+import json
+def properties(channel):
+    lines = subprocess.check_output(['xfconf-query', '-c', channel, '-lv'], text=True).splitlines()
+    return dict(line.split(None, 1) for line in lines if len(line.split(None, 1)) == 2)
+shortcuts = properties("xfce4-keyboard-shortcuts")
+counts = {"wm": len(properties("xfwm4"))}
+for group in ("xfwm4", "commands"):
+    def branch(name):
+        prefix = f"/{group}/{name}/"
+        return {k[len(prefix):]: v for k,v in shortcuts.items() if k.startswith(prefix)}
+    defaults, current = branch("default"), branch("custom")
+    assert defaults and current.pop("override") == "true" and current == defaults
+    counts[group] = len(current)
+log(json.dumps(counts))
+"""
+
+
+BROWSER = """
+stage = 0
+try:
+    p = browser()
+    stage = 1
+    p.goto('data:text/html,<title>check</title><input autofocus>')
+    stage = 2
+    p.locator('input').focus()
+    stage = 3
+    paste_text('東京')
+    stage = 4
+    p.wait_for_function("document.querySelector('input').value == '東京'")
+except Exception:
+    # Observe only after failure. Never retry the action or emit the field value.
+    active = windows().splitlines()[0].lower()
+    flags = [-1] * 3
+    if stage >= 2:
+        try:
+            flags = p.evaluate('''() => [+document.hasFocus(),
+              +(document.activeElement === document.querySelector('input')),
+              +(document.querySelector('input').value.length > 0)]''')
+        except Exception:
+            pass
+    log("browser-step", stage, int('chrome' in active and '[focused]' in active), *flags)
+    raise
+"""
+
+
 # Run in fresh interpreters on the real display, after the measured work.
 # The module import includes the SDK's schema setup. The worker also binds PyAutoGUI.
 IMPORTS = """
@@ -180,6 +226,7 @@ async def test(lab):
                 reply = await lab.ask(session, f"""log(subprocess.check_output(
                     ['/usr/bin/python3', '-IB', {graphics!r}], stderr=subprocess.PIPE, text=True, timeout=10))""")
                 item["graphics"] = json.loads(reply)
+                item["settings"] = json.loads(await lab.ask(session, DESKTOP_DEFAULTS))
                 item["guard_ms"] = []
                 for _ in range(10):
                     tick = time.monotonic()
@@ -189,9 +236,7 @@ async def test(lab):
                 require("Galculator" in title, "did not launch")
                 item["native"] = json.loads(await lab.ask(session, MICRO))
                 tick = time.monotonic()
-                await lab.ask(session, """p=browser(); p.goto('data:text/html,<title>check</title><input autofocus>')
-p.locator('input').focus(); paste_text('東京')
-p.wait_for_function("document.querySelector('input').value == '東京'")""")
+                await lab.ask(session, BROWSER)
                 item["browser_ms"] = elapsed(tick)
                 item["chrome"] = json.loads(await lab.ask(session, MICRO))
                 item["browser_tree"] = tree(lab, group, started)
@@ -205,6 +250,7 @@ p.wait_for_function("document.querySelector('input').value == '東京'")""")
         original = json.loads(results.read_text().splitlines()[0])["costs"]
         for mode in report:
             require(report[mode]["graphics"] == original[mode]["graphics"], "graphics changed")
+            require(report[mode]["settings"] == original[mode]["settings"], "desktop settings changed")
     with results.open("a") as stream:
         print(json.dumps(dict(sha=lab.release.name, costs=report)), file=stream)
 
