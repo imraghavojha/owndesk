@@ -221,9 +221,17 @@ def preferences_digest(thread):
             children.sort()
         return sorted(node.attrib.items()), children
 
+    def digest(node):
+        return hashlib.sha256(json.dumps(snapshot(node)).encode()).hexdigest()
+
     xml = DATA / token(thread) / "config/xfce4/xfconf/xfce-perchannel-xml"
-    return {name: hashlib.sha256(json.dumps(snapshot(ET.parse(xml / f"{name}.xml").getroot())).encode()).hexdigest()
-            for name in ("xfwm4", "xfce4-keyboard-shortcuts")}
+    wm = ET.parse(xml / "xfwm4.xml").getroot()
+    keys = ET.parse(xml / "xfce4-keyboard-shortcuts.xml").getroot()
+    providers = keys.find("property[@name='providers']")
+    return dict(wm=digest(wm), keys=digest(keys), providers=digest(providers),
+                first_is_wm=providers[0].get("value") == "xfwm4", count=len(providers),
+                shortcuts=digest(keys.find("property[@name='xfwm4']")),
+                commands=digest(keys.find("property[@name='commands']")))
 
 
 def wm_costs(lab, stopped):
@@ -295,13 +303,17 @@ async def test(lab):
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
     report["returning"]["preference_replays"] = preference_costs(lab.release, t)
     report["returning"]["saved"] = preferences_digest(t)
+    saved = report["returning"]["saved"]
+    lab.event("registered", count=saved["count"], first_is_wm=int(saved["first_is_wm"]))
     results = RESULTS / "profile.jsonl"
     if results.exists():
         original = json.loads(results.read_text().splitlines()[0])["costs"]
         for mode in report:
             require(report[mode]["graphics"] == original[mode]["graphics"], "graphics changed")
             require(report[mode]["settings"] == original[mode]["settings"], "desktop settings changed")
-        require(report["returning"]["saved"] == original["returning"]["saved"], "saved types changed")
+        control = original["returning"]["saved"]
+        lab.event("settings-diff", **{k: int(v != control[k]) for k, v in saved.items()})
+        require(saved == control, "saved types changed")
     trials = wm_costs(lab, t)
     with results.open("a") as stream:
         print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials)), file=stream)
