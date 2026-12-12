@@ -21,6 +21,7 @@ from pathlib import Path
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, ImageContent, TextContent, Tool
+from pydantic_core import from_json
 
 server = Server("pyautogui")
 SERVER_DIR = Path(__file__).resolve().parent
@@ -196,7 +197,9 @@ def exchange(code, deadline):
         while b"\n" in chunk:
             line, _, chunk = chunk.partition(b"\n")
             buffer.extend(line)
-            message = json.loads(buffer)
+            # Parse bytes with the MCP SDK's existing decoder. Avoid a
+            # full-size temporary Python string for base64 attachments.
+            message = from_json(buffer, cache_strings=False)
             if not message.get("started"):
                 return started, message
             started = True
