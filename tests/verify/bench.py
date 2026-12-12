@@ -94,6 +94,8 @@ async def trace(lab, mode, sessions, outputs):
             reply = await lab.ask(session, code)
             timings.setdefault(key + "_ms", []).append(elapsed(start))
             require(reply and "timed out" not in reply and "unavailable" not in reply, "text read")
+            if key == "ui" and mode == "native":
+                require("text" in reply and "é" + TRACE in reply, "wrong accessibility value")
         start = time.monotonic()
         _, frame = await lab.ask(session, "view(0)", image=True)
         timings.setdefault("view_ms", []).append(elapsed(start))

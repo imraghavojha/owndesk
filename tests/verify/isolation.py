@@ -48,6 +48,8 @@ subprocess.run(['xclip','-selection','clipboard'],input={t.encode()!r},stdout=su
             label, frame = await lab.ask(s, """log(subprocess.check_output(['xclip','-o','-selection','clipboard']).decode())
 view(0)""", image=True)
             require(label == t, "clipboard crossed threads")
+            tree = await lab.ask(s, "log(ui())")
+            require("text" in tree and str(i)*4 in tree, "wrong or unavailable accessibility tree")
             require(frame.getpixel((640, 450))[:3] == rgb(COLORS[i]), "MCP screenshot crossed threads")
             shot = lab.command(t, "shot", **cap).split()[0]
             with Image.open(shot) as screen:
