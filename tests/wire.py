@@ -55,7 +55,103 @@ def connect(version):
                 raise
 
 
+def pending():
+    """A queued call, cancellation or blocked allocator cannot steal an acknowledgment."""
+    from shutil import copy
+    import time
+    with TemporaryDirectory() as work:
+        root = Path(work)
+        (root / "bin").mkdir()
+        (root / "mcp").mkdir()
+        for file in ("server.py", "owndesk-mcp"):
+            copy(SERVER.parent / file, root / "mcp")
+        cli = root / "bin/agent-desktop"
+        cli.write_text("""#!/bin/bash
+[[ $1 == _env ]] || exit 1
+exec >&- 2>&-
+echo "$$" > "$HOME/started"
+exec sleep 15
+""")
+        cli.chmod(0o700)
+        env = dict(os.environ, HOME=work, T3CODE_THREAD_ID="blocked", OWNDESK_CALL_SECONDS="5")
+        env.pop("AGENT_DESKTOP_ID", None)
+        process = subprocess.Popen([sys.executable, "-Bu", root / "mcp/server.py"], env=env,
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+        def recv(serial, code=None):
+            assert select.select([process.stdout], [], [], 2)[0], "supervisor blocked"
+            raw = process.stdout.readline()
+            assert raw and raw.endswith(b"\n")
+            response = json.loads(raw)
+            assert response["id"] == serial and response["jsonrpc"] == "2.0", response
+            if code:
+                assert response["error"]["code"] == code
+            else:
+                assert "result" in response
+        def frame(method, serial=None, **fields):
+            msg = dict(method=method, params=fields, jsonrpc="2.0")
+            if serial is not None:
+                msg["id"] = serial
+            return json.dumps(msg, ensure_ascii=False).encode() + b"\n"
+        def call(serial):
+            return frame("tools/call", serial, name="python", arguments={"code":"log('🔢')"})
+        def cancel(serial):
+            return frame("notifications/cancelled", requestId=serial)
+        send = process.stdin.write
+        pid = None
+        try:
+            hello = frame("initialize", 1, protocolVersion=VERSIONS[-1], capabilities={},
+                          clientInfo={"name":"wire", "version":"1"})
+            send(b"bad-json\n" + frame("ping", True) + hello + frame("notifications/initialized"))
+            recv(None, -32700)
+            recv(None, -32600)
+            recv(1)
+            data = call("first")
+            cut = data.index("🔢".encode())+1
+            send(data[:cut])
+            send(data[cut:])
+            start = root / "started"
+            for _ in range(200):
+                if start.exists() and start.stat().st_size:
+                    break
+                time.sleep(.01)
+            pid = int(start.read_text())
+            time.sleep(.1)
+            send(call("first") + call(2) + call(2) + cancel(2) + frame("ping", "p"))
+            recv("first", -32600)
+            recv(2, -32600)
+            recv(2, -32800)
+            recv("p")
+            send(cancel("first") + frame("ping", 2))
+            recv("first", -32800)
+            recv(2)
+            assert not Path(f"/proc/{pid}").exists(), "cancelled launcher survived"
+            start.unlink()
+            send(call(3))
+            for _ in range(200):
+                if start.exists() and start.stat().st_size:
+                    break
+                time.sleep(.01)
+            pid = int(start.read_text())
+            process.terminate()
+            assert process.wait(timeout=3) == 0
+            assert not Path(f"/proc/{pid}").exists(), "launcher survived shutdown"
+        finally:
+            process.stdin.close()
+            if process.poll() is None:
+                if pid:
+                    try:
+                        with open(f"/proc/{pid}/stat") as status:
+                            if int(status.read().split()[3]) == process.pid:
+                                os.kill(pid, 9)
+                    except ProcessLookupError:
+                        pass
+                    except FileNotFoundError:
+                        pass
+                process.wait(timeout=5)
+
+
 if __name__ == "__main__":
+    pending()
     for version in (*VERSIONS, "2099-01-01"):
         with connect(version) as ask:
             ask("notifications/cancelled", {"requestId": "not-running"})

@@ -111,9 +111,14 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
         for pid, args in commands.items():
             if matches(args, release / "mcp/worker.py"):
                 parent = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
-                assert matches(argv(parent), release / "mcp/server.py")
-                for command in (args, argv(parent)):
-                    assert Path(command[0]).parent.samefile(release / "mcp/.venv/bin")
+                binary = release / "mcp/owndesk-mcp"
+                if binary.is_file():
+                    assert Path(f"/proc/{parent}/exe").samefile(binary) and matches(argv(parent), binary)
+                    assert Path(argv(parent)[1]).parent.samefile(release / "mcp/.venv/bin")
+                else:
+                    assert matches(argv(parent), release / "mcp/server.py")
+                    assert Path(argv(parent)[0]).parent.samefile(release / "mcp/.venv/bin")
+                assert Path(args[0]).parent.samefile(release / "mcp/.venv/bin")
     display, bus = (root / "display").read_text().splitlines()
     assert re.fullmatch(":[2-9][0-9]", display) and bus.startswith("unix:") and str(RUN / "bus") not in bus
     assert (root / "vnc.sock").is_socket() and (root / "vnc.sock").stat().st_mode & 0o777 == 0o600
