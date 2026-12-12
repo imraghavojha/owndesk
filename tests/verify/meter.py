@@ -61,7 +61,7 @@ def role(pid, args):
         return "front"
     if any(s.endswith("/mcp/worker.py") for s in args[:4]):
         return "worker"
-    if any(s.endswith("/lib/apps.py") for s in args[:4]):
+    if any(s.endswith("/lib/apps.py") for s in args[:4]) or (args and Path(args[0]).name == "systemd-socket-activate"):
         return "launcher"
     if any(s.endswith("/lib/text.py") for s in args[:4]):
         return "clipboard"

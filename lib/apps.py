@@ -20,7 +20,17 @@ class DesktopApps(socketserver.UnixStreamServer):
         self.recording = None
         self.apps = []
         self.log = (runtime / "apps.log").open("ab", buffering=0)
-        super().__init__(str(runtime / "apps.sock"), AppRequest)
+        # One pre-bound Unix listener passed by systemd-socket-activate.
+        if os.environ.pop("LISTEN_PID", "") != str(os.getpid()) or os.environ.pop("LISTEN_FDS", "") != "1":
+            raise ValueError("Expected one application socket.")
+        os.environ.pop("LISTEN_FDNAMES", None)
+        address = str(runtime / "apps.sock")
+        socketserver.BaseServer.__init__(self, address, AppRequest)
+        self.socket = socket.socket(fileno=3)
+        self.socket.set_inheritable(False)
+        if self.socket.getsockname() != address:
+            raise ValueError("Application socket does not belong to this desktop.")
+        (runtime / "apps.ready").touch()
 
     def run_app(self, command, cwd=None, *, stdout=None):
         # No inherited stdio or shell. Children stay in the service's cgroup.

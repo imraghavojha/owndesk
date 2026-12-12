@@ -637,12 +637,14 @@ def test_window_match():
 
 def test_launch(tmp):
     args = ["/usr/bin/python3", ROOT / "lib/apps.py"]
-    with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
+    activation = ["systemd-socket-activate", f"--listen={tmp}/apps.sock", "--setenv=DISPLAY", "--"]
+    with subprocess.Popen([*activation, *args, "serve", tmp, tmp, "1280x800"]) as service:
         try:
             for _ in range(100):
                 if (tmp / "apps.sock").is_socket():
                     break
                 time.sleep(.02)
+            assert not (tmp / "apps.ready").exists()
             # A launch acknowledgment must work without a readable display.
             env = dict(os.environ, DISPLAY="")
             def open_app(*command):
@@ -653,7 +655,11 @@ def test_launch(tmp):
                 if (tmp / "launched").exists():
                     break
                 time.sleep(.01)
-            assert (tmp / "launched").exists()
+            assert (tmp / "launched").exists() and (tmp / "apps.ready").is_file()
+            assert Path(f"/proc/{service.pid}/exe").samefile("/usr/bin/python3")
+            child = open_app("/bin/sh", "-c", 'test -z "$LISTEN_FDS" && test -n "$DISPLAY" && touch "$1"',
+                             "test", tmp / "inherited")
+            assert child.returncode == 0
             # A child that exits between requests is reaped even if the socket stays idle.
             delayed = open_app("/usr/bin/sleep", "0.15")
             assert delayed.returncode == 0
@@ -663,6 +669,7 @@ def test_launch(tmp):
                     break
                 time.sleep(.01)
             assert not any(p.exists() for p in children)
+            assert (tmp / "inherited").is_file()
             assert open_app("/missing/owndesk-app").returncode != 0
             assert b"unavailable" in open_app("missing-owndesk.desktop").stderr
         finally:

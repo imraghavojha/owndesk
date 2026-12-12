@@ -89,7 +89,23 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
     for app in ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfce4-panel", "xfdesktop", "dbus-daemon"):
         assert any(a and Path(a[0]).name == app and Path(f"/proc/{pid}/exe").samefile(f"/usr/bin/{app}")
                    for pid, a in commands.items()), f"wrong or missing {app} in service"
-    for script in ("lib/session", "lib/apps.py", *(("mcp/worker.py",) if worker else ())):
+    # Before first use the systemd listener must be waiting for this release's
+    # launcher. Once activated, verify the actual interpreter and program.
+    root = RUN / f"agent-desktop-{token(thread)}"
+    launchers = []
+    for pid, args in commands.items():
+        if not args:
+            continue
+        if Path(args[0]).name == "systemd-socket-activate":
+            assert Path(f"/proc/{pid}/exe").samefile("/usr/bin/systemd-socket-activate")
+            assert f"--listen={root}/apps.sock" in args and not (root / "apps.ready").exists()
+            assert not chrome and matches(args[args.index("--")+1:], release / "lib/apps.py")
+            launchers.append(pid)
+        elif matches(args, release / "lib/apps.py") and "serve" in args:
+            assert Path(f"/proc/{pid}/exe").samefile("/usr/bin/python3")
+            launchers.append(pid)
+    assert len(launchers) == 1 and (root / "apps.sock").is_socket()
+    for script in ("lib/session", *(("mcp/worker.py",) if worker else ())):
         assert any(matches(a, release / script) for a in commands.values()), f"wrong or missing {script}"
     if worker:
         for pid, args in commands.items():
@@ -98,7 +114,6 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
                 assert matches(argv(parent), release / "mcp/server.py")
                 for command in (args, argv(parent)):
                     assert Path(command[0]).parent.samefile(release / "mcp/.venv/bin")
-    root = RUN / f"agent-desktop-{token(thread)}"
     display, bus = (root / "display").read_text().splitlines()
     assert re.fullmatch(":[2-9][0-9]", display) and bus.startswith("unix:") and str(RUN / "bus") not in bus
     assert (root / "vnc.sock").is_socket() and (root / "vnc.sock").stat().st_mode & 0o777 == 0o600
