@@ -137,7 +137,7 @@ start_session() {
     MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" \
         -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
-        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 -CompareFB=0 &
+        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
     # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
     seed_config
