@@ -58,6 +58,7 @@ measure() {
     if [[ $first == candidate ]]; then order=(B A B A); fi
     if [[ $plan == profile || $plan == endurance ]]; then order=("${order[@]:0:2}"); fi
     if [[ $plan == agents ]]; then order=(A B B A); fi
+    if [[ $plan == pressure ]]; then order=(B); fi
     if [[ $plan == baseline ]]; then order=(A); fi
     for round in "${!order[@]}"; do
         label=${order[round]}
@@ -92,6 +93,7 @@ measure() {
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
     (( failed == 0 )) || return 1
+    if [[ $plan == pressure ]]; then echo "Completed 8 diagnostic rounds, candidate only"; return; fi
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
     elif [[ $plan == web || $plan == pressure || $plan == endurance ]]; then

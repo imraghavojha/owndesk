@@ -179,6 +179,11 @@ class Lab:
             require(proc.returncode == 0 and not proc.stderr, "process leak")
             n = display[1:]
             lock, sock = (os.path.lexists(p) for p in (f"/tmp/.X{n}-lock", f"/tmp/.X11-unix/X{n}"))
+            probe=STATE / token(thread) / "probe"
+            if probe.exists():
+                path=Path(f"/tmp/.X{n}-lock")
+                lab.event("browser", probe=int(probe.read_text()),lock=int(lock),socket=int(sock),
+                          proc=int(lock and Path(f"/proc/{int(path.read_text())}").exists()))
             if lock or sock:
                 self.event("display-leak", lock=int(lock), socket=int(sock))
                 raise AssertionError("display leak")

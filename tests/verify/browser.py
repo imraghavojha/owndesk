@@ -215,7 +215,7 @@ log('ok' if not crashes and len(ctx.pages) == 3 else 'lost')
 async def test(lab):
     revision, arm, repeat, plan = sys.argv[2:6]
     runner = environment()
-    for n in PLANS[plan][0]:
+    for n in PLANS[plan][0] * 8:
         threads = [lab.new("web") for _ in range(n)]
         with catalog.shop() as (url, records):
             for returning in (False, True) if plan == "web" else (False,):
