@@ -545,7 +545,7 @@ def scripted(code, send):
     global previous
     if code == 'observe':
         return {'held': previous() is not None}
-    reply = Reply(images=['image'])
+    reply = Reply(text='a', error=False, images=[b'image',b'1234'])
     previous = weakref.ref(reply)
     return reply
 worker.run_batch = scripted
@@ -554,7 +554,7 @@ worker.main()
     output = subprocess.check_output([sys.executable, "-IB", "-c", code, ROOT / "mcp"],
                                      input=b'{"code":"image"}\n{"code":"observe"}\n', timeout=5)
     image, observation = map(json.loads, output.splitlines())
-    assert image == {"images": ["image"]} and observation == {"held": False}, "retained worker reply"
+    assert image == {"text": "a", "error": False, "images": ["aW1hZ2U=", "MTIzNA=="]} and observation == {"held": False}, "retained worker reply"
 
 
 def test_driver_options():
