@@ -258,6 +258,7 @@ async def test(lab):
     require(len(os.sched_getaffinity(0)) == 2, "expected two CPUs")
     runner = environment()
     async def record(threads, mode, returning, trial=None):
+        sample_start = time.monotonic()
         row = dict(revision=revision, arm=arm, repeat=int(repeat), settle_s=SETTLE, idle_s=IDLE,
                    hz=meter.TICKS, cores=runner["cores"], runner=runner, plan=plan, success=False)
         if trial:
@@ -267,7 +268,8 @@ async def test(lab):
             row["success"] = True
         except BaseException as exc:
             from lab import leaves
-            row.update(failures=[type(f).__name__ for f in leaves(exc)], failed_at_ms=elapsed(lab.start))
+            row.update(failures=[type(f).__name__ for f in leaves(exc)], failed_at_ms=elapsed(lab.start),
+                       sample_ms=elapsed(sample_start), trace_tail=list(lab.trace)[-20:])
             raise
         finally:
             with (RESULTS / "metrics.jsonl").open("a") as log:

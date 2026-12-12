@@ -98,6 +98,12 @@ class Lab:
         self.event("cli." + args[0].lstrip("_"), thread=self.made.index(thread))
         env = dict(os.environ, AGENT_DESKTOP_ID=thread, **extra)
         proc = subprocess.run([self.cli, *args], env=env, capture_output=True, text=True, timeout=timeout)
+        if proc.returncode != status:
+            tags = dict(start="Could not start the desktop", view="private display", busy="desktop slots",
+                        timeout="Timed out", takeover="Human takeover", stop="Could not stop",
+                        service="systemd", lock="Could not lock", collision="token collision")
+            self.event("cli-error", verb_start=int(args[0] == "start"), code=abs(proc.returncode),
+                       signal=int(proc.returncode < 0), **{k: int(v in proc.stderr) for k, v in tags.items()})
         require(proc.returncode == status, f"CLI {args[0]} status {proc.returncode}, expected {status}")
         return proc.stdout.strip()
 
