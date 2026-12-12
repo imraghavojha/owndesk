@@ -176,29 +176,19 @@ start_session() {
     systemd-socket-activate --listen="$runtime/apps.sock" "${exported[@]/#/--setenv=}" -- \
         python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
-    # The panel and desktop are separate X11 clients. Treat their map
-    # notifications as hints and confirm both window classes before READY.
-    local changes listener delay=0.3 ready=0
-    exec {changes}< <(exec stdbuf -oL xprop -root -spy _NET_CLIENT_LIST)
-    listener=$!
-    local end=$((SECONDS + 16))
-    while (( SECONDS < end )); do
-        if ! IFS= read -r -u "$changes" -t "$delay" && ! kill -0 "$listener" 2>/dev/null; then
-            sleep .1
-        fi
+    # XFCE normally maps its last window in the first half second.
+    # Check more frequently during that interval, preserving the full 15 s.
+    for ((attempt=0; attempt<159; attempt++)); do
         kill -0 "$session_pid" "$apps_pid" 2>/dev/null || die 'XFCE or the application launcher exited.'
         if [[ -S $runtime/apps.sock ]] && wmctrl -l -x 2>/dev/null |
             awk '$3 == "xfce4-panel.Xfce4-panel" {panel=1}
                  $3 == "xfdesktop.Xfdesktop" {desktop=1}
                  END {exit !(panel && desktop)}'; then
-            ready=1
             break
         fi
+        if (( attempt < 15 )); then sleep 0.04; else sleep 0.1; fi
     done
-    kill "$listener" 2>/dev/null || :
-    wait "$listener" || :
-    exec {changes}<&-
-    (( ready )) || die 'XFCE did not become ready.'
+    (( attempt < 159 )) || die 'XFCE did not become ready.'
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
     touch -- "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
