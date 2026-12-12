@@ -1,0 +1,9 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": true
+  }
+}
