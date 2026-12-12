@@ -46,7 +46,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|faults|baseline|pair|compare)
+    installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         summary() {
@@ -63,11 +63,22 @@ case $1 in
             baseline|pair|compare) measure "$1"; exit ;;
         esac
         select_release "$PWD"
-        if [[ $1 == installed ]]; then
+        run_check() {
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$1.py" "$release"
+        }
+        if [[ $1 == extended ]]; then
+            python3 tests/verify/model.py --count 100000
+            python3 tests/verify/model.py --cli --count 20 --mutations
+            python3 tests/verify/check.py tests/e2e.sh "$release"
+            run_check isolation
+            run_check soak
+            VERIFY_REPEATS=4 run_check gui
+            run_check profiles
+        elif [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             python3 tests/verify/check.py tests/e2e.sh "$release"
         else
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$1.py" "$release"
+            run_check "$1"
         fi
         ;;
     *) exit 2 ;;

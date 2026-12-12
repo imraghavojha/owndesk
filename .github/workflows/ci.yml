@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, faults, all, baseline, pair, compare]
+        options: [installed, isolation, profiles, gui, faults, soak, extended, all, baseline, pair, compare]
         default: installed
         required: true
 permissions:
@@ -30,6 +30,8 @@ jobs:
           ${{ fromJSON(
             (inputs.suite == 'all' || contains(github.event.head_commit.message, '[all]')) && '["installed","isolation","profiles","gui","faults"]' ||
             inputs.suite && format('["{0}"]', inputs.suite) ||
+            contains(github.event.head_commit.message, '[extended]') && '["extended","faults"]' ||
+            contains(github.event.head_commit.message, '[soak]') && '["soak"]' ||
             contains(github.event.head_commit.message, '[baseline]') && '["baseline"]' ||
             contains(github.event.head_commit.message, '[pair]') && '["pair"]' ||
             contains(github.event.head_commit.message, '[compare]') && '["compare"]' ||
@@ -38,7 +40,7 @@ jobs:
             contains(github.event.head_commit.message, '[isolation]') && '["isolation"]' ||
             '["installed"]') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.suite == 'compare' && 120 || matrix.suite == 'pair' && 45 || 18 }}
+    timeout-minutes: ${{ matrix.suite == 'compare' && 120 || (matrix.suite == 'pair' || matrix.suite == 'extended') && 45 || 18 }}
     steps:
       - uses: actions/checkout@v6
         with:
