@@ -217,7 +217,7 @@ start_desktop() {
         printf '%s\n' "$thread_id" > "$state/thread-id"
     fi
     if ! userctl is-active --quiet "$unit"; then
-        local properties failure="Could not start the desktop. See journalctl --user -u $unit."
+        local properties tick failure="Could not start the desktop. See journalctl --user -u $unit."
         require_profile_path
         userctl start --no-block "$unit" || die "$failure"
         unlock_desktops
@@ -227,7 +227,12 @@ start_desktop() {
                 *$'\nActiveState=active\n'*) break ;;
                 *$'\nJob=\n'*) die "$failure" ;;
             esac
-            sleep 0.2
+            # The service publishes display just before READY. Use it only to
+            # wake the next manager query, never as proof that startup worked.
+            for ((tick=0; tick<6; tick++)); do
+                sleep 0.05
+                [[ -s $runtime/display || ! -d $runtime ]] && break
+            done
         done
         lock_desktops
         if desktop_stopping || ! userctl is-active --quiet "$unit"; then die "$failure"; fi

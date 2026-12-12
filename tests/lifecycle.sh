@@ -229,6 +229,10 @@ AGENT_DESKTOP_ID=healthy "$cli" _guard
 status=0
 AGENT_DESKTOP_ID=third "$cli" start --wait 0 || status=$?
 [[ $status == 124 ]]
+# The display file exists throughout this fixture. Only manager readiness
+# allows the waiting start to return.
+[[ ! -s $fixture/start.log ]]
+kill -0 "$starter"
 echo active > "$fixture/next-state"
 mv "$fixture/next-state" "$cold_unit"
 wait "$starter"
