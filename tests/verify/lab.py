@@ -178,8 +178,10 @@ class Lab:
                                    "--check", "--display", display], capture_output=True, timeout=6)
             require(proc.returncode == 0 and not proc.stderr, "process leak")
             n = display[1:]
-            require(not any(os.path.lexists(p) for p in (f"/tmp/.X{n}-lock", f"/tmp/.X11-unix/X{n}")),
-                    "display leak")
+            lock, sock = (os.path.lexists(p) for p in (f"/tmp/.X{n}-lock", f"/tmp/.X11-unix/X{n}"))
+            if lock or sock:
+                self.event("display-leak", lock=int(lock), socket=int(sock))
+                raise AssertionError("display leak")
         no_locks(thread)
 
     def stop(self, thread):

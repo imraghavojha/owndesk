@@ -9,7 +9,7 @@ import subprocess
 
 from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
-from runtime import DATA, argv, pids, properties, token, unit
+from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop
 
 
 def member(group, command):
@@ -245,6 +245,34 @@ conn.close()"""
     lab.stop(a)
 
 
+async def xcrash(lab):
+    # A real server crash leaves both the pathname socket and the X lock.
+    # Requiring cleanup before the next allocation catches a stale display
+    # even if a later desktop could recover it.
+    t = lab.new("xcrash")
+    lab.command(t, "start")
+    group = lab.observe(t)
+    display, _ = verify_desktop(lab.release, t, worker=False)
+    number = display[1:]
+    lock = Path(f"/tmp/.X{number}-lock")
+    sock = Path(f"/tmp/.X11-unix/X{number}")
+    pid = int(lock.read_text())
+    fd = os.pidfd_open(pid)
+    try:
+        require(pid in pids(group) and display in argv(pid) and sock.is_socket()
+                and Path(f"/proc/{pid}/exe").samefile("/usr/bin/Xtigervnc"), "server identity")
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    finally:
+        os.close(fd)
+    await until(lambda: properties(unit(t), "ActiveState")["ActiveState"] in ("inactive", "failed"),
+                timeout=30)
+    lab.event("after-xcrash", lock=int(lock.exists()), socket=int(sock.is_socket()),
+              runtime=int(runtime(t).exists()), group=int(group.exists()))
+    if properties(unit(t), "ActiveState")["ActiveState"] == "failed":
+        ctl("reset-failed", unit(t))
+    lab.stopped(t)
+
+
 async def reaping(lab):
     # Probe the idle front without sending the call that resumes a GUI task.
     thread = lab.new("reaping")
@@ -260,7 +288,7 @@ async def reaping(lab):
 
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
