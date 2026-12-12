@@ -1,0 +1,8 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.click(724,560)"
+    ],
+    "done": false
+  }
+}
