@@ -13,6 +13,7 @@ from report import DIRECT, ORIGINAL, require, stats, validate_snapshot
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
 PLANS = {"web": ((1, 2, 4), 4, 0), "pressure": ((2,), 16, 0), "endurance": ((2,), 97, 20)}
 HIGH = 840 << 20
+QUIET = 30
 
 
 def check_snapshot(snap, n):
@@ -24,9 +25,13 @@ def check_snapshot(snap, n):
         totals[role] = totals.get(role, 0) + v["kib"]
         counts[role] = counts.get(role, 0) + v["count"]
         require(v["SwapPss:"] >= 0 and v["count"] > 0, "missing swap counters")
-        parts = sum(v[f"Pss_{part}:"] for part in ("Anon", "File", "Shmem"))
-        require(0 <= v["kib"] - parts <= 3*v["count"], "PSS categories")
+        if role in ("front", "worker", "playwright"):
+            require(v["fds"] > 0, "missing descriptor count")
+        parts = [v[f"Pss_{part}:"] for part in ("Anon", "File", "Shmem")]
+        require(min(parts) >= 0 and 0 <= v["kib"] - sum(parts) <= 3*v["count"], "PSS categories")
     require(totals == snap["pss_kib"] and counts == snap["processes"], "inconsistent accounting")
+    require(snap["breakdown"]["chrome.browser"]["count"] == counts["playwright"] == n,
+            "lost or duplicated browser or driver")
     require(snap["breakdown"]["chrome.renderer"]["count"] >= 3*n, "missing renderers")
 
 
@@ -54,22 +59,41 @@ def validate(rows):
         require(len(r["starts"]) == len(r["stop_ms"]) == len(r["service"]) == n
                 and all(t["cold_ms"] >= t["tabs_ms"] > 0 for t in r["starts"])
                 and min(r["stop_ms"]) > 0, "incomplete lifecycle")
-        require(r["idle"]["seconds"] >= 8 and r["trace"]["seconds"] >= (steps-1)*period,
+        require(r["settle_s"] == 6 and r["idle"]["seconds"] >= 8 and r["quiet"]["seconds"] >= QUIET,
                 "short observation")
-        for phase in ("idle", "trace"):
+        trace_ms = r["trace"]["seconds"] * 1000
+        # Sessions start sequentially and each round of orders runs concurrently.
+        span = sum(max(r["work_ms"][i:i+n]) for i in range(0, n*steps, n))
+        minimum = (sum(s["cold_ms"] for s in r["starts"]) + sum(r["stop_ms"]) + trace_ms +
+                   (r["settle_s"] + r["idle"]["seconds"] + r["quiet"]["seconds"])*1000)
+        require(trace_ms + 1 >= span and trace_ms >= (steps-1)*period*1000 and r["elapsed_ms"] + 1 >= minimum,
+                "impossible elapsed time")
+        require(r["start_cpu_s"] > 0 and r["teardown_cpu_s"] > 0 and r["teardown_peak_bytes"] > 0,
+                "missing lifecycle cost")
+        for phase in ("idle", "trace", "quiet"):
             require(r[phase]["cpu_s"] >= 0 and r[phase]["direct_cpu_s"] >= 0, "invalid CPU")
         delta = {k: r["after"][k] - r["before"][k] for k in ("oom_kill", "oom", "some_us", "high")}
         require(not delta["oom_kill"] and not delta["oom"] and
-                all(not s["events"]["oom_kill"] and s["peak_bytes"] > 0 for s in r["service"]), "OOM")
+                all(not s["events"]["oom_kill"] and not s["events"]["oom"] and s["peak_bytes"] > 0
+                    for s in r["service"]), "OOM")
         require(r["high"] == (HIGH if plan == "pressure" else None), "different pressure target")
+        counters = [r["before"], *(c["memory"] for c in r["checkpoints"]), r["after"]]
+        for a, b in zip(counters, counters[1:]):
+            require(all(b[k] >= a[k] >= 0 for k in ("high", "some_us", "full_us", "oom", "oom_kill")),
+                    "non-monotonic memory counter")
+        require(all(v["current"] > 0 and v["swap"] >= 0 for v in counters), "invalid resident or swap count")
         if plan == "pressure":
-            require(delta["high"] > 0 and delta["some_us"] > 0, "did not exercise reclaim")
+            require(all(counters[-2][k] > counters[0][k] for k in ("some_us", "high")),
+                    "no reclaim during workload")
+        check_snapshot(r["retained"], n)
         check_snapshot(r["settled"], n)
         require(r["settled"]["pre_idle_peak_bytes"] > 0, "missing startup peak")
         indexes = [0, steps-1] if not period else list(range(0, steps, 12))
         require([c["step"] for c in r["checkpoints"]] == indexes, "lost checkpoints")
+        last_ms = 0
         for c in r["checkpoints"]:
-            require(c["ms"] >= period * c["step"] * 1000, "short session")
+            require(last_ms < c["ms"] <= trace_ms + 1 and c["ms"] >= period*c["step"]*1000, "short session")
+            last_ms = c["ms"]
             check_snapshot(c["snapshot"], n)
             if period and c["step"] and c["step"] % 24 == 0:
                 require(c["queries"] == n and c["before_query_peak"] > 0, "missing settings checks")
@@ -81,6 +105,7 @@ def validate(rows):
             # downloads are open. Worker and front are one-per-session.
             for key in ("front", "worker", "playwright"):
                 values = [c["snapshot"]["breakdown"][key]["fds"] for c in r["checkpoints"]]
+                values.append(r["retained"]["breakdown"][key]["fds"])
                 require(min(values) > 0 and max(values) <= values[0] + 2*n, "descriptor growth")
     return plan, revisions["B"]
 
@@ -89,18 +114,30 @@ def measures(r):
     yield "cold_ms", [t["cold_ms"] for t in r["starts"]]
     yield "work_ms", r["work_ms"]
     yield "stop_ms", r["stop_ms"]
-    for key in ("start_cpu_s", "disconnect_ms", "orders", "elapsed_ms"):
+    for key in ("start_cpu_s", "disconnect_ms", "orders", "elapsed_ms", "teardown_cpu_s"):
         yield key, [r[key]]
-    for phase in ("idle", "trace"):
+    for phase in ("idle", "trace", "quiet"):
         for k in ("seconds", "cpu_s", "direct_cpu_s"):
             yield phase+"_"+k, [r[phase][k]]
     for k in ("high", "some_us", "full_us"):
         yield k, [r["after"][k] - r["before"][k]]
+    for k in ("some_us", "full_us"):
+        yield "host_psi_" + k, [r["host_after"][k] - r["host_before"][k]]
+    yield "host_available_mib", [r["settled"]["host"]["available_kib"]/1024]
+    yield "swap_peak_sample_mib", [max(c["memory"]["swap"] for c in r["checkpoints"])/2**20]
     yield "disk_growth_mib", [(sum(r["disk_after"].values())-sum(r["disk_before"].values()))/2**20]
     yield "service_peak_mib", [s["peak_bytes"]/2**20 for s in r["service"]]
     checkpoints = [c["snapshot"] for c in r["checkpoints"]]
-    for phase, snap in [("settled", r["settled"]), ("first", checkpoints[0]), ("last", checkpoints[-1])]:
+    peaks = [r["settled"]["pre_idle_peak_bytes"], r["teardown_peak_bytes"],
+             *(s["slice_peak_bytes"] for s in [r["settled"], *checkpoints, r["retained"]]),
+             *(c["before_query_peak"] for c in r["checkpoints"] if "before_query_peak" in c)]
+    yield "slice_peak_mib", [max(peaks)/2**20]
+    for phase, snap in [("settled", r["settled"]), ("first", checkpoints[0]), ("last", checkpoints[-1]),
+                        ("retained", r["retained"])]:
         pss, parts = snap["pss_kib"], snap["breakdown"]
+        yield phase+"_per_desktop_mib", [sum(d.values())/1024 for d in snap["desktops"]]
+        yield phase+"_processes", [sum(snap["processes"].values())]
+        yield phase+"_browser_processes", [snap["processes"]["chrome"]]
         yield phase+"_whole_mib", [sum(pss.values())/1024]
         yield phase+"_direct_mib", [sum(pss.get(k, 0) for k in DIRECT)/1024]
         yield phase+"_renderers", [parts["chrome.renderer"]["count"]]

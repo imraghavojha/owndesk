@@ -5,10 +5,10 @@ import json
 import sys
 import time
 
-from bench import environment, idle
+from bench import SETTLE, environment, idle
 from lab import HOME, RESULTS, elapsed, require, run_lab, until
 import meter
-from browser_report import HIGH, PLANS, check_snapshot
+from browser_report import HIGH, PLANS, QUIET, check_snapshot
 from runtime import ctl, verify_desktop
 from tasks import catalog, grade
 
@@ -124,7 +124,7 @@ async def workload(lab, row, threads, url, records):
     plan = row["plan"]
     _, steps, period = PLANS[plan]
     previous = steps if row["returning"] else 0
-    row.update(steps=steps, interval=period, disk_before=meter.disk(threads), host_before=meter.memory(),
+    row.update(steps=steps, interval=period, settle_s=SETTLE, disk_before=meter.disk(threads), host_before=meter.memory(),
                phase="start", checkpoints=[], work_ms=[])
     meter.counters()
     async with AsyncExitStack() as stack:
@@ -184,6 +184,17 @@ assert subprocess.check_output(["xfconf-query","-c","xfwm4","-l"])""")
                     lab.event("browser", step=step, desktops=n, pss_kib=sum(check["pss_kib"].values()),
                               pressure=status["high"]-before["high"])
             row["trace"] = meter.interval(snap, check, meter.cpu()-cpu, time.monotonic()-start)
+            # Account for deferred CPU and collection separately. Leave the
+            # pages, Python variables, driver and existing pressure in place.
+            row["phase"] = "quiet"
+            start = time.monotonic()
+            cpu = meter.cpu()
+            await asyncio.sleep(QUIET)
+            end = meter.cpu()
+            duration = time.monotonic() - start
+            retained = meter.snapshot(threads, groups)
+            check_snapshot(retained, n)
+            row.update(retained=retained, quiet=meter.interval(check, retained, end-cpu, duration))
             row["phase"] = "state"
             for i, s in enumerate(sessions):
                 value = await lab.ask(s, """
@@ -204,13 +215,15 @@ log('ok' if not crashes and len(ctx.pages) == 3 else 'lost')
                 require(after["high"] > before["high"] and after["some_us"] > before["some_us"], "no pressure")
         row["phase"] = "teardown"
         closing = time.monotonic()
+        teardown_cpu = meter.cpu()
     row["disconnect_ms"] = elapsed(closing)
     row["stop_ms"] = []
     for thread in threads:
         start = time.monotonic()
         lab.stop(thread)
         row["stop_ms"].append(elapsed(start))
-    row.update(disk_after=meter.disk(threads), host_after=meter.memory(), phase="done")
+    row.update(teardown_cpu_s=meter.cpu()-teardown_cpu, teardown_peak_bytes=meter.counters()["slice_peak_bytes"],
+               disk_after=meter.disk(threads), host_after=meter.memory(), phase="done")
 
 
 async def test(lab):
