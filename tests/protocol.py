@@ -354,7 +354,14 @@ def test_chrome_deadline():
           patch.object(server, "read_chrome_endpoint") as endpoint):
         clock.monotonic.side_effect = [0, 9]
         endpoint.side_effect = [None, "ws://ready"]
-        assert server.chrome_endpoint() == "ws://ready"
+        assert server.chrome_endpoint() == ("ws://ready", 0)
+
+        with (patch.object(server, "chrome_process", side_effect=[None, process, process]),
+              patch.object(server, "launch") as launch):
+            clock.monotonic.side_effect = [0, .1, .6]
+            endpoint.side_effect = ["ws://new"]
+            assert server.chrome_endpoint() == ("ws://new", 1.6)
+            launch.assert_called_once_with("chrome", "about:blank", wait=0)
 
         endpoint.reset_mock()
         clock.monotonic.side_effect = [0, 44, 45]

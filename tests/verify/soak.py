@@ -25,7 +25,12 @@ def handles():
 
 async def exercise(lab, thread, session, i, cycle, path):
     if cycle % 4 == 0:
-        await lab.ask(session, f"page = browser(); page.goto('data:text/html,<title>cycle-{i}</title>')")
+        result = await lab.ask(session, f"""page = browser()
+page.goto('data:text/html,<title>cycle-{i}</title><input autofocus>')
+page.locator('input').focus()
+paste_text('Zürich 東京 {i}')
+log(page.locator('input').input_value())""")
+        require(result == f"Zürich 東京 {i}", "lost first paste")
     await open_probe(lab, session, path, COLORS[i])
     verify_desktop(lab.release, thread, chrome=cycle % 4 == 0)
     # One complete inventory per restart. Verify every typed character outside the worker.
