@@ -1,0 +1,12 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','home')",
+      "pyautogui.press('down')",
+      "paste_text('kit1\\t9\\t27\\t=B2*C2\\nkit2\\t3\\t16\\t=B3*C3\\nkit3\\t2\\t38\\t=B4*C4\\nkit4\\t7\\t32\\t=B5*C5\\nkit5\\t9\\t30\\t=B6*C6\\nkit6\\t4\\t11\\t=B7*C7\\nkit7\\t7\\t42\\t=B8*C8\\nkit8\\t9\\t26\\t=B9*C9\\ntotal\\t\\t\\t=SUM(D2:D9)')",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
