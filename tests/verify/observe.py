@@ -20,15 +20,16 @@ def read_process(pid):
         return None
     pss = next(int(line.split()[1]) for line in (root / "smaps_rollup").read_text().splitlines()
                if line.startswith("Pss:"))
-    switches = 0
+    tasks = {}
     for task in (root / "task").iterdir():
         try:
-            switches += int((task / "schedstat").read_text().split()[2])
+            runtime, _, schedules = map(int, (task / "schedstat").read_text().split())
+            born = (task / "stat").read_bytes().rsplit(b") ", 1)[1].split()[19]
+            tasks[task.name] = [int(born), runtime, schedules]
         except (FileNotFoundError, ProcessLookupError):
             continue
-    # CPU ticks for this process and for children it has waited for.
-    return [int(stat[1]), int(stat[19]), pss, int(stat[11]) + int(stat[12]),
-            int(stat[13]) + int(stat[14]), switches]
+    # schedstat covers live threads. cutime/cstime adds CPU of waited-for helpers.
+    return [int(stat[1]), int(stat[19]), pss, int(stat[13]) + int(stat[14]), tasks]
 
 
 def snapshot(group):
@@ -50,6 +51,19 @@ def snapshot(group):
     return {"rows": rows, **counts}
 
 
+def take_peak(peak):
+    # Recent v2 kernels support a separate peak reset for each open file description.
+    # This does not reset the service's own peak or affect other readers.
+    try:
+        peak.seek(0)
+        value = int(peak.read())
+        peak.seek(0)
+        peak.write(b"1")
+        return value
+    except OSError:
+        return None
+
+
 def main():
     user = pwd.getpwnam("odverify")
     uid = user.pw_uid
@@ -60,7 +74,7 @@ def main():
                DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
     path = Path(f"/run/odverify-{uid}.sock")
     os.umask(0o077)
-    with socket.socket(socket.AF_UNIX) as listener:
+    with socket.socket(socket.AF_UNIX) as listener, (group / "memory.peak").open("r+b", buffering=0) as peak:
         listener.bind(str(path))
         try:
             os.chown(path, uid, user.pw_gid)
@@ -75,7 +89,9 @@ def main():
                         continue
                     with stream:
                         stream.settimeout(3)
-                        stream.sendall(json.dumps(snapshot(group)).encode())
+                        counters = snapshot(group)
+                        counters["slice_peak_bytes"] = take_peak(peak)
+                        stream.sendall(json.dumps(counters).encode())
                 return client.returncode
         finally:
             path.unlink()

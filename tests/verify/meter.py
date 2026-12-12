@@ -3,12 +3,11 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
-import re
 import socket
 import time
 
 from lab import require
-from runtime import RUN, STATE, DATA, argv, pids, unit, token
+from runtime import RUN, STATE, DATA, argv, pids, token
 
 UID = os.getuid()
 SLICE = Path(f"/sys/fs/cgroup/user.slice/user-{UID}.slice")
@@ -78,13 +77,26 @@ def role(pid, args):
     return "other"
 
 
-def snapshot(threads, groups):
+class Snapshot(dict):
+    """Serialize aggregates only. Retain process identities in memory for accurate deltas."""
+    def __init__(self, **values):
+        super().__init__(values)
+        self.tasks = {}
+        self.waited = {}
+
+
+def counters():
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(15)
         client.connect(f"/run/odverify-{UID}.sock")
         with client.makefile("rb") as stream:
             saved = json.load(stream)
     require(not saved.get("unreadable"), "PSS unavailable")
+    return saved
+
+
+def snapshot(threads, groups):
+    saved = counters()
     rows = {int(k): v for k, v in saved["rows"].items()}
     where = {pid: i for i, g in enumerate(groups) for pid in pids(g)}
     harness = pids(DRIVER)
@@ -104,9 +116,11 @@ def snapshot(threads, groups):
             require(roles.get(parent) == "front" and pid in where, "unaccounted MCP process")
             where[parent] = where[pid]
     totals = [Counter() for _ in threads]
-    by_role, counts, ticks, switches = (Counter() for _ in range(4))
+    by_role, counts = Counter(), Counter()
+    result = Snapshot(pss_kib=by_role, processes=counts, desktops=totals, host=memory(),
+                      vanished=saved.get("vanished", 0), slice_peak_bytes=saved["slice_peak_bytes"])
     for pid, kind in roles.items():
-        parent, born, pss, own_ticks, child_ticks, dispatches = rows[pid]
+        _, born, pss, child_ticks, tasks = rows[pid]
         if pid in where:
             totals[where[pid]][kind] += pss
         elif pid in harness and kind != "front":
@@ -116,10 +130,11 @@ def snapshot(threads, groups):
             kind = "shared"
         by_role[kind] += pss
         counts[kind] += 1
-        ticks[kind] += own_ticks + (child_ticks if kind in ("worker", "front") else 0)
-        switches[kind] += dispatches
-    return dict(pss_kib=by_role, processes=counts, desktops=totals, ticks=ticks, schedules=switches,
-                vanished=saved.get("vanished", 0), host=memory())
+        for tid, (created, ns, dispatches) in tasks.items():
+            result.tasks[(pid, born, tid, created, kind)] = ns, dispatches
+        if kind in OWN:
+            result.waited[(pid, born, kind)] = child_ticks
+    return result
 
 
 def difference(after, before):
@@ -127,11 +142,21 @@ def difference(after, before):
 
 
 def interval(before, after, whole, seconds):
-    delta = difference(after["ticks"], before["ticks"])
-    direct = sum(delta.get(k, 0) for k in OWN) / TICKS
-    app = sum(delta.get(k, 0) for k in APPS) / TICKS
-    return dict(seconds=seconds, cpu_s=whole, direct_cpu_s=direct, app_cpu_s=app,
-                ticks=delta, schedules=difference(after["schedules"], before["schedules"]),
+    # A Chrome thread can disappear during either window. Subtracting role totals
+    # would erase its whole lifetime and could produce negative CPU or schedules.
+    runtimes, switches = Counter(), Counter()
+    for key, (ns, count) in after.tasks.items():
+        prior_ns, prior_count = before.tasks.get(key, (0, 0))
+        require(ns >= prior_ns and count >= prior_count, "non-monotonic task counters")
+        runtimes[key[-1]] += ns - prior_ns
+        switches[key[-1]] += count - prior_count
+    waited = sum(ticks - before.waited.get(key, 0) for key, ticks in after.waited.items())
+    live = {k: v / 1e9 for k, v in runtimes.items()}
+    direct = sum(live.get(k, 0) for k in OWN)
+    app = sum(live.get(k, 0) for k in APPS)
+    return dict(seconds=seconds, cpu_s=whole, direct_cpu_s=direct + waited / TICKS, app_cpu_s=app,
+                direct_live_s=direct, waited_ticks=waited, live_cpu_s=live, schedules=switches,
+                exited_threads=len(before.tasks.keys() - after.tasks.keys()),
                 host_change=difference(after["host"], before["host"]))
 
 

@@ -3,7 +3,6 @@ import asyncio
 from contextlib import AsyncExitStack
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
@@ -12,7 +11,7 @@ from urllib.parse import quote
 from PIL import Image
 
 from isolation import COLORS, PROBE, rgb
-from lab import HOME, RESULTS, elapsed, is_active, require, run_lab, until
+from lab import HOME, RESULTS, elapsed, is_active, require, run_lab
 import meter
 from runtime import properties, unit, verify_desktop
 
@@ -112,6 +111,7 @@ async def idle(lab, threads, groups):
     end = meter.cpu()
     duration = time.monotonic() - start
     after = meter.snapshot(threads, groups)
+    after["pre_idle_peak_bytes"] = before["slice_peak_bytes"]
     return after, meter.interval(before, after, end - cpu, duration)
 
 
@@ -146,6 +146,7 @@ async def sample(lab, threads, mode, returning, row):
     row.update(count=count, mode=mode, returning=returning, disk_before=meter.disk(threads),
                host_before=meter.memory(), phase="start", starts=[])
     lab.event(mode, count=count, returning=int(returning))
+    meter.counters()  # sample boundary, reset this observer's slice peak
     started = time.monotonic()
     initial_cpu = meter.cpu()
     async with AsyncExitStack() as stack:
@@ -197,6 +198,7 @@ async def sample(lab, threads, mode, returning, row):
         for service in row["service"]:
             require(service["events"]["oom_kill"] == 0, "OOM")
         closed = time.monotonic()
+        teardown_cpu = meter.cpu()
     row["disconnect_ms"] = elapsed(closed)
     pending = threads.copy()
     times = []
@@ -208,7 +210,8 @@ async def sample(lab, threads, mode, returning, row):
         lab.command(t, "stop")
         times.append(elapsed(start))
         lab.stopped(t)
-    row.update(stop_ms=times, disk_after=meter.disk(threads), host_after=meter.memory(), phase="done")
+    row.update(stop_ms=times, teardown_cpu_s=meter.cpu()-teardown_cpu, disk_after=meter.disk(threads),
+               teardown_peak_bytes=meter.counters()["slice_peak_bytes"], host_after=meter.memory(), phase="done")
     lab.event("sample-ok", cold_ms=round(row["starts"][0]["cold_ms"]), stop_ms=round(times[-1]))
 
 
@@ -224,6 +227,10 @@ async def test(lab):
                 try:
                     await sample(lab, threads, mode, returning, row)
                     row["success"] = True
+                except BaseException as exc:
+                    from lab import leaves
+                    row.update(failures=[type(f).__name__ for f in leaves(exc)], failed_at_ms=elapsed(lab.start))
+                    raise
                 finally:
                     with (RESULTS / "metrics.jsonl").open("a") as log:
                         print(json.dumps(row, separators=(",", ":")), file=log)
