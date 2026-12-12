@@ -1,0 +1,42 @@
+{
+  "office": {
+    "calls": [
+      "paste_text('item\\tqty\\trate\\tcost\\nkit1\\t5\\t19\\t=B2*C2\\nkit2\\t3\\t49\\t=B3*C3\\nkit3\\t5\\t29\\t=B4*C4\\nkit4\\t9\\t48\\t=B5*C5\\nkit5\\t2\\t21\\t=B6*C6\\nkit6\\t2\\t41\\t=B7*C7\\nkit7\\t8\\t36\\t=B8*C8\\nkit8\\t9\\t13\\t=B9*C9\\ntotal\\t\\t\\t=SUM(D2:D9)')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "form": {
+    "calls": [
+      "page.get_by_role('button', name='Submit order').click()\nlog(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('checkbox',name='Confirm').check(); log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.write('32',interval=0.015); pyautogui.press('*'); pyautogui.write('19',interval=0.015); pyautogui.press('enter'); log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "paste_text('Revisión 206 — 東京\\nreplace me')",
+      "log(ui(max_lines=250))",
+      "pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(windows()); log(ui(max_lines=250))",
+      "pyautogui.hotkey('ctrl','end'); pyautogui.hotkey('shift','home'); paste_text('Zürich · λ · résumé\\nline 1 stock 623 units\\nline 2 stock 245 units\\nline 3 stock 346 units\\nline 4 stock 371 units\\nline 5 stock 329 units\\nline 6 stock 669 units\\nline 7 stock 446 units\\nline 8 stock 599 units\\nline 9 stock 261 units\\nline 10 stock 966 units'); log(ui(max_lines=250)); pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  }
+}
