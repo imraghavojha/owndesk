@@ -23,6 +23,7 @@ grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" AGENTS.md
 tests/lifecycle.sh
 "$venv/bin/python" -B tests/verify/check_counters.py
+"$venv/bin/python" -B tests/verify/check_grading.py
 python3 tests/verify/model.py --count 1000
 python3 tests/verify/model.py --cli --count 3 --mutations
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py

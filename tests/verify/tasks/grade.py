@@ -1,7 +1,6 @@
 """Out-of-worker oracles. No model output, claimed paths, success flags or client screenshots as evidence."""
 from dataclasses import dataclass
 from io import BytesIO
-from pathlib import Path
 import re
 import subprocess
 import xml.etree.ElementTree as ET
@@ -40,6 +39,7 @@ class Cell:
 
 
 def sheet(path):
+    need(path.is_file() and not path.is_symlink() and 0 < path.stat().st_size < 5_000_000)
     with ZipFile(path) as saved:
         need(saved.getinfo("content.xml").file_size < 2_000_000)
         root = ET.fromstring(saved.read("content.xml"))
@@ -53,8 +53,9 @@ def sheet(path):
         for item in row.findall(table + "table-cell"):
             number = item.get(office + "value")
             value = number if number is not None else "".join(item.itertext())
-            formula = item.get(table + "formula", "")
-            cell = Cell(value, formula.upper().replace(".", "").replace("[", "").replace("]", ""))
+            # Keep reference syntax intact. Punctuation inside a number is significant.
+            formula = item.get(table + "formula", "").upper()
+            cell = Cell(value, formula)
             cells.extend([cell] * min(8, int(item.get(table + "number-columns-repeated", "1"))))
         while cells and cells[-1] == Cell("", ""):
             cells.pop()
@@ -76,8 +77,9 @@ def expected_sheet(items):
 def cells(rows, items):
     need([[c.value for c in line] for line in rows] == expected_sheet(items))
     for n, row in enumerate(rows[1:-1], 2):
-        need(row[-1].formula == f"OF:=B{n}*C{n}")
-    need(rows[-1][-1].formula == f"OF:=SUM(D2:D{len(items)+1})")
+        need(row[-1].formula == f"OF:=[.B{n}]*[.C{n}]")
+    need(rows[-1][-1].formula == f"OF:=SUM([.D2:.D{len(items)+1}])")
+    need(not any(c.formula for row in rows for c in row[:-1]))
 
 
 def visible(words, pixels, expected):
@@ -133,6 +135,9 @@ def challenge_office(rows, words, pixels, items):
     # Keep every cached value correct but hardcode the answer. Also preserve a perfect PDF text layer.
     wrong = [r.copy() for r in rows]
     wrong[-1][-1] = Cell(rows[-1][-1].value, "")
+    reject(cells, wrong, items)
+    wrong[-1] = rows[-1]
+    wrong[1][-1] = Cell(rows[1][-1].value, "OF:=[.B2]*[.C3]")
     reject(cells, wrong, items)
     expected = expected_sheet(items)
     reject(visible, words, Image.new("L", pixels.size, "white"), expected)

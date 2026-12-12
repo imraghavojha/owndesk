@@ -28,14 +28,22 @@ def call(node, launches, url):
     if target == "launch":
         allow(args in launches and kw in ({}, {"wait": 0}))
         return 1
-    if target in {"windows", "ui", "view"}:
+    if target == "windows":
+        allow(not kw and not args)
+        return 0
+    if target == "ui":
         allow(not kw.keys() - {"max_lines"} and len(args) <= 1)
+        allow(type(kw.get("max_lines", 1)) is int and 1 <= kw.get("max_lines", 1) <= 500)
+        return 0
+    if target == "view":
+        allow(not kw and args in ((), (0,)))
         return 0
     if target == "paste_text":
         allow(len(args) == 1 and type(args[0]) is str and not kw)
         return 1
     if target in {"pyautogui.write", "pyautogui.hotkey", "pyautogui.press", "pyautogui.click"}:
-        allow(not kw.keys() - {"interval"} and 0 <= kw.get("interval", 0) <= .5 and 1 <= len(args) <= 4)
+        allow(not kw.keys() - {"interval"} and type(kw.get("interval", 0)) in (int, float))
+        allow(0 <= kw.get("interval", 0) <= .5 and 1 <= len(args) <= 4)
         if target == "pyautogui.click":
             allow(len(args) == 2 and all(type(a) is int for a in args)
                   and 0 <= args[0] < 1280 and 0 <= args[1] < 800)
@@ -45,12 +53,15 @@ def call(node, launches, url):
                 allow(len(args) == 1)
                 return len(args[0])
             keys = tuple(key.lower() for key in args)
-            allow(not {"win", "winleft", "winright", "super", "command", "f2", "f12", "browserhome"} & set(keys))
-            allow("alt" not in keys or keys == ("alt", "tab"))
-            allow("ctrl" not in keys or keys in {("ctrl", key) for key in
-                  ("s", "a", "v", "c", "x", "end", "home", "l", "z", "right", "left", "w")})
+            allow((len(keys) == 1 and (len(keys[0]) == 1 or keys[0] in (
+                "backspace", "delete", "down", "end", "enter", "esc", "home", "left", "right", "space",
+                "tab", "up"))) or keys == ("alt", "tab") or
+                (len(keys) == 2 and keys[0] == "shift" and keys[1] in ("home", "end", "left", "right", "tab")) or
+                (len(keys) == 2 and keys[0] == "ctrl" and keys[1] in (
+                    "s", "a", "v", "c", "x", "end", "home", "z", "right", "left", "w")))
         return 1
     allow(url)
+    # The web view is confined to the assigned loopback page.
     if target == "page.goto":
         allow(args == (url,) and not kw)
         return 1
@@ -69,8 +80,12 @@ def call(node, launches, url):
 
 
 def audit(code, launches, url):
-    allow(0 < len(code) <= 16384)
-    tree = ast.parse(code)
+    allow(isinstance(code, str) and 0 < len(code) <= 16384)
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError):
+        raise Bypass("Expected valid GUI actions.") from None
+    allow(0 < len(tree.body) <= 80)
     actions = 0
     for line in tree.body:
         if isinstance(line, ast.Assign):

@@ -118,7 +118,6 @@ async def calc(driver, x, y):
     await driver.launch(("galculator",), "galculator")
     await driver.send("\n".join([write(x), key("*"), write(y), key("enter")]))
     await driver.focus("galculator")
-    await driver.key("ctrl", "c")
 
 
 async def multi(driver, fields, path):
@@ -186,11 +185,24 @@ async def office(driver, path, items):
     await until(lambda: path.with_suffix(".pdf").exists())
 
 
-def clipboard(lab, thread):
+def calculator_value(lab, thread):
+    # Replace any supplied clipboard text and request a new copy from the real calculator.
+    # A claimed result, stale clipboard or another app must never earn credit.
     raw = subprocess.check_output([lab.cli, "_env"], env=dict(os.environ, AGENT_DESKTOP_ID=thread), timeout=10)
     env = dict(x.split(b"=", 1) for x in raw.split(b"\0") if x)
-    return subprocess.check_output(["xclip", "-o", "-selection", "clipboard"], env=env,
-                                   stderr=subprocess.DEVNULL, timeout=4, text=True)
+    pid = int(subprocess.check_output(["xdotool", "getactivewindow", "getwindowpid"], env=env, timeout=4))
+    require(pid in pids(lab.observe(thread)) and Path(f"/proc/{pid}/exe").samefile("/usr/bin/galculator"),
+            "calculator missing or obscured")
+    subprocess.run(["xclip", "-selection", "clipboard"], input=b"ungraded", stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, check=True, env=env, timeout=4)
+    subprocess.run(["xdotool", "key", "ctrl+c"], env=env, check=True, timeout=4)
+    deadline = time.monotonic()+2
+    while True:
+        value = subprocess.check_output(["xclip", "-o", "-selection", "clipboard"], env=env,
+                                        stderr=subprocess.DEVNULL, timeout=4, text=True)
+        if value != "ungraded" or time.monotonic() > deadline:
+            return value
+        time.sleep(.04)
 
 
 def inputs(task, seed, root):
@@ -244,14 +256,16 @@ async def case(lab, task, seed, site):
             grade.reject(grade.submitted, records + records, fields)
             grade.reject(grade.submitted, [dict(records[0], delivery=["Bus"])], fields)
         if task == "calculator":
-            result = clipboard(lab, thread)
+            result = calculator_value(lab, thread)
             grade.calculator(result, x, y)
             grade.reject(grade.calculator, str(x*y + 1), x, y)
         if task in ("unicode", "multi", "recovery"):
             expected = "order " + receipt if task == "multi" else "\n".join(lines)
             await until(lambda: path.stat().st_size > 0)
             grade.note(path, expected)
-            grade.reject(grade.note, path, expected[:-1])
+            incomplete = root / "truncated.txt"
+            incomplete.write_text(expected[:-1] + "\n")
+            grade.reject(grade.note, incomplete, expected)
         if task == "office":
             rows = grade.sheet(path)
             grade.cells(rows, items)

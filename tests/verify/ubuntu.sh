@@ -25,7 +25,7 @@ if [[ ${1:-installed} != fast ]]; then
     desktop=(xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar
              tigervnc-standalone-server novnc websockify iproute2 dconf-cli
              xdotool wmctrl x11-utils imagemagick ffmpeg galculator mousepad
-             libreoffice-calc libreoffice-gtk3 fonts-liberation fonts-noto-cjk poppler-utils tesseract-ocr)
+             libreoffice-calc libreoffice-gtk3 fonts-liberation fonts-noto-cjk poppler-utils)
 fi
 # Runner images include unrelated third-party package feeds. Use the signed Ubuntu archive only.
 sources=/etc/apt/sources.list.d/ubuntu.sources
