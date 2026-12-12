@@ -1,6 +1,7 @@
 """Interleave real commands on disposable services. Signal only a validated member via its pidfd."""
 import asyncio
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import re
@@ -73,6 +74,67 @@ log(owner.pid)"""))
         await until(lambda: b.read_text() == "retry")
         await lab.ask(session, "assert subprocess.check_output(['xclip','-o','-selection','clipboard']) == b'synthetic'")
     lab.stop(t)
+
+
+async def delayed_paste(lab):
+    # A browser can request CLIPBOARD before running the page's paste handlers
+    # and check its sequence number again after the last callback returns.
+    t = lab.new("delayed")
+    async with lab.connect(t) as session:
+        await lab.ask(session, """p = browser()
+import json
+clip = ['xclip', '-selection', 'clipboard']
+subprocess.run(clip, input=b'previous', check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+limit = time.monotonic() + 2
+while subprocess.run(clip+['-o'], capture_output=True).stdout != b'previous':
+    if time.monotonic() >= limit:
+        raise TimeoutError()
+    time.sleep(.02)
+p.set_content('<input><div contenteditable></div>')
+p.bring_to_front()
+p.evaluate('''() => {
+  for (const type of ['keydown','paste','beforeinput','input']) {
+    addEventListener(type, e => {
+      if (!e.isTrusted || (type === 'keydown' && e.key !== 'v')) return
+      counts[type]++
+      if (stage === 'read' && type === 'paste') e.clipboardData.getData('text/plain')
+      if (type === stage || (stage === 'read' && type === 'paste')) {
+        const end = performance.now() + 600
+        while (performance.now() < end) {}
+      }
+    }, true)
+  }
+}''')""")
+        verify_desktop(lab.release, t, chrome=True)
+        lab.observe(t)
+        failures = 0
+        for i, stage in enumerate(("keydown", "paste", "beforeinput", "read", "rich", "limited")):
+            facts = await lab.ask(session, f"""
+stage = {stage!r}
+field = p.locator('div' if stage == 'rich' else 'input')
+field.fill('')
+field.focus()
+p.evaluate('''stage => {{
+  window.counts = {{keydown:0,paste:0,beforeinput:0,input:0}}
+  window.stage = stage
+  if (stage === 'limited') document.querySelector('input').maxLength = 2
+}}''', stage)
+marker = 'é東京' + str({i})
+start = time.monotonic()
+paste_text(marker)
+ms = round((time.monotonic() - start)*1000)
+value = field.inner_text() if stage == 'rich' else field.input_value()
+restored = subprocess.check_output(clip + ['-o']) == b'previous'
+expected = marker[:2] if stage == 'limited' else marker
+log(json.dumps([ms, value == expected, value == 'previous', restored,
+                *p.evaluate('() => Object.values(counts)')]))""")
+            ms, exact, old, restored, *events = json.loads(facts)
+            ok = exact and restored and not old and events == [1, 1, 1, 1]
+            lab.event("delayed-input", case=i, ms=ms, exact=int(exact), old=int(old), restored=int(restored),
+                      down=events[0], paste=events[1], before=events[2], entered=events[3])
+            failures += int(not ok)
+    lab.stop(t)
+    require(not failures, "incorrect or repeated browser paste")
 
 
 async def recording(lab):
@@ -491,7 +553,8 @@ log(len(crashes))
 
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, calc_import, calc_saved, tabs):
+    for scenario in (focus, delayed_paste, recording, destination, seeding, stale, routing, reaping, xcrash,
+                     calc, calc_import, calc_saved, tabs):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
