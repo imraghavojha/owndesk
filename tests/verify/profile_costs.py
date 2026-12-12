@@ -1,0 +1,150 @@
+"""Instrument an installed release separately from comparisons. Record only costs and source coordinates."""
+from collections import Counter, defaultdict
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import time
+
+from lab import HOME, RESULTS, elapsed, require, run_lab
+from meter import TICKS, role
+from runtime import argv, ctl, pids, verify_desktop
+
+COORD = HOME / "coordinates"
+
+
+@contextmanager
+def coordinates():
+    os.environ["BASH_ENV"] = str(Path(__file__).with_name("timing.sh"))
+    ctl("set-environment", f"BASH_ENV={os.environ['BASH_ENV']}")
+    try:
+        yield
+    finally:
+        ctl("unset-environment", "BASH_ENV")
+        del os.environ["BASH_ENV"]
+
+
+def cost():
+    # Intervals overlap in nested shell functions. Use inclusive times to locate waits, never add them.
+    times = defaultdict(list)
+    previous = {}
+    for line in COORD.read_text().splitlines():
+        if not re.fullmatch(r"[0-9.]+ \d+ [a-z.-]+ [a-z_]+ \d+", line):
+            continue
+        stamp, pid, source, func, n = line.split()
+        if source not in ("agent-desktop", "session", "common.sh", "chrome-launch", "handoff.sh"):
+            continue
+        if pid in previous:
+            then, label = previous[pid]
+            times[label].append((float(stamp)-then)*1000)
+        previous[pid] = float(stamp), f"{source}/{func}/{n}"
+    require(len(times) >= 50, "trace missing")
+    return {k: [len(v), round(sum(v), 3), round(max(v), 3)]
+            for k, v in sorted(times.items(), key=lambda item: -sum(item[1]))[:55]}
+
+
+def mappings(pid):
+    """Distinguish anonymous retention from shared objects, fonts and file-backed data."""
+    maps = Counter()
+    for line in Path(f"/proc/{pid}/smaps").read_text().splitlines():
+        if re.match(r"[a-f0-9]+-", line):
+            fields = line.split(maxsplit=5)
+            path = fields[5] if len(fields) > 5 else ""
+            name = path.split("/")[-1]
+            if not path or path.startswith("["):
+                bucket = "anonymous"
+            elif "font" in path.lower() or name.endswith((".otf", ".ttf", ".ttc")):
+                bucket = "font"
+            elif "icon" in path:
+                bucket = "icon"
+            elif path.startswith(("/usr/lib/", "/usr/bin/", "/opt/google/")) and re.fullmatch(r"[A-Za-z0-9.+_-]+", name):
+                bucket = name
+            else:
+                bucket = "file"
+        elif line.startswith("Pss:"):
+            maps[bucket] += int(line.split()[1])
+    return dict(maps.most_common(12))
+
+
+def tree(lab, group, start):
+    result = []
+    for pid in pids(group):
+        try:
+            proc = Path(f"/proc/{pid}")
+            stat = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+            kind = role(pid, argv(pid))
+            info = dict(role=kind, start_ms=round((int(stat[19])/TICKS - start)*1000),
+                        cpu_ms=round((int(stat[11])+int(stat[12]))*1000/TICKS))
+            if kind in ("xfce4-session", "Xtigervnc", "playwright", "worker", "launcher", "xfwm4"):
+                info["pss_kib"] = mappings(pid)
+            if kind == "worker":
+                info["front_pss_kib"] = mappings(int(stat[1]))
+            result.append(info)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return sorted(result, key=lambda row: row["start_ms"])
+
+
+MICRO = """
+import json, io, time, statistics, os
+from PIL import Image
+def measure(f, repeats=8):
+    times = []
+    for _ in range(repeats):
+        start = time.process_time_ns(), time.perf_counter_ns()
+        f()
+        times.append(((time.process_time_ns()-start[0])/1e6,(time.perf_counter_ns()-start[1])/1e6))
+    return [round(statistics.median(col),3) for col in zip(*times)]
+def png(level):
+    f = io.BytesIO()
+    img.save(f, 'PNG', compress_level=level)
+    return f.getbuffer().nbytes
+img = screenshot()
+log(json.dumps(dict(windows=measure(windows), ui=measure(ui,4),
+                    pixel=measure(lambda:pyautogui.pixel(640,450)), screen=measure(screenshot),
+                    copy=measure(img.tobytes), png6=measure(lambda:png(6)), png1=measure(lambda:png(1)),
+                    bytes6=png(6), bytes1=png(1))))
+"""
+
+
+async def test(lab):
+    report = {}
+    t = lab.new("profile")
+    with coordinates():
+        for mode in ("fresh", "returning"):
+            COORD.write_text("")
+            report[mode] = item = {}
+            started = time.clock_gettime(time.CLOCK_BOOTTIME)
+            start = time.monotonic()
+            async with lab.connect(t) as session:
+                item["connected_ms"] = elapsed(start)
+                require(await lab.ask(session, "log(windows())") == "No app windows.", "unexpected window")
+                item["ready_ms"] = elapsed(start)
+                verify_desktop(lab.release, t)
+                group = lab.observe(t)
+                item["startup"] = tree(lab, group, started)
+                item["guard_ms"] = []
+                for _ in range(10):
+                    tick = time.monotonic()
+                    await lab.ask(session, "log(1)")
+                    item["guard_ms"].append(elapsed(tick))
+                title = await lab.ask(session, "log(launch('galculator'))")
+                require("Galculator" in title, "did not launch")
+                item["native"] = json.loads(await lab.ask(session, MICRO))
+                tick = time.monotonic()
+                await lab.ask(session, """p=browser(); p.goto('data:text/html,<title>check</title><input autofocus>')
+p.locator('input').focus(); paste_text('東京')
+p.wait_for_function("document.querySelector('input').value == '東京'")""")
+                item["browser_ms"] = elapsed(tick)
+                item["chrome"] = json.loads(await lab.ask(session, MICRO))
+                item["browser_tree"] = tree(lab, group, started)
+            lab.stop(t)
+            item["shell_ms"] = cost()
+            lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
+    with (RESULTS / "profile.jsonl").open("a") as stream:
+        print(json.dumps(dict(sha=lab.release.name, costs=report)), file=stream)
+
+
+if __name__ == "__main__":
+    run_lab(test, "profile")

@@ -46,7 +46,7 @@ revision=$(git rev-parse HEAD)
 checkout=$PWD
 cd /
 "${as_user[@]}" id
-case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare) ;; *) exit 2 ;; esac
+case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile) ;; *) exit 2 ;; esac
 "${as_user[@]}" mkdir -p "$home/.config/systemd/user"
 "${as_user[@]}" tee "$home/.config/systemd/user/verify.service" >/dev/null <<UNIT
 [Service]
@@ -60,7 +60,7 @@ UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
 case ${1:-installed} in
-    baseline|pair|compare)
+    baseline|pair|compare|profile)
         cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
         sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
         sudo /usr/bin/python3 -I "$checkout/tests/verify/observe.py" || result=$? ;;
@@ -70,7 +70,7 @@ esac
 if "${as_user[@]}" test -d "$home/results"; then
     mkdir -p "$checkout/reports"
     # Fixed allowlist. Nothing from the user journal, runtime, browser data or evidence directories.
-    for name in isolation.json profiles.json faults.json soak.json gui.json metrics.jsonl \
+    for name in isolation.json profiles.json faults.json soak.json gui.json metrics.jsonl profile.jsonl \
             {form,calculator,unicode,multi,recovery,office}.png; do
         file=$home/results/$name
         if "${as_user[@]}" test -f "$file" && ! "${as_user[@]}" test -L "$file"; then

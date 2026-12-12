@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, faults, soak, extended, all, baseline, pair, compare]
+        options: [installed, isolation, profiles, gui, faults, soak, extended, all, baseline, pair, compare, profile]
         default: installed
         required: true
 permissions:
@@ -32,6 +32,7 @@ jobs:
             inputs.suite && format('["{0}"]', inputs.suite) ||
             contains(github.event.head_commit.message, '[extended]') && '["extended","faults"]' ||
             contains(github.event.head_commit.message, '[soak]') && '["soak"]' ||
+            contains(github.event.head_commit.message, '[profile]') && '["profile"]' ||
             contains(github.event.head_commit.message, '[baseline]') && '["baseline"]' ||
             contains(github.event.head_commit.message, '[pair]') && '["pair"]' ||
             contains(github.event.head_commit.message, '[compare]') && '["compare"]' ||
