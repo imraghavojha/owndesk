@@ -119,7 +119,34 @@ def restore_clipboard(entries):
         raise
 
 
-def wait_for_paste(temporary):
+def monitor():
+    import dbus
+    import dbus.mainloop.glib
+    from gi.repository import GLib
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    session = dbus.SessionBus()
+    address = session.call_blocking("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
+                                    "GetAddress", "", (), timeout=.3)
+    bus=dbus.bus.BusConnection(address)
+    start=time.monotonic()
+    received=[]
+    def handle(*args, member=None):
+        typ=args[0] if args else ""
+        if member in ("TextChanged","TextCaretMoved","TextSelectionChanged","PropertyChange"):
+            received.append([round((time.monotonic()-start)*1000),member,typ.startswith("insert"),int(args[2])])
+    bus.add_signal_receiver(handle, dbus_interface="org.a11y.atspi.Event.Object",member_keyword="member")
+    registry="org.a11y.atspi.Registry"
+    bus.call_blocking(registry,"/org/a11y/atspi/registry",registry,"RegisterEvent","sass",("Object:TextChanged",[], ""),timeout=.5)
+    def finish(connection=bus):
+        ctx=GLib.MainContext.default()
+        for i in range(200):
+            if not ctx.iteration(False):
+                break
+        return received[:30]
+    return finish
+
+
+def wait_for_paste(temporary, events):
     start=time.monotonic()
     times=[]
     deadline = start + 5
@@ -132,7 +159,7 @@ def wait_for_paste(temporary):
             if received:
                 import json
                 from pathlib import Path
-                (Path.home() / "conversions").write_text(json.dumps(times))
+                (Path.home() / "conversions").write_text(json.dumps([times,events()]))
                 return
             break
         chunk = os.read(temporary.stderr.fileno(), 4096)
@@ -154,6 +181,7 @@ def paste(text):
     wm_class = subprocess.check_output(["xprop", "-id", window, "WM_CLASS"]).decode(errors="replace")
     classes = {name.lower() for name in re.findall(r'"([^"]+)"', wm_class)}
     chord = "Ctrl+Shift+v" if classes & TERMINALS else "Ctrl+v"
+    events=monitor()
     previous = clipboard_owner()
     saved = save_clipboard() if previous else []
     if clipboard_owner() != previous:
@@ -175,7 +203,7 @@ def paste(text):
             if subprocess.check_output(["xdotool", "getactivewindow"]).strip() != window:
                 raise RuntimeError("The focused window changed. Check the foreground before retrying the paste.")
             subprocess.run(["xdotool", "key", "--clearmodifiers", chord], check=True)
-            wait_for_paste(temporary)
+            wait_for_paste(temporary,events)
         finally:
             if temporary.poll() is None:
                 temporary.kill()
