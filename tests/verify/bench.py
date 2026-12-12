@@ -3,6 +3,8 @@ import asyncio
 from contextlib import AsyncExitStack
 import json
 import os
+from pathlib import Path
+import platform
 import subprocess
 import sys
 import time
@@ -217,15 +219,30 @@ async def sample(lab, threads, mode, returning, row):
     lab.event("sample-ok", cold_ms=round(row["starts"][0]["cold_ms"]), stop_ms=round(times[-1]))
 
 
+def environment():
+    packages = subprocess.check_output([
+        "dpkg-query", "-W", "tigervnc-standalone-server", "xfce4-session", "xfwm4", "google-chrome-stable",
+        "libreoffice-calc", "python3", "systemd", "libgtk-3-0t64",
+    ], text=True)
+    cpu = next(line.split(":", 1)[1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
+               if line.startswith("model name"))
+    quota, period = (meter.SLICE / "cpu.max").read_text().split()
+    require(int(quota) == 2 * int(period), "unconstrained slice")
+    return dict(cpu=cpu, cores=sorted(os.sched_getaffinity(0)), quota=int(quota), period=int(period),
+                kernel=platform.release(), versions=dict(line.split() for line in packages.splitlines()),
+                host_kib=meter.fields(Path("/proc/meminfo"))["MemTotal:"])
+
+
 async def test(lab):
     revision, arm, repeat, plan = sys.argv[2:6]
     require(len(os.sched_getaffinity(0)) == 2, "expected two CPUs")
+    runner = environment()
     for n in [1, 2, 4] if plan == "compare" else [1]:
         for mode in ("bare", "idle", "native", "chrome"):
             threads = [lab.new("perf") for _ in range(n)]
             for returning in ([False, True] if mode != "bare" or plan == "compare" else [False]):
                 row = dict(revision=revision, arm=arm, repeat=int(repeat), settle_s=SETTLE, idle_s=IDLE,
-                           hz=meter.TICKS, cores=sorted(os.sched_getaffinity(0)), success=False)
+                           hz=meter.TICKS, cores=runner["cores"], runner=runner, plan=plan, success=False)
                 try:
                     await sample(lab, threads, mode, returning, row)
                     row["success"] = True

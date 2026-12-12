@@ -4,6 +4,7 @@ set -euo pipefail
 [[ $(cat /proc/self/cgroup) == *"/user@$UID.service/"* && ! -e $HOME/.local/share/agent-desktop ]]
 if [[ $3 != suite ]]; then export VERIFY_TASK=$3; fi
 export VERIFY_SEED=$4
+first=$5
 id
 cat /proc/self/cgroup
 stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"
@@ -31,7 +32,8 @@ measure() {
     local plan=$1 base=7235f46117b46d11222d0162d95fe602c10c90d2 src label round
     git worktree add --detach "$HOME/original" "$base"
     cat "/sys/fs/cgroup/user.slice/user-$UID.slice/"{cpu.max,cpuset.cpus.effective}
-    local order=(A B B A)
+    local order=(A B A B)
+    if [[ $first == candidate ]]; then order=(B A B A); fi
     if [[ $plan == profile ]]; then order=(A B); fi
     if [[ $plan == baseline ]]; then order=(A); fi
     for round in "${!order[@]}"; do

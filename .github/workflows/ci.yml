@@ -9,6 +9,11 @@ on:
         options: [installed, isolation, profiles, gui, faults, soak, extended, all, baseline, pair, compare, profile]
         default: installed
         required: true
+      order:
+        description: First release for matched runs
+        type: choice
+        options: [original, candidate]
+        default: original
       task:
         description: Replay just this GUI task
         type: choice
@@ -48,9 +53,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: tests/verify/ubuntu.sh "$SUITE" "$TASK" "$SEED"
+      - run: tests/verify/ubuntu.sh "$SUITE" "$TASK" "$SEED" "$ORDER"
         env:
           SUITE: ${{ matrix.suite }}
+          ORDER: ${{ inputs.order }}
           TASK: ${{ inputs.task }}
           SEED: ${{ inputs.seed }}
       - uses: actions/upload-artifact@v6
