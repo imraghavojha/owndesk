@@ -109,11 +109,13 @@ seed, shortcuts = helper["seed"], helper["shortcuts"]
 target = Path(sys.argv[1]) / "xfwm4.xml"
 defaults = target.with_name("defaults")
 defaults.write_text("theme=Private & Blue\nframe_opacity=95\nshow_dock_shadow=true\n"
+                    "title_shadow_active=false\nplacement_ratio=20\nshadow_delta_y=-3\n"
                     "use_compositing=true\nworkspace_count=4\nextra=ignored\n")
 template = Path("config/xfce/xfwm4.xml")
 seed(template, target, defaults, ["config/session-config"])
 assert {p.get("name"): (p.get("type"), p.get("value")) for p in ET.parse(target).findall("property/property")} == {
     "theme": ("string", "Private & Blue"), "frame_opacity": ("int", "95"), "show_dock_shadow": ("bool", "true"),
+    "title_shadow_active": ("string", "false"), "shadow_delta_y": ("int", "-3"),
     "use_compositing": ("bool", "false"), "workspace_count": ("int", "1"),
 }
 target.write_text("existing preferences")

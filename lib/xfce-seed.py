@@ -38,11 +38,32 @@ def shortcuts(target, roots):
 
 
 # xfwm4 4.18 settings.c connects its property-changed handler before loading
-# the defaults. Each of these properties calls reloadScreenSettings again.
+# the defaults. Seed only known settings with their actual xfconf types.
+# Some values that look like booleans (e.g. title_shadow_active) are strings.
 TYPES = {
-    "string": {"theme", "button_layout", "title_alignment", "title_font", "double_click_action", "easy_click"},
-    "int": {"frame_opacity", "inactive_opacity", "popup_opacity"},
-    "bool": {"borderless_maximize", "titleless_maximize", "show_dock_shadow", "show_frame_shadow", "show_popup_shadow"},
+    "string": {
+        "activate_action", "button_layout", "double_click_action", "easy_click", "placement_mode", "theme",
+        "title_alignment", "title_font", "title_shadow_active", "title_shadow_inactive", "vblank_mode",
+    },
+    "bool": {
+        "borderless_maximize", "box_move", "box_resize", "click_to_focus", "cycle_apps_only",
+        "cycle_draw_frame", "cycle_hidden", "cycle_minimized", "cycle_minimum", "cycle_preview",
+        "cycle_raise", "cycle_workspaces", "focus_hint", "focus_new", "full_width_title",
+        "horiz_scroll_opacity", "mousewheel_rollup", "prevent_focus_stealing", "raise_on_click",
+        "raise_on_focus", "raise_with_any_button", "repeat_urgent_blink", "scroll_workspaces",
+        "show_app_icon", "show_dock_shadow", "show_frame_shadow", "show_popup_shadow", "snap_resist",
+        "snap_to_border", "snap_to_windows", "tile_on_move", "titleless_maximize", "toggle_workspaces",
+        "unredirect_overlays", "urgent_blink", "use_compositing", "wrap_cycle", "wrap_layout",
+        "wrap_windows", "wrap_workspaces", "zoom_desktop", "zoom_pointer",
+    },
+    "int": {
+        "button_offset", "button_spacing", "cycle_tabwin_mode", "double_click_distance", "double_click_time",
+        "focus_delay", "frame_border_top", "frame_opacity", "inactive_opacity", "maximized_offset",
+        "move_opacity", "placement_ratio", "popup_opacity", "raise_delay", "resize_opacity",
+        "shadow_delta_height", "shadow_delta_width", "shadow_delta_x", "shadow_delta_y", "shadow_opacity",
+        "snap_width", "title_horizontal_offset", "title_vertical_offset_active",
+        "title_vertical_offset_inactive", "workspace_count", "wrap_resistance",
+    },
 }
 
 
