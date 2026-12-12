@@ -33,8 +33,11 @@ def pressure(group, high):
     maximum = group / "memory.swap.max"
     require(maximum.read_text().strip() == "max" and counters(group)["swap"] == 0, "swap already used")
     try:
-        ctl("set-property", "--runtime", name, f"MemoryHigh={high}", "MemorySwapMax=0")
+        ctl("set-property", "--runtime", name, "MemorySwapMax=0")
         require(int(maximum.read_text()) == 0, "swap not disabled")
+        # Lowering memory.high can force synchronous reclaim before the next property.
+        ctl("set-property", "--runtime", name, f"MemoryHigh={high}")
+        require(int(maximum.read_text()) == 0 and counters(group)["swap"] == 0, "early swap")
         require(int((group / "memory.high").read_text()) == high, "reclaim limit not active")
         yield
     finally:
