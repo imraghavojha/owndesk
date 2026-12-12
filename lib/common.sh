@@ -101,7 +101,7 @@ desktop_stopping() {
 }
 
 stop_desktop() {
-    local invocation properties
+    local invocation properties tick
     invocation=$(userctl show -p InvocationID --value "$unit")
     userctl stop --no-block "$unit"
     # live_desktops counts the unit until systemd finishes deactivation.
@@ -114,7 +114,12 @@ stop_desktop() {
             *) return 0 ;; # Another caller has already started a new desktop.
         esac
         [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] || die "Could not stop $unit."
-        sleep 0.2
+        # RuntimeDirectory goes away at the end of a stop. Use its removal
+        # to wake the manager check early. Another invocation may have started.
+        for ((tick=0; tick<4; tick++)); do
+            sleep 0.05
+            [[ ! -d $runtime ]] && break
+        done
     done
 }
 
