@@ -1,0 +1,8 @@
+{
+  "office": {
+    "calls": [
+      "log(windows())"
+    ],
+    "done": false
+  }
+}
