@@ -5,11 +5,13 @@ import json
 import os
 from pathlib import Path
 import re
+import resource
+import subprocess
 import time
 
 from lab import HOME, RESULTS, elapsed, require, run_lab
 from meter import TICKS, role
-from runtime import argv, ctl, pids, verify_desktop
+from runtime import DATA, argv, ctl, pids, token, verify_desktop
 
 COORD = HOME / "coordinates"
 
@@ -140,6 +142,24 @@ async def module_costs(lab, session):
     return costs
 
 
+def preference_costs(release, thread):
+    # Only this fixture's own stopped synthetic browser. Never read its content into the report.
+    path = DATA / token(thread) / "chrome/Default/Preferences"
+    rows = []
+    for _ in range(5):
+        before = path.stat()
+        consumed = resource.getrusage(resource.RUSAGE_CHILDREN)
+        start = time.monotonic()
+        subprocess.run(["python3", release / "lib/chrome-preferences.py", path], check=True, timeout=5)
+        ms = elapsed(start)
+        now = resource.getrusage(resource.RUSAGE_CHILDREN)
+        cpu = now.ru_utime + now.ru_stime - consumed.ru_utime - consumed.ru_stime
+        after = path.stat()
+        rows.append(dict(ms=ms, cpu_ms=round(1000*cpu, 3), size=after.st_size,
+                         replaced=not os.path.samestat(before, after)))
+    return rows
+
+
 async def test(lab):
     report = {}
     t = lab.new("profile")
@@ -179,6 +199,7 @@ p.wait_for_function("document.querySelector('input').value == '東京'")""")
             lab.stop(t)
             item["shell_ms"] = cost()
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
+    report["returning"]["preference_replays"] = preference_costs(lab.release, t)
     results = RESULTS / "profile.jsonl"
     if results.exists():
         original = json.loads(results.read_text().splitlines()[0])["costs"]

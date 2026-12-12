@@ -111,6 +111,8 @@ async def seeding(lab):
     pad.mkdir()
     for i in range(1024):
         (pad / str(i)).write_text("test")
+    # Ensure a real preferences update is pending, even with idempotent defaults.
+    (source / "Preferences").write_text('{"sync":{"requested":true}}')
     old = (source / "Preferences").stat()
     start = asyncio.create_task(asyncio.to_thread(lab.command, t, "start"))
     group = parent / unit(t)

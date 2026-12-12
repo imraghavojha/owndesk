@@ -1,5 +1,6 @@
 import asyncio
 import fcntl
+import json
 from hashlib import sha256
 import signal
 from base64 import b64decode
@@ -376,6 +377,26 @@ log('sampled')""")
     assert gone(front) and not marker.exists() and not child.exists() and held() == (False, False)
 
 
+def test_preferences(tmp):
+    path = tmp / "synthetic" / "Default" / "Preferences"
+    seed = [sys.executable, "-IB", ROOT / "lib/chrome-preferences.py", path]
+    subprocess.run(seed, check=True)
+    content = json.loads(path.read_text())
+    assert content["browser"]["session_restore_infobar_times_shown"] == 3
+    assert content["signin"] == dict(allowed=False, allowed_on_next_startup=False)
+    content["custom"] = {"desktop": "独立"}
+    content["browser"]["session_restore_infobar_times_shown"] = 7
+    path.write_text(json.dumps(content, ensure_ascii=False, indent=2))
+    before = path.stat()
+    subprocess.run(seed, check=True)
+    assert os.path.samestat(before, path.stat()) and before.st_mtime_ns == path.stat().st_mtime_ns
+    updated = dict(content, credentials_enable_service=True, sync={"requested": 0})
+    path.write_text(json.dumps(updated))
+    subprocess.run(seed, check=True)
+    result = json.loads(path.read_text())
+    assert result == content and result["sync"]["requested"] is False
+
+
 def test_chrome_deadline():
     sys.path.insert(0, str(ROOT / "mcp"))
     import worker as server
@@ -639,6 +660,7 @@ def test_prune(tmp):
 if __name__ == "__main__":
     with TemporaryDirectory() as work:
         asyncio.run(protocol(Path(work)))
+        test_preferences(Path(work))
         test_chrome_deadline()
         test_output_cap()
         test_launch_wait()
