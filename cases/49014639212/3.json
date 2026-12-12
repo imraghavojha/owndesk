@@ -1,0 +1,42 @@
+{
+  "form": {
+    "calls": [
+      "page.get_by_role('button',name='Submit order').click(); log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.click(717,370)\npyautogui.click(574,536)\npyautogui.click(574,536)\npyautogui.click(704,496)\npyautogui.click(509,536)\npyautogui.click(639,536)\npyautogui.click(769,556)\nlog(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','home')\npyautogui.press('down')\npyautogui.press('home')\npyautogui.hotkey('shift','end')\npaste_text('Zürich · λ · résumé\\nline 1 stock 883 units\\nline 2 stock 996 units\\nline 3 stock 312 units\\nline 4 stock 758 units\\nline 5 stock 624 units\\nline 6 stock 614 units\\nline 7 stock 603 units\\nline 8 stock 710 units\\nline 9 stock 956 units\\nline 10 stock 461 units')\npyautogui.hotkey('ctrl','s')"
+    ],
+    "done": true
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox', name='Receipt').click()\npage.get_by_role('textbox', name='Receipt').press('Control+a')\npage.get_by_role('textbox', name='Receipt').press('Control+c')\nlog(launch('mousepad', '@doc@'))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')",
+      "pyautogui.hotkey('shift','home')",
+      "paste_text('Zürich · λ · résumé\\nline 1 stock 349 units\\nline 2 stock 655 units\\nline 3 stock 695 units\\nline 4 stock 870 units\\nline 5 stock 642 units\\nline 6 stock 592 units\\nline 7 stock 193 units\\nline 8 stock 271 units\\nline 9 stock 402 units\\nline 10 stock 172 units')",
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "office": {
+    "calls": [
+      "paste_text('item\\tqty\\trate\\tcost\\nkit1\\t7\\t40\\t=B2*C2\\nkit2\\t2\\t23\\t=B3*C3\\nkit3\\t5\\t23\\t=B4*C4\\nkit4\\t4\\t40\\t=B5*C5\\nkit5\\t5\\t23\\t=B6*C6\\nkit6\\t7\\t39\\t=B7*C7\\nkit7\\t2\\t41\\t=B8*C8\\nkit8\\t8\\t11\\t=B9*C9\\ntotal\\t\\t\\t=SUM(D2:D9)')"
+    ],
+    "done": false
+  }
+}
