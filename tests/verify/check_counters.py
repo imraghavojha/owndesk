@@ -1,5 +1,6 @@
 """Synthetic counters only. Disappearing and reused TIDs must never subtract another thread's work."""
 from contextlib import redirect_stderr
+from copy import deepcopy
 from io import StringIO
 import json
 import subprocess
@@ -158,32 +159,63 @@ def browser_pool():
         row[key] = {k: v*2 for k, v in row[key].items()}
     row["breakdown"] = {("chrome.renderer" if k == "chrome" else k):
                         {"Pss_Anon:": v, "Pss_File:": 0, "Pss_Shmem:": 0, "SwapPss:": 0, "kib": v,
-                         "count": row["processes"][k]} for k, v in row["pss_kib"].items()}
+                         "count": row["processes"][k], "fds": 10} for k, v in row["pss_kib"].items()}
+    row["breakdown"]["chrome.renderer"].update({"Pss_Anon:": 120, "kib": 120, "count": 18})
+    row["breakdown"]["chrome.browser"] = dict(row["breakdown"]["chrome.renderer"], count=2,
+                                               kib=80, **{"Pss_Anon:": 80})
     return row
 
 
 def pressured(i, arm):
+    before = dict(high=0, some_us=0, full_us=0, oom=0, oom_kill=0, swap=0, current=4000)
+    after = dict(before, high=4, some_us=5)
     return dict(success=True, phase="done", plan="pressure", repeat=i, arm=arm, count=2, returning=False,
                 revision=ORIGINAL if arm == "A" else "a"*40, runner=runner, high=HIGH, orders=32,
                 steps=16, interval=0, work_ms=[1]*32, starts=[dict(cold_ms=20, tabs_ms=10)]*2, stop_ms=[20]*2,
-                trace=interval_reading, idle=interval_reading, settled=browser_pool(),
-                before=dict(high=0, some_us=0, oom=0, oom_kill=0), after=dict(high=4, some_us=5, oom=0, oom_kill=0),
-                service=[dict(events={"oom_kill": 0}, peak_bytes=4)]*2,
-                checkpoints=[dict(snapshot=browser_pool(), step=t, ms=20*t) for t in (0, 15)])
+                trace=interval_reading.copy(), idle=interval_reading, settled=browser_pool(),
+                before=before, after=after, start_cpu_s=.5, elapsed_ms=56000, teardown_cpu_s=.1,
+                retained=browser_pool(), quiet=dict(interval_reading, seconds=30), settle_s=6,
+                teardown_peak_bytes=5024, disconnect_ms=15,
+                service=[dict(events={"oom_kill": 0, "oom": 0}, peak_bytes=4)]*2,
+                checkpoints=[dict(snapshot=browser_pool(), memory=after.copy(), step=t, ms=5+20*t)
+                             for t in (0, 15)])
 
 
 rows = [pressured(i, arm) for i, arm in enumerate("ABAB")]
 assert validate(rows) == ("pressure", "a"*40)
-for mutate in [lambda r: r.update(orders=31), lambda r: r["work_ms"].pop(), lambda r: r["checkpoints"].pop(),
+def missing_browser(r):
+    # Preserve totals and process counts. Only the browser itself has gone.
+    parts = r["settled"]["breakdown"]
+    parts["chrome.other"] = parts.pop("chrome.browser")
+
+
+def false_pressure(r):
+    for sample in r["checkpoints"]:
+        sample["memory"] = r["before"].copy()
+
+
+def impossible_pss(r):
+    r["settled"]["breakdown"]["chrome.renderer"].update({"Pss_Anon:": -1, "Pss_File:": 121})
+
+
+accepted = []
+for mutate in [missing_browser, impossible_pss, false_pressure,
+               lambda r: r.update(start_cpu_s=0), lambda r: r["trace"].update(seconds=.01),
+               lambda r: r["after"].update(swap=-1),
+               lambda r: r["checkpoints"][-1]["snapshot"]["breakdown"]["worker"].update(fds=0),
+               lambda r: r["quiet"].update(seconds=2), lambda r: r["retained"]["pss_kib"].update(front=0),
+               lambda r: r.update(elapsed_ms=24),
+               lambda r: r.update(orders=31), lambda r: r["work_ms"].pop(), lambda r: r["checkpoints"].pop(),
                lambda r: r["after"].update(some_us=0), lambda r: r["after"].update(high=0),
                lambda r: r["after"].update(oom=1), lambda r: r.update(high=HIGH*2),
                lambda r: r["settled"]["breakdown"]["worker"].update(kib=1),
                lambda r: r["settled"]["breakdown"]["chrome.renderer"].pop("SwapPss:")]:
-    example = [pressured(0, "A"), *rows[1:]]
+    example = deepcopy(rows)
     mutate(example[0])
     try:
         validate(example)
     except (KeyError, ValueError):
         continue
-    raise AssertionError("accepted a broken pressure trial")
+    accepted.append(mutate.__code__.co_firstlineno)
+assert not accepted, f"accepted broken trials on lines {accepted}"
 print("PASS incomplete browser work, fake pressure and missing memory counters rejected")
