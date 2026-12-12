@@ -260,24 +260,28 @@ def main():
                 # a child that exits before dispatch has appended its Popen.
                 signal.signal(signal.SIGCHLD, server.service_actions)
                 server.serve_forever(poll_interval=None)
-        elif operation == "open":
-            runtime, wait, app, *arguments = args
-            before = {row[0] for row in app_windows()} if wait != "accept" else set()
+        elif operation in {"open", "launch"}:
+            worker = operation == "launch"
+            if worker:
+                runtime, lock, seconds, known, app, *arguments = args
+                before, timeout = set(known.split()), float(seconds)
+            else:
+                runtime, wait, app, *arguments = args
+                timeout = {"accept": 0, "strict": 15, "observe": 3}[wait]
+                before = {row[0] for row in app_windows()} if timeout else set()
             command = launch_command(app, arguments)
             pid = request(Path(runtime), ["open-with-pid", os.getcwd(), *command])
-            if wait == "accept":
-                print(pid)
-            else:
-                row = wait_window(app, pid, before, 15 if wait == "strict" else 3)
+            if worker:
+                # Release input at acceptance, as before. An application can
+                # wait for a window longer than a human wants to wait for input.
+                os.close(int(lock))
+            if timeout:
+                row = wait_window(app, pid, before, timeout, new_only=worker)
                 if row is None:
                     sys.exit(124)
-                print(" ".join(row))
-        elif operation == "wait-window":
-            app, pid, timeout, *before = args
-            row = wait_window(app, int(pid), set(before), float(timeout), new_only=True)
-            if row is None:
-                sys.exit(124)
-            print(row[0])
+                print(row[0] if worker else " ".join(row))
+            else:
+                print(pid)
         elif operation == "request":
             output = request(Path(args[0]), args[1:])
             if output:

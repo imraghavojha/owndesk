@@ -598,23 +598,23 @@ def test_output_cap():
 def test_launch_wait():
     import worker as server
 
-    accepted = subprocess.CompletedProcess([], 0, b"42")
-    with (patch.object(server, "desktop_command", return_value=accepted),
-          patch.object(server.subprocess, "run") as match,
+    with (patch.object(server, "desktop_command") as command,
+          patch.object(server.subprocess, "run") as extra,
           patch.object(server, "window_lines") as read):
-        match.return_value = subprocess.CompletedProcess([], 0, b"0x3")
+        command.return_value = subprocess.CompletedProcess([], 0, b"0x3")
         read.side_effect = [{1: "old"}, {2: "reminder", 3: "editor [focused]"}]
         assert server.launch("editor") == "editor [focused]"
-        assert match.call_args.args[0][-4:] == ["editor", "42", "15", "0x00000001"]
-        match.return_value = subprocess.CompletedProcess([], 124)
+        assert command.call_args.args == ("_launch", "15", "0x00000001", "editor")
+        command.return_value = subprocess.CompletedProcess([], 124)
         read.side_effect = None
         read.return_value = {1: "old"}
         assert server.launch("app", wait=.01) == "old\nNo new app window appeared within 0.01 seconds."
         read.reset_mock()
-        match.reset_mock()
+        command.return_value = subprocess.CompletedProcess([], 0, b"42")
         assert server.launch("app", wait=0) is None
+        assert command.call_args.args == ("_launch", "0", "", "app")
         read.assert_not_called()
-        match.assert_not_called()
+        extra.assert_not_called()
 
 
 def test_window_match():

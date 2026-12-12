@@ -128,7 +128,8 @@ check_args() {
             [[ $# == 0 || ( $# == 2 && $1 == --timeout && $2 =~ ^[0-9]{1,9}$ ) ]] ||
                 fail_usage 'wait-release [--timeout SECONDS]' ;;
         shot) [[ $# == 0 || ( $# == 1 && $1 == --window ) ]] || fail_usage 'shot [--window]' ;;
-        open|_launch)
+        _launch) [[ $# -ge 3 && -n $3 ]] || fail_usage '_launch WAIT WINDOWS APP [ARGS...]' ;;
+        open)
             [[ $# -ge 1 && -n $1 ]] || fail_usage 'open APP|CMD [ARGS...]'
             if [[ $1 == --wait && ( -z ${2:-} || $2 == --wait ) ]]; then
                 fail_usage 'open [--wait] APP [ARGS...]'
@@ -450,12 +451,13 @@ case $verb in
         ;;
     login) login_session ;;
     shot) shot "$@" ;;
-    open|_launch)
+    _launch)
+        exec /usr/bin/python3 -IB "$lib_dir/apps.py" launch "$runtime" "$input_lock" "$@" ;;
+    open)
         wait=observe
-        if [[ $verb == _launch ]]; then wait=accept
-        elif [[ $1 == --wait ]]; then shift; wait=strict; fi
+        if [[ $1 == --wait ]]; then shift; wait=strict; fi
         if /usr/bin/python3 "$lib_dir/apps.py" open "$runtime" "$wait" "$@"; then
-            if [[ $wait != accept ]]; then shot; fi
+            shot
         else
             result=$?
             [[ $wait == observe && $result == 124 ]] || exit "$result"
