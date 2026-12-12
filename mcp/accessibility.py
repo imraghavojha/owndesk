@@ -5,11 +5,10 @@ import json
 import sys
 from time import monotonic
 
-import dbus
 import gi
 
 gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi
+from gi.repository import Atspi, Gio, GLib
 
 DBUS = "org.freedesktop.DBus"
 AX = "org.a11y.atspi."
@@ -18,39 +17,46 @@ REGISTRY = (AX + "Registry", ROOT)
 
 
 def connect():
-    session = dbus.SessionBus()
-    address = session.call_blocking("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
-                                    "GetAddress", "", (), timeout=.2)
-    return dbus.bus.BusConnection(address)
+    session = Gio.bus_get_sync(Gio.BusType.SESSION)
+    address, = session.call_sync(
+        "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress",
+        None, GLib.VariantType.new("(s)"), Gio.DBusCallFlags.NONE, 200, None,
+    ).unpack()
+    flags = Gio.DBusConnectionFlags
+    return Gio.DBusConnection.new_for_address_sync(
+        address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None,
+    )
 
 
-def call(node, method, signature="", args=(), *, timeout=.12):
+def call(node, method, args=None, timeout=120):
     interface, _, name = method.rpartition(".")
     if not interface.startswith(DBUS):
         interface = AX + (interface or "Accessible")
-    return bus.call_blocking(*node, interface, name, signature, args, timeout=timeout)
+    value, = bus.call_sync(*node, interface, name, args, None,
+                           Gio.DBusCallFlags.NO_AUTO_START, timeout, None).unpack()
+    return value
 
 
-def prop(node, key, timeout=.12):
+def prop(node, key, timeout=120):
     interface, _, name = key.rpartition(".")
-    args = (AX + (interface or "Accessible"), name)
-    return call(node, DBUS + ".Properties.Get", "ss", args, timeout=timeout)
+    args = GLib.Variant("(ss)", (AX + (interface or "Accessible"), name))
+    return call(node, DBUS + ".Properties.Get", args, timeout)
 
 
-def children(node, limit, deadline=float("inf"), timeout=.12):
+def children(node, limit, deadline=float("inf"), timeout=120):
     count = prop(node, "ChildCount", timeout)
     if not count:
         return [], False
     if count <= limit:
-        with suppress(dbus.DBusException):
+        with suppress(GLib.Error):
             return call(node, "GetChildren", timeout=timeout), False
     # A spreadsheet may expose millions of cells. Never fetch the whole collection.
     found = []
     for index in range(min(count, limit)):
         if monotonic() >= deadline:
             break
-        with suppress(dbus.DBusException):
-            child = call(node, "GetChildAtIndex", "i", (index,), timeout=timeout)
+        with suppress(GLib.Error):
+            child = call(node, "GetChildAtIndex", GLib.Variant("(i)", (index,)), timeout)
             if child[0]:
                 found.append(child)
     return found, len(found) < count
@@ -62,21 +68,21 @@ def has(state, flag):
 
 
 def extents(node, coord_type):
-    return call(node, "Component.GetExtents", "u", (coord_type,))
+    return call(node, "Component.GetExtents", GLib.Variant("(u)", (coord_type,)))
 
 
 def find_window(pid, title, focused, origin):
     # Ask only the matching application. On Ubuntu 24.04, loading every
     # application's AT-SPI cache can crash Calc on a later read after import.
     for app in call(REGISTRY, "GetChildren")[:100]:
-        with suppress(dbus.DBusException):
-            args = (app[0],)
-            if call((DBUS, "/org/freedesktop/DBus"), DBUS + ".GetConnectionUnixProcessID", "s", args) != pid:
+        with suppress(GLib.Error):
+            args = GLib.Variant("(s)", (app[0],))
+            if call((DBUS, "/org/freedesktop/DBus"), DBUS + ".GetConnectionUnixProcessID", args) != pid:
                 continue
             # X11 can map a file chooser while GTK is still busy opening it.
-            gtk = (prop(app, "Application.ToolkitName", 2) or "").casefold() == "gtk"
+            gtk = (prop(app, "Application.ToolkitName", 2000) or "").casefold() == "gtk"
             relative = gtk and (prop(app, "Application.Version") or "").startswith("4.")
-            nodes, _ = children(app, 100, timeout=2)
+            nodes, _ = children(app, 100, timeout=2000)
             windows = [node for node in nodes if has(call(node, "GetState"), Atspi.StateType.SHOWING)]
             titled = [node for node in windows if prop(node, "Name") == title]
             if len(titled) == 1:
@@ -89,7 +95,7 @@ def find_window(pid, title, focused, origin):
             if not relative:
                 matches = []
                 for node in candidates:
-                    with suppress(dbus.DBusException):
+                    with suppress(GLib.Error):
                         if extents(node, Atspi.CoordType.SCREEN)[:2] == origin:
                             matches.append(node)
                 if len(matches) == 1:
@@ -113,7 +119,7 @@ def describe(node, state, role, name, coord_type, offset, screen):
     if not has(state, Atspi.StateType.SENSITIVE) and not has(state, Atspi.StateType.EDITABLE):
         flags.append("insensitive")
     point = window_origin = None
-    with suppress(dbus.DBusException):
+    with suppress(GLib.Error):
         left, top, width, height = extents(node, coord_type)
         x = offset[0] + left + width // 2
         y = offset[1] + top + height // 2
@@ -124,9 +130,9 @@ def describe(node, state, role, name, coord_type, offset, screen):
                 window_origin = (left - lx, top - ly)
     value = ""
     if role in {"text", "table cell", "paragraph", "heading"}:
-        with suppress(dbus.DBusException):
+        with suppress(GLib.Error):
             length = min(prop(node, "Text.CharacterCount"), 100)
-            value = call(node, "Text.GetText", "ii", (0, length)) or ""
+            value = call(node, "Text.GetText", GLib.Variant("(ii)", (0, length))) or ""
     content = json.dumps(name[:160], ensure_ascii=False) if name else '""'
     if value and value != name:
         content += f" value={json.dumps(value, ensure_ascii=False)}"
@@ -147,7 +153,7 @@ def tree(root, relative, origin, screen, max_lines):
         if node is None:
             rows.append(("  " * depth + "… (children truncated)", None, None))
             continue
-        with suppress(dbus.DBusException):
+        with suppress(GLib.Error):
             state = call(node, "GetState")
             if rows and not has(state, Atspi.StateType.SHOWING):
                 continue
