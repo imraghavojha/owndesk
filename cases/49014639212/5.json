@@ -1,0 +1,12 @@
+{
+  "recovery": {
+    "calls": [],
+    "done": true
+  },
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
