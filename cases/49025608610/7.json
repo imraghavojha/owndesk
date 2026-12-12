@@ -1,0 +1,20 @@
+{
+  "office": {
+    "calls": [
+      "log(windows())"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
