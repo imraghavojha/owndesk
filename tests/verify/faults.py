@@ -131,6 +131,30 @@ async def seeding(lab):
     lab.stop(login)
 
 
+async def destination(lab):
+    # An existing directory alias must not let a new start rewrite a sibling's preferences.
+    other, thread = lab.new("existing"), lab.new("alias")
+    owner = DATA / token(other) / "chrome"
+    saved = owner / "Default" / "Preferences"
+    saved.parent.mkdir(parents=True)
+    contents = '{"browser":{"synthetic":true}}'
+    saved.write_text(contents)
+    original = saved.stat()
+    root = DATA / token(thread)
+    root.mkdir()
+    alias = root / "chrome"
+    alias.symlink_to(owner, target_is_directory=True)
+    result = subprocess.run([lab.cli, "start"], env=dict(os.environ, AGENT_DESKTOP_ID=thread),
+                            capture_output=True, timeout=60)
+    changed = saved.read_text() != contents or not os.path.samestat(original, saved.stat())
+    lab.event("destination-link", launched=int(is_active(thread)), changed=int(changed))
+    require(result.returncode != 0 and not is_active(thread) and not changed, "followed sibling alias")
+    alias.unlink()
+    lab.command(thread, "start")
+    lab.stop(thread)
+    require(saved.read_text() == contents, "existing profile changed")
+
+
 async def stale(lab):
     t = lab.new("stale")
     lab.command(t, "start")
@@ -205,7 +229,7 @@ conn.close()"""
 
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, seeding, stale, routing):
+    for scenario in (focus, recording, destination, seeding, stale, routing):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
