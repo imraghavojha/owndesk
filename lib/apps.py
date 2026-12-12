@@ -4,7 +4,6 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
-import select
 import signal
 import socket
 import socketserver
@@ -218,17 +217,9 @@ def app_classes(app):
 
 
 def wait_window(app, pid, before, timeout, *, new_only=False):
-    deadline = time.monotonic() + timeout
-    with subprocess.Popen(["xprop", "-root", "-spy", "_NET_CLIENT_LIST"],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as changes:
-        try:
-            return observe_window(app, pid, before, deadline, new_only, changes)
-        finally:
-            changes.terminate()
-
-
-def observe_window(app, pid, before, deadline, new_only, changes):
     classes = None
+    start = time.monotonic()
+    deadline = start + timeout
     previous = None
     while time.monotonic() < deadline:
         rows = [row for row in app_windows() if not new_only or row[0] not in before]
@@ -253,12 +244,9 @@ def observe_window(app, pid, before, deadline, new_only, changes):
             previous = xid
         else:
             previous = None
-        # A change to the client list can prompt an earlier check. Keep
-        # two separate observations of a single match and periodic checks.
-        if previous is not None or changes.poll() is not None:
-            time.sleep(.05 if previous is not None else .15)
-        elif select.select([changes.stdout], [], [], .15)[0]:
-            os.read(changes.stdout.fileno(), 65536)
+        # Recheck quickly at launch and once one window appears. Keep
+        # the lower polling rate for applications with longer load times.
+        time.sleep(.05 if previous is not None or time.monotonic() < start + .15 else .15)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 
