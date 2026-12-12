@@ -137,6 +137,17 @@ esac
                             "log(part.tobytes() == full.crop((5, 3, 15, 23)).tobytes(), "
                             "part.tobytes() != full.crop((0, 0, 10, 20)).tobytes())")
         assert block.text == "True True\n", block.text  # The region is taken where it was asked for.
+        # Keep an immutable comparison frame even if the caller edits its PIL image.
+        shown, = await call(session, "copy = view(0); copy.paste('red', (0,0,1,1))")
+        original = png(shown)
+        duration, same = await call(session, "t=time.monotonic(); view(0, change_timeout=.25); log(time.monotonic()-t)")
+        assert float(duration.text) >= .25 and png(same).tobytes() == original.tobytes()
+        root = observer.screen().root
+        ink = root.create_gc(foreground=0xff0000)
+        root.fill_rectangle(ink, 55, 44, 1, 1)
+        observer.sync()
+        duration, changed = await call(session, "t=time.monotonic(); view(0, change_timeout=3); log(time.monotonic()-t)")
+        assert float(duration.text) < 2.5 and png(changed).getpixel((55, 44)) == (255, 0, 0)
         assert not lock_free()
         with open(client_lock, "rb") as probe:      # Shared, so the thread's next session can connect.
             fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
