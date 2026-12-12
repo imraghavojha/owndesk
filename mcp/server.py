@@ -138,6 +138,7 @@ def spawn_worker(deadline, cancelled):
         [sys.executable, "-Bu", SERVER_DIR / "worker.py"], env=values,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0, start_new_session=True,
     )
+    os.set_blocking(worker.stdin.fileno(), False)
     previous, worker_lease = worker_lease, values[b"AGENT_DESKTOP_LEASE_ID"]
     return previous is not None and previous != worker_lease
 
@@ -184,7 +185,18 @@ def limit_frame_heap():
 def exchange(code, deadline):
     """Send one batch. Return (started, reply); reply is None if the worker exited."""
     try:
-        worker.stdin.write(json.dumps({"code": code}).encode() + b"\n")
+        # The unbuffered pipe can return a partial write or None. Don't
+        # block on a frozen worker, or retry code it may have acted on.
+        data = memoryview(json.dumps({"code": code}).encode() + b"\n")
+        while data:
+            if (remaining := deadline - time.monotonic()) <= 0:
+                raise TimeoutError
+            written = worker.stdin.write(data)
+            if written:
+                data = data[written:]
+            elif not select.select([], [worker.stdin], [], remaining)[1]:
+                raise TimeoutError
+        del data
     except BrokenPipeError:
         return False, None
     fd = worker.stdout.fileno()

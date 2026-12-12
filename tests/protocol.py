@@ -513,6 +513,7 @@ def test_fragmented_replies():
         with (patch.object(server, "worker") as worker,
               patch.object(server.select, "select", return_value=([1], [], [])),
               patch.object(server.os, "read", side_effect=chunks)):
+            worker.stdin.write.side_effect = len
             assert server.exchange("pass", time.monotonic()+2) == expected
             worker.stdin.write.assert_called_once()
 
@@ -525,9 +526,10 @@ def test_fragmented_replies():
         server.limit_frame_heap.cache_clear()
         pieces = [ack + raw[:42], raw[42:-33], raw[-33:]]
         with (patch.dict(os.environ, env, clear=True), patch("ctypes.CDLL") as libc,
-              patch.object(server, "worker"),
+              patch.object(server, "worker") as worker,
               patch.object(server.select, "select", return_value=([1], [], [])),
               patch.object(server.os, "read", side_effect=[ack + frame] + pieces * 2)):
+            worker.stdin.write.side_effect = len
             assert server.exchange("read", time.monotonic()+2) == (True, message)
             libc.assert_not_called()
             for _ in range(2):
