@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 from copy import deepcopy
 from io import StringIO
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import meter
+import observe
 from meter import Snapshot, TICKS, interval
 from report import REQUIRED, MODES, ORIGINAL, read_run, stats, validate_snapshot
 
@@ -36,16 +38,13 @@ print("PASS synthetic scheduling and CPU counter deltas")
 
 # A detached browser helper in the controller cgroup must not be discounted
 # as test overhead. The real controller's own Python interpreter is excluded.
-data = dict(rows={"7": [1, 2, 4096, 0, {}, {}]}, slice_peak_bytes=4096)
+entry = [str(meter.DRIVER), "other", None]
+data = dict(rows={"7": [1, 2, 4096, 0, {}, {}]}, identities={"7": entry}, slice_peak_bytes=4096)
 with (patch.object(meter, "counters", return_value=data),
-      patch.object(meter, "pids", return_value={7}),
-      patch.object(meter, "memory", return_value={}),
-      patch.object(meter, "argv", return_value=[]),
-      patch.object(meter, "role") as role):
-    role.return_value = "other"
+      patch.object(meter, "memory", return_value={})):
     assert not meter.snapshot([], [])["processes"]
     for kind in ("chrome", "playwright", "launcher", "clipboard", "front"):
-        role.return_value = kind
+        entry[1] = kind
         try:
             meter.snapshot([], [])
         except AssertionError as error:
@@ -53,6 +52,35 @@ with (patch.object(meter, "counters", return_value=data),
         else:
             raise AssertionError("counted a workload process as controller overhead")
 print("PASS escaped desktop helpers cannot disappear into controller overhead")
+
+identity, usage = observe.read_process(str(os.getpid()), meter.DRIVER)
+assert identity == (str(meter.DRIVER), "other", None) and usage[2] > 0
+try:
+    observe.read_process(str(os.getpid()), meter.DRIVER / "unrelated")
+except PermissionError:
+    pass
+else:
+    raise AssertionError("accepted process from wrong cgroup")
+
+# A renderer can exit after its PSS was read. The second pass over procfs
+# will then see empty argv or a vanished PID. Preserve the observed role,
+# cgroup and all its memory. Never turn that renderer into another browser.
+group = Path("/sys/fs/cgroup/unit")
+exited = dict(data, identities={"7": [str(group), "chrome", "renderer"]})
+with (patch.object(meter, "counters", return_value=exited),
+      patch.object(meter, "memory", return_value={}),
+      patch.object(meter, "role", side_effect=AssertionError("second walk"))):
+    result = meter.snapshot(["gone"], [group])
+    assert result["breakdown"]["chrome.renderer"]["kib"] == 4096, result["breakdown"]
+    assert result["desktops"] == [{"chrome": 4096}]
+    exited["identities"].clear()
+    try:
+        meter.snapshot(["gone"], [group])
+    except AssertionError as error:
+        assert str(error) == "missing process identity"
+    else:
+        raise AssertionError("unidentified process was free")
+print("PASS departed renderer keeps its observed PSS and identity")
 
 def snapshot(mode, *, handoff=False, omit=None):
     roles = set(REQUIRED)

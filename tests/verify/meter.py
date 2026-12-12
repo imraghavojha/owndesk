@@ -2,13 +2,13 @@
 from collections import Counter
 import json
 import os
-import re
 from pathlib import Path
 import socket
 import time
 
 from lab import require
-from runtime import RUN, STATE, DATA, argv, pids, token
+from observe import chrome_kind, role
+from runtime import RUN, STATE, DATA, token
 
 UID = os.getuid()
 SLICE = Path(f"/sys/fs/cgroup/user.slice/user-{UID}.slice")
@@ -55,46 +55,6 @@ def disk(threads):
     return dict(totals)
 
 
-def role(pid, args):
-    comm = Path(f"/proc/{pid}/comm").read_text().strip()
-    if any(s.endswith(("/mcp/server.py","/mcp/owndesk-mcp")) for s in args[:4]):
-        return "front"
-    if any(s.endswith("/mcp/worker.py") for s in args[:4]):
-        return "worker"
-    if any(s.endswith("/lib/apps.py") for s in args[:4]) or (args and Path(args[0]).name == "systemd-socket-activate"):
-        return "launcher"
-    if any(s.endswith("/lib/text.py") for s in args[:4]):
-        return "clipboard"
-    if comm.startswith("chrome") or any("/opt/google/chrome/" in s for s in args[:1]):
-        return "chrome"
-    if any(s.endswith("/probe.py") for s in args[:4]) or comm in ("galculator", "mousepad", "soffice.bin"):
-        return "native"
-    if comm in ("node", "MainThread") or any("playwright/driver/" in s for s in args[:3]):
-        return "playwright"
-    if "websockify" in " ".join(args[:3]):
-        return "handoff"
-    if "dbus" in comm:
-        return "dbus"
-    if any(s.endswith("/lib/session") for s in args[:4]):
-        return "session"
-    if comm.startswith("at-spi"):
-        return "a11y"
-    if comm in ("Xtigervnc", "xfce4-session", "xfdesktop", "xfce4-panel", "xfwm4", "xfsettingsd", "xfconfd", "Thunar"):
-        return comm
-    return "other"
-
-
-def chrome_kind(args):
-    # Some Linux processes flatten their argv into one space-delimited title.
-    if args and "crashpad" in args[0].split(" ", 1)[0]:
-        return "crashpad"
-    match = re.search(r"(?:^| )--type=([a-z-]+)(?: |$)", " ".join(args))
-    if not match:
-        return "browser"
-    kind = match[1]
-    return kind if kind in ("gpu-process", "renderer", "utility", "zygote") else "other"
-
-
 class Snapshot(dict):
     """Serialize aggregates only. Retain process identities in memory for accurate deltas."""
     def __init__(self, **values):
@@ -116,21 +76,25 @@ def counters():
 def snapshot(threads, groups):
     saved = counters()
     rows = {int(k): v for k, v in saved["rows"].items()}
-    where = {pid: i for i, g in enumerate(groups) for pid in pids(g)}
-    harness = pids(DRIVER)
+    # Use the exact process inventory that supplied PSS. A child can
+    # disappear or lose its argv between this sample and a second walk.
+    identities = {int(k): v for k, v in saved["identities"].items()}
+    require(identities.keys() == rows.keys(), "missing process identity")
+    units = {group: i for i, group in enumerate(groups)}
     for i, thread in enumerate(threads):
-        listener = groups[i].parent / f"agent-desktop-handoff@{token(thread)}.service"
-        if listener.exists():
-            where.update({pid: i for pid in pids(listener)})
-    roles, chrome = {}, {}
-    for pid in rows:
-        try:
-            args = argv(pid)
-            roles[pid] = role(pid, args)
-            if roles[pid] == "chrome":
-                chrome[pid] = chrome_kind(args)
-        except (FileNotFoundError, ProcessLookupError):
-            continue
+        units[groups[i].parent / f"agent-desktop-handoff@{token(thread)}.service"] = i
+    where, roles, chrome, harness = {}, {}, {}, set()
+    for pid, (path, kind, subtype) in identities.items():
+        member = Path(path)
+        if member.is_relative_to(DRIVER):
+            harness.add(pid)
+        for unit, i in units.items():
+            if member.is_relative_to(unit):
+                where[pid] = i
+                break
+        roles[pid] = kind
+        if kind == "chrome":
+            chrome[pid] = subtype
     for pid, kind in roles.items():
         if kind == "worker":
             parent = rows[pid][0]
