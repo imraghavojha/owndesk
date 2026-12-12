@@ -126,7 +126,7 @@ events = []
 for index, tab in enumerate([p, sales, notes]):
     tab.on('crash', lambda *_, i=index:events.append(i))
 try:
-    ctx.new_cdp_session(sales).send("Page.crash")
+    sales.goto("chrome://crash",timeout=2000)
 except Exception:
     pass
 for _ in range(30):
