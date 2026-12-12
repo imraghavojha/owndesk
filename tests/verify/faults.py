@@ -87,6 +87,9 @@ async def recording(lab):
     finally:
         os.close(fd)
     await until(lambda: state(pid) in ("Z", None))
+    await asyncio.sleep(1)
+    lab.event("retained-recorder", zombie=int(state(pid) == "Z"))
+    require(state(pid) is None, "dead recorder retained between requests")
     second = lab.command(t, "record", "start")
     require(second != str(path) and lab.command(t, "record", "start") == second, "duplicate recorder")
     require(lab.command(t, "record", "stop") == second, "record stop mismatch")
