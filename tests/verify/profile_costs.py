@@ -11,6 +11,7 @@ import re
 import resource
 import shutil
 import subprocess
+import sys
 import time
 import xml.etree.ElementTree as ET
 
@@ -230,7 +231,7 @@ async def attachment_costs(lab, session, group):
 from PIL import Image
 pattern = Image.frombytes("RGB", (1280,800), random.Random(71).randbytes({size}) if {detailed} else bytes({size}))""")
         initial = (pss(front), pss(worker))
-        for i in range(5):
+        for i in range(12 if sys.argv[2:] == ["frames"] else 5):
             before = ticks(front), ticks(worker), cpu()
             start = time.monotonic()
             answer, image = await lab.ask(session, f"log({i}); display(pattern)", image=True)
@@ -240,6 +241,7 @@ pattern = Image.frombytes("RGB", (1280,800), random.Random(71).randbytes({size})
             worker_ms = (ticks(worker) - before[1]) * 1000 / TICKS
             require(answer == str(i) and image.mode == "RGB" and image.tobytes() == data, "damaged image reply")
             results.append(dict(detailed=detailed, wall_ms=duration, front_ms=front_ms,
+                                front_kib=pss(front), worker_kib=pss(worker),
                                 front_growth_kib=pss(front)-initial[0], worker_growth_kib=pss(worker)-initial[1],
                                 worker_ms=worker_ms, total_ms=round(whole_ms, 3)))
         # Keep the same source image alive. Does a text-only reply free space
@@ -498,6 +500,11 @@ def wm_costs(lab, stopped):
 
 
 async def test(lab):
+    if sys.argv[2:] == ["frames"]:
+        attachments = await attachment_trials(lab)
+        with (RESULTS / "profile.jsonl").open("a") as stream:
+            print(json.dumps(dict(sha=lab.release.name, attachment_trials=attachments)), file=stream)
+        return
     report = {}
     t = lab.new("profile")
     with coordinates():
