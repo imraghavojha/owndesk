@@ -322,7 +322,9 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     return "\n".join(lines) or "No accessible elements in the app window."
 
 
+bridge=None
 def ui(window=None, max_lines=100):
+    global bridge
     from Xlib import Xatom
     from Xlib.error import BadDrawable, BadWindow
 
@@ -357,16 +359,31 @@ def ui(window=None, max_lines=100):
     env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=bound_session_bus)
     env.pop("AT_SPI_BUS_ADDRESS", None)
     args = (pids[0], int(focused), *geometry, max_lines, title)
-    try:
-        result = subprocess.run(
-            ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
-            env=env, capture_output=True, encoding="utf-8", timeout=3,
-        )
-    except subprocess.TimeoutExpired:
-        return "The accessibility tree timed out."
-    if result.returncode:
-        return "The accessibility tree is unavailable."
-    tree = json.loads(result.stdout)
+    if max_lines == 244 or bridge is not None:
+        import select
+        if bridge is None:
+            bridge = subprocess.Popen(["/usr/bin/python3","-IB",SERVER_DIR / "accessibility.py"],
+                                      env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL)
+        bridge.stdin.write(json.dumps(list(map(str,args))).encode()+b"\n")
+        bridge.stdin.flush()
+        if not select.select([bridge.stdout], [], [], 3)[0]:
+            bridge.kill()
+            bridge.wait()
+            bridge=None
+            return "The accessibility tree timed out."
+        tree=json.loads(bridge.stdout.readline())
+    else:
+        try:
+            result = subprocess.run(
+                ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
+                env=env, capture_output=True, encoding="utf-8", timeout=3,
+            )
+        except subprocess.TimeoutExpired:
+            return "The accessibility tree timed out."
+        if result.returncode:
+            return "The accessibility tree is unavailable."
+        tree = json.loads(result.stdout)
     if isinstance(tree, str):
         return tree
     return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)

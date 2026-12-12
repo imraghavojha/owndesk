@@ -40,7 +40,7 @@ async def office(lab, row):
         pid = office_pid(group)
         require(pid, "no calc")
         await asyncio.sleep(2)
-        limit=[0,1,25,250][row['mask']%4]
+        limit=241+row['mask']%4
         row["limit"]=limit
         if limit:
             tree=await d.send(f"log(ui(max_lines={limit}))")
@@ -104,7 +104,7 @@ async def office(lab, row):
         row["alive"]=office_pid(group)==pid
         row["saved"]=path.stat().st_size>2500
         lab.event("import-result", alive=int(row["alive"]), saved=int(path.stat().st_size > 2500))
-        require(row["alive"], "Calc closed")
+        require(row["alive"] and all(not snap.get("timeout") and not snap.get("recovery") for snap in row["samples"]), "Calc failed")
         row["phase"]="grade"
         grade.cells(grade.sheet(path),items)
     lab.stop(t)

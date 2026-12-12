@@ -156,7 +156,14 @@ def tree(root, relative, origin, screen, max_lines):
 
 def main():
     pid, focused, x, y, width, height, limit = map(int, sys.argv[1:-1])
-    root, relative = find_window(connect(), pid, sys.argv[-1], focused, (x, y))
+    desktop=connect()
+    if limit == 241:
+        print(json.dumps("opened"))
+        return
+    root, relative = find_window(desktop, pid, sys.argv[-1], focused, (x, y))
+    if limit == 242:
+        print(json.dumps("opened"))
+        return
     if root is None:
         print(json.dumps("No matching accessible window."))
     else:
@@ -165,4 +172,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv)>1:
+        main()
+        if sys.argv[-2] == "243":
+            Atspi.exit()
+    else:
+        for command in sys.stdin:
+            sys.argv=[sys.argv[0],*json.loads(command)]
+            main()
+            sys.stdout.flush()
