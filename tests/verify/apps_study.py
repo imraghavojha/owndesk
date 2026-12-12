@@ -1,128 +1,71 @@
-"""Challenge native inputs reported by the blinded pilot, on both installed releases."""
+"""Diagnose Calc coordinate visibility with the installed AT-SPI helper on a pristine sheet."""
 import asyncio
 import json
-from pathlib import Path
-import re
 import sys
-import time
 
-from gui import Driver, calculator_value, inputs, paste
-from lab import HOME, RESULTS, elapsed, leaves, require, run_lab, until
-from runtime import argv, pids, verify_desktop
-from tasks import grade
-
-
-async def arithmetic(lab, row):
-    t = lab.new("digits")
-    row["trials"] = []
-    async with lab.connect(t) as s:
-        driver = Driver(lab, t, s, {("galculator",)}, "")
-        await driver.launch(("galculator",), "galculator")
-        verify_desktop(lab.release, t)
-        for index in range(6):
-            for delay in ([0, .015] if index % 2 == 0 else [.015, 0]):
-                await driver.send("pyautogui.press('esc')")
-                await driver.send(f"""pyautogui.write('22', interval={delay})
-pyautogui.press('*')
-pyautogui.write('13', interval={delay})
-pyautogui.press('enter')""")
-                result = calculator_value(lab, t).strip()
-                record = dict(delay=delay, correct=result=="286", dropped=result=="26")
-                row["trials"].append(record)
-                lab.event("digits", delayed=int(bool(delay)), ok=int(record["correct"]), dropped=int(record["dropped"]))
-    lab.stop(t)
-    require(all(t["correct"] for t in row["trials"]), "dropped calculator input")
-
-
-def office_pid(group):
-    for pid in pids(group):
-        try:
-            cmd = argv(pid)
-            if cmd and Path(cmd[0]).name == "soffice.bin":
-                return pid
-        except (FileNotFoundError, ProcessLookupError):
-            pass
-    return None
-
-
-async def office(lab, row):
-    t = lab.new("import")
-    root = HOME / t
-    root.mkdir()
-    path, allowed, _, items, *_ = inputs("office", 742936, root)
-    cells = ["item\tqty\trate\tcost"]
-    cells += [f"{k}\t{q}\t{r}\t=B{i}*C{i}" for i, (k,q,r) in enumerate(items,2)]
-    cells.append("total\t\t\t=SUM(D2:D9)")
-    contents = "\n".join(cells)
-    async with lab.connect(t) as s:
-        d = Driver(lab,t,s,allowed,"")
-        await d.launch(("libreoffice", "--calc", str(path)), path.name)
-        verify_desktop(lab.release,t)
-        group = lab.observe(t)
-        pid = office_pid(group)
-        require(pid, "no calc")
-        tree = await d.send("log(ui(max_lines=250))")
-        require('table cell "A1"' in tree, "blank sheet")
-        row["phase"] = "paste"
-        if row["trial"].startswith("held"):
-            # Positive control only. Keep the synthetic owner for the full
-            # duration of the dialog instead of restoring it after the paste.
-            await lab.ask(s, f"""
-owner = subprocess.Popen(['xclip','-selection','clipboard','-in','-quiet'], stdin=subprocess.PIPE,
-    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-owner.stdin.write({contents.encode()!r})
-owner.stdin.close()
-time.sleep(.1)
-assert owner.poll() is None
-pyautogui.hotkey("ctrl","v")
-""")
-        else:
-            await d.send(paste(contents))
-        row["phase"]="dialog"
-        await d.focus("text import", timeout=6)
-        if row["trial"].endswith("save"):
-            await d.key("ctrl","s")
-        tree = await d.send("log(ui(max_lines=250))")
-        ok = re.search(r'push button "OK".*?\((\d+), (\d+)\)',tree)
-        require(ok and '"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "wrong import")
-        row["phase"]="finish"
-        await d.send(f"pyautogui.click({ok[1]}, {ok[2]})")
-        await asyncio.sleep(1)
-        row["alive"] = office_pid(group) == pid
-        if row["alive"]:
-            await d.key("ctrl","s")
-            try:
-                await until(lambda: path.stat().st_size > 2500 or office_pid(group) != pid,timeout=6)
-            finally:
-                row["alive"] = office_pid(group) == pid
-        lab.event("import-result", alive=int(row["alive"]), saved=int(path.stat().st_size > 2500))
-        require(row["alive"], "Calc closed")
-        row["phase"]="grade"
-        grade.cells(grade.sheet(path),items)
-    lab.stop(t)
-    grade.cells(grade.sheet(path),items)
+from gui import Driver, inputs
+from lab import HOME, RESULTS, require, run_lab
+from runtime import verify_desktop
 
 
 async def test(lab):
     rev, arm, repeat = sys.argv[2:5]
-    failures = 0
-    for trial in ("digits","paste-save","paste","held-save","held"):
-        row = dict(revision=rev, arm=arm, repeat=int(repeat), trial=trial, phase="open", success=False)
-        start = time.monotonic()
-        lab.event(trial)
-        try:
-            await (arithmetic if trial=="digits" else office)(lab,row)
-            row.update(success=True,phase="done")
-        except Exception as exc:
-            row["errors"] = [type(e).__name__ for e in leaves(exc)]
-            failures += 1
-            lab.cleanup()
-        finally:
-            row.update(ms=elapsed(start))
-            with (RESULTS / "apps.jsonl").open("a") as f:
-                print(json.dumps(row), file=f)
-    require(not failures,"native failure")
+    t=lab.new("coords")
+    root=HOME/t
+    root.mkdir()
+    path, allowed, *_ = inputs("office",742936,root)
+    row=dict(revision=rev,arm=arm,repeat=repeat,reads=[])
+    async with lab.connect(t) as session:
+        driver=Driver(lab,t,session,allowed,"")
+        await driver.launch(("libreoffice","--calc",str(path)),path.name)
+        verify_desktop(lab.release,t)
+        lab.observe(t)
+        await asyncio.sleep(1)
+        for step in range(2):
+            visible=await driver.send("log(ui(max_lines=250))")
+            code="""
+import json, os
+from Xlib.display import Display
+from Xlib import Xatom
+d=Display()
+root=d.screen().root
+w=d.create_resource_object('window',root.get_full_property(d.get_atom('_NET_ACTIVE_WINDOW'),Xatom.WINDOW).value[0])
+pid=w.get_full_property(d.get_atom('_NET_WM_PID'),Xatom.CARDINAL).value[0]
+title=w.get_full_property(d.get_atom('_NET_WM_NAME'),d.get_atom('UTF8_STRING')).value.decode()
+origin=root.translate_coords(w,0,0)
+info=subprocess.check_output(['/usr/bin/python3','-IB',PROBE,str(pid),'1',str(origin.x),str(origin.y),
+                              '1280','800','250',title])
+entries=json.loads(info)
+wanted=['Export Directly as PDF','tool bar "Standard"','table cell "A1"','push button "Save"', 'menu "File"',
+        'root pane "ledger.ods', 'frame "ledger.ods', 'Formula Tool Bar']
+observed=dict(origin=[origin.x,origin.y],width=w.get_geometry().width,height=w.get_geometry().height)
+origins=[]
+for label,point,offset in entries:
+    if point is None:
+        continue
+    if offset not in origins:
+        origins.append(offset)
+    for i,name in enumerate(wanted):
+        if name in label:
+            observed.setdefault(str(i),[]).append([point,offset])
+observed['offsets']=origins[:10]
+d.close()
+log(json.dumps(observed))
+"""
+            data=json.loads(await lab.ask(session,code.replace("PROBE", repr(str(lab.release/"mcp/accessibility.py")))))
+            data["filtered"]="Export Directly as PDF" in visible and 'Export Directly as PDF" [visible] (' in visible
+            row["reads"].append(data)
+            if not step:
+                await driver.send("pyautogui.press('esc')")
+                await lab.ask(session,"subprocess.run(['wmctrl','-r',':ACTIVE:','-b','remove,maximized_vert,maximized_horz'],check=True)")
+                await asyncio.sleep(.3)
+                await lab.ask(session,"subprocess.run(['wmctrl','-r',':ACTIVE:','-e','0,70,91,1000,550'],check=True)")
+                await asyncio.sleep(.5)
+    lab.stop(t)
+    with (RESULTS/"apps.jsonl").open("a") as file:
+        print(json.dumps(row),file=file)
+    require(all(r["filtered"] for r in row["reads"]), "unavailable toolbar coordinates")
 
 
 if __name__ == "__main__":
-    run_lab(test, "apps")
+    run_lab(test,"coords")
