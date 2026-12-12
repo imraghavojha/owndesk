@@ -10,6 +10,7 @@ for dir in "$HOME/.local/"{share,state}"/agent-desktop/${digest:0:12}"; do
         exit 1
     fi
 done
+"$tests/client.sh"
 for check in e2e live; do
     python3 "$tests/verify/check.py" "$release/mcp/.venv/bin/python" -B "$tests/$check.py" "$release"
 done

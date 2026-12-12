@@ -102,6 +102,7 @@ case $1 in
         tests/run.sh
         ;;
     installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|endurance|agents)
+        tests/client.sh
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         summary() {
