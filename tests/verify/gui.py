@@ -10,7 +10,7 @@ import shutil
 import time
 
 from lab import HOME, RESULTS, is_active, elapsed, require, run_lab, until
-from runtime import argv, matches, pids, verify_desktop
+from runtime import argv, matches, pids, verify_desktop, worker_pid
 from tasks import fixtures, grade, policy
 
 TASKS = ("form", "calculator", "unicode", "multi", "recovery", "office")
@@ -52,14 +52,7 @@ class Driver:
     async def interrupt(self):
         # Fault injection belongs to the observer. The application and its document must survive.
         group = self.lab.observe(self.thread)
-        targets = []
-        for pid in pids(group):
-            try:
-                if matches(argv(pid), self.lab.release / "mcp/worker.py"):
-                    targets.append(pid)
-            except (FileNotFoundError, ProcessLookupError):
-                continue
-        pid, = targets
+        pid = worker_pid(group, self.lab.release)
         with_pid = os.pidfd_open(pid)
         try:
             require(matches(argv(pid), self.lab.release / "mcp/worker.py"), "worker ownership")

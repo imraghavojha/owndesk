@@ -51,6 +51,18 @@ def matches(command, path):
     return any(a.startswith("/") and Path(a).exists() and Path(a).samefile(path) for a in command[:4])
 
 
+def worker_pid(group, release):
+    targets = []
+    for pid in pids(group):
+        try:
+            if matches(argv(pid), release / "mcp/worker.py"):
+                targets.append(pid)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    pid, = targets
+    return pid
+
+
 def verify_desktop(release, thread, *, chrome=False, worker=True):
     """Require the real selected unit, binaries and paths. Return the display and bus identities."""
     name = unit(thread)

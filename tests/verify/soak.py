@@ -6,7 +6,7 @@ from pathlib import Path
 
 from isolation import COLORS, open_probe
 from lab import HOME, require, run_lab, until
-from runtime import DATA, RUN, ctl, pids, token, verify_desktop
+from runtime import DATA, RUN, ctl, pids, token, verify_desktop, worker_pid
 
 
 def released():
@@ -21,6 +21,33 @@ def released():
 
 def handles():
     return len(list(Path("/proc/self/fd").iterdir()))
+
+
+def process_size(pid):
+    root = Path(f"/proc/{pid}")
+    pss = next(int(line.split()[1]) for line in (root / "smaps_rollup").read_text().splitlines()
+               if line.startswith("Pss:"))
+    return pss, len(list((root / "fd").iterdir()))
+
+
+async def repeated_views(lab, session, group, i, length, browser):
+    worker = worker_pid(group, lab.release)
+    front = int(Path(f"/proc/{worker}/stat").read_text().rsplit(")", 1)[1].split()[1])
+    expected = tuple(c ^ (255 if length % 2 else 0) for c in bytes.fromhex(COLORS[i]))
+    for phase in (6, 32):
+        for _ in range(phase):
+            reply, frame = await lab.ask(session, "log(pyautogui.pixel(640,450) == screenshot().getpixel((640,450))); view(0)",
+                                         image=True)
+            require(reply == "True" and frame.getpixel((640, 450))[:3] == expected, "wrong live pixel")
+        if phase == 6:
+            before = [process_size(pid) for pid in (front, worker)]
+    for index, pid in enumerate((front, worker)):
+        initial, fds = before[index]
+        final, live = process_size(pid)
+        lab.event("mcp-memory", worker=index, browser=int(browser), start_kib=initial, end_kib=final,
+                  start_fds=fds, end_fds=live, frames=38)
+        # Allow allocator high-water marks. Retaining even one raw frame per four calls fails.
+        require(live <= fds + 1 and final - initial < 4 * 1280 * 800 * 3 // 1024, "MCP resource growth")
 
 
 async def exercise(lab, thread, session, i, cycle, path):
@@ -43,6 +70,8 @@ log(page.locator('input').input_value())""")
     await until(lambda: path.read_text() == expected + "z")
     if cycle % 4 == 0:
         require(await lab.ask(session, "log(page.title())") == f"cycle-{i}", "wrong browser")
+    if cycle in (0, 11):
+        await repeated_views(lab, session, lab.observe(thread), i, len(expected)+1, cycle == 0)
     return len(expected)+1
 
 
