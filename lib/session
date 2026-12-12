@@ -5,23 +5,7 @@ umask 077
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 seed_session_bus() {
-    local root entry name services=$runtime/dbus-services
-    local -a data_dirs
-    IFS=: read -r -a data_dirs <<< "$XDG_DATA_DIRS"
-    mkdir -p -- "$services"
-    shopt -s nullglob
-    # Keep desktop service activation while omitting GNOME Keyring and its prompt and portal aliases.
-    for root in "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "${data_dirs[@]}" /var/lib/snapd; do
-        for entry in "$root"/dbus-1/services/*.service; do
-            [[ -f $entry ]] || continue
-            name=${entry##*/}
-            [[ $name != org.freedesktop.systemd1.service ]] || continue
-            if grep -Eq '^[[:blank:]]*Name[[:blank:]]*=[[:blank:]]*(org\.freedesktop\.secrets|org\.gnome\.keyring(\.[^[:blank:]]+)?|org\.freedesktop\.impl\.portal\.Secret)[[:blank:]]*$' "$entry"; then
-                continue
-            fi
-            [[ -L $services/$name ]] || ln -s -- "$entry" "$services/$name"
-        done
-    done
+    python3 -IBS "$lib_dir/session-bus.py" "$runtime/dbus-services"
     cp -- "$lib_dir/../config/session-bus.conf" "$runtime/session-bus.conf"
 }
 
