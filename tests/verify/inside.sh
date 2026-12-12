@@ -15,7 +15,7 @@ grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
 case $1 in
-    baseline|pair|compare|profile|study|web|pressure|endurance|agents|isolation|gui|tasks|soak)
+    baseline|pair|compare|profile|study|web|pressure|endurance|first|agents|isolation|gui|tasks|soak)
         slice=/sys/fs/cgroup/user.slice/user-$UID.slice
         read -r quota period < "$slice/cpu.max"
         if [[ $quota == max ]] || (( quota != 2 * period )); then
@@ -81,6 +81,11 @@ measure() {
             python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profile_costs.py "$release"
             continue
         fi
+        if [[ $plan == first ]]; then
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/first_input.py \
+                "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" || failed=1
+            continue
+        fi
         local driver=bench
         case $plan in web|pressure|endurance) driver=browser ;; esac
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
@@ -103,7 +108,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|endurance|agents)
+    installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|endurance|first|agents)
         tests/client.sh
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
@@ -119,7 +124,7 @@ case $1 in
         }
         trap summary ERR
         case $1 in
-            baseline|pair|compare|profile|study|web|pressure|endurance|agents|tasks) measure "$1"; exit ;;
+            baseline|pair|compare|profile|study|web|pressure|endurance|first|agents|tasks) measure "$1"; exit ;;
         esac
         if [[ $1 == profiles || $1 == extended ]]; then
             # Upgrade in place from a stopped, authenticated synthetic profile.
