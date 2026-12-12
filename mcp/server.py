@@ -1,4 +1,4 @@
-"""Use the existing Python registration and exec the experiment's single native front."""
+"""Validate the registered thread and replace this process with the stdio supervisor."""
 from hashlib import sha256
 import math
 import os

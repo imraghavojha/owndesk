@@ -1,5 +1,5 @@
-//! Trial of a single native stdio supervisor. Only the Python process in
-//! the desktop's process group executes code. One owner serializes all state.
+//! Stdio supervisor for the one Python tool. Only the worker executes agent
+//! code. The supervisor owns both process groups and serializes the requests.
 use serde_json::{json, Value as Json};
 use signal_hook::iterator::Signals;
 use std::collections::VecDeque;
@@ -54,7 +54,7 @@ struct Server {
     queue: VecDeque<Request>,
     current: Option<Active>,
     agent: Option<Child>,
-    launcher: Option<Child>,
+    launcher: Option<(Child, Instant)>,
     writer: Option<SyncSender<Vec<u8>>>,
     lease: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
@@ -93,6 +93,29 @@ fn kill_group(pid: u32) {
     // Only processes spawned by this front in a fresh process group.
     unsafe {
         libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+}
+
+// EOF is not proof of exit. Wait off the supervisor thread without reaping:
+// until the owner calls Child::wait the PID cannot be reused for another child.
+fn await_exit(pid: u32) -> io::Result<()> {
+    let mut status = std::mem::MaybeUninit::uninit();
+    loop {
+        if unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid,
+                status.as_mut_ptr(),
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        } == 0
+        {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
     }
 }
 
@@ -258,7 +281,8 @@ impl Server {
                 // An old completion must never let us signal a reused PID.
                 let mut stdout = child.stdout.take().unwrap();
                 let mut stderr = child.stderr.take().unwrap();
-                self.launcher = Some(child);
+                let pid = child.id();
+                self.launcher = Some((child, Instant::now() + Duration::from_secs(55)));
                 self.epoch += 1;
                 let epoch = self.epoch;
                 let sender = self.events.clone();
@@ -272,7 +296,7 @@ impl Server {
                     let err = errors.join().unwrap();
                     let _ = sender.send(Event::Environment(
                         epoch,
-                        env.and_then(|_| err.map(|e| (buf, e))),
+                        await_exit(pid).and(env).and_then(|_| err.map(|e| (buf, e))),
                     ));
                 });
             }
@@ -291,8 +315,11 @@ impl Server {
     }
 
     fn launch(&mut self, result: io::Result<(Vec<u8>, Vec<u8>)>) -> io::Result<()> {
-        let status = self.launcher.take().unwrap().wait()?;
-        let (stdout, stderr) = result?;
+        let (stdout, stderr) = result.map_err(|e| {
+            self.stop(false);
+            e
+        })?;
+        let status = self.launcher.take().unwrap().0.wait()?;
         if !status.success() {
             return Err(io::Error::other(String::from_utf8_lossy(&stderr).trim()));
         }
@@ -369,7 +396,7 @@ impl Server {
 
     fn stop(&mut self, recover: bool) {
         self.epoch += 1;
-        if let Some(mut launcher) = self.launcher.take() {
+        if let Some((mut launcher, _)) = self.launcher.take() {
             kill_group(launcher.id());
             let _ = launcher.wait();
         }
@@ -418,14 +445,17 @@ impl Server {
     }
 
     fn reply(&mut self, mut msg: Json) {
-        if msg["stale"] == true {
+        if self.current.is_none() || msg["stale"] == true {
             return self.lost();
         }
         if msg["started"] == true {
             self.current.as_mut().unwrap().started = true;
             return;
         }
-        let mut text = msg["text"].as_str().unwrap_or("").to_string();
+        if !msg["text"].is_string() || !msg["error"].is_boolean() || !msg["images"].is_array() {
+            return self.lost();
+        }
+        let mut text = msg["text"].as_str().unwrap().to_string();
         if let Some(notice) = self.notice.take() {
             text = format!("{notice}\n{text}");
         }
@@ -451,6 +481,7 @@ impl Server {
         self.notice = None;
         let secs = self.limit.as_secs_f64();
         if attaching {
+            let secs = secs.min(55.0);
             self.fail(&format!(
                 "The desktop did not start within {secs} s. Retry the call."
             ));
@@ -522,7 +553,11 @@ fn main() -> io::Result<()> {
             server.begin(call);
         }
         let event = if let Some(r) = &server.current {
-            let wait = r.call.deadline.saturating_duration_since(Instant::now());
+            let mut deadline = r.call.deadline;
+            if let Some((_, until)) = &server.launcher {
+                deadline = deadline.min(*until);
+            }
+            let wait = deadline.saturating_duration_since(Instant::now());
             if wait.is_zero() {
                 server.timeout();
                 continue;
