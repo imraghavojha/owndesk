@@ -12,29 +12,6 @@ from runtime import argv, pids, verify_desktop
 from tasks import grade
 
 
-async def arithmetic(lab, row):
-    t = lab.new("digits")
-    row["trials"] = []
-    async with lab.connect(t) as s:
-        driver = Driver(lab, t, s, {("galculator",)}, "")
-        await driver.launch(("galculator",), "galculator")
-        verify_desktop(lab.release, t)
-        for index in range(4):
-            delays = [0, .015, .05, .08, .1, .125, .15, .2]
-            for delay in (delays if index % 2 == 0 else reversed(delays)):
-                await driver.send("pyautogui.press('esc')")
-                await driver.send(f"""pyautogui.write('22', interval={delay})
-pyautogui.press('*')
-pyautogui.write('13', interval={delay})
-pyautogui.press('enter')""")
-                result = calculator_value(lab, t).strip()
-                record = dict(delay=delay, correct=result=="286", dropped=result=="26")
-                row["trials"].append(record)
-                lab.event("digits", delayed=int(bool(delay)), ok=int(record["correct"]), dropped=int(record["dropped"]))
-    lab.stop(t)
-    require(all(t["correct"] for t in row["trials"]), "dropped calculator input")
-
-
 def office_pid(group):
     for pid in pids(group):
         try:
@@ -62,45 +39,65 @@ async def office(lab, row):
         group = lab.observe(t)
         pid = office_pid(group)
         require(pid, "no calc")
-        tree = await d.send("log(ui(max_lines=250))")
-        require('table cell "A1"' in tree, "blank sheet")
-        row["phase"] = "paste"
-        if row["trial"].startswith("held"):
-            # Positive control only. Keep the synthetic owner for the full
-            # duration of the dialog instead of restoring it after the paste.
-            await lab.ask(s, f"""
-owner = subprocess.Popen(['xclip','-selection','clipboard','-in','-quiet'], stdin=subprocess.PIPE,
-    stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-owner.stdin.write({contents.encode()!r})
-owner.stdin.close()
-time.sleep(.1)
-assert owner.poll() is None
-pyautogui.hotkey("ctrl","v")
-""")
+        if row["trial"]!="no-tree":
+            tree=await d.send("log(ui(max_lines=250))")
+            require('table cell "A1"' in tree, "blank sheet")
         else:
-            await d.send(paste(contents))
+            await asyncio.sleep(1)
+        row["phase"] = "paste"
+        await d.send(paste(contents))
         row["phase"]="dialog"
-        await d.focus("text import", timeout=6)
-        if row["trial"].endswith("save"):
-            await asyncio.sleep(25)
-            await d.key("ctrl","s")
-        tree = await d.send("log(ui(max_lines=250))")
-        ok = re.search(r'push button "OK".*?\((\d+), (\d+)\)',tree)
-        require(ok and '"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "wrong import")
-        row["phase"]="finish"
-        await asyncio.sleep(80)
-        await d.send(f"pyautogui.click({ok[1]}, {ok[2]})")
-        await asyncio.sleep(17)
-        check = await d.send("log(ui(max_lines=250))")
-        row["timeout"] = "timed out" in check
-        await asyncio.sleep(4)
-        row["alive"] = office_pid(group) == pid
-        if row["alive"]:
-            await d.key("ctrl","s")
-            try:
-                await until(lambda: path.stat().st_size > 2500 or office_pid(group) != pid,timeout=6)
-            finally:
-                row["alive"] = office_pid(group) == pid
+        await d.focus("text import",timeout=6)
+        if row["trial"]!="no-tree":
+            tree=await d.send("log(ui(max_lines=250))")
+            ok=re.search(r'push button "OK".*?\((\d+), (\d+)\)',tree)
+            require(ok and '"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree,"dialog")
+        await asyncio.sleep(77)
+        row["phase"]="resume"
+        def proc():
+            main=Path(f"/proc/{pid}")
+            if not main.exists():return {"dead":True}
+            from collections import Counter
+            status=Counter()
+            for path in (main/"task").iterdir():
+                try:
+                    name=(path/"comm").read_text().strip()
+                    mode=(path/"status").read_text().split("State:")[1].split()[0]
+                    tag=next((x for x in ("soffice","gmain","gdbus","pool","PipeIPC","worker","thread","VCL")
+                              if x.lower() in name.lower()),"other")
+                    status[tag+"."+mode]+=1
+                except FileNotFoundError:
+                    pass
+            return {"ticks":sum(map(int,(main/"stat").read_text().split()[13:15])), "types":dict(status)}
+        row["baseline"]=proc()
+        row["samples"]=[]
+        if row["trial"]=="recheck":
+            check=await d.send("log(ui(max_lines=250))")
+            row["ready"]="Evaluate formulas" in check
+        if row["trial"] in ("no-tree","enter"):
+            await d.key("enter")
+        else:
+            await d.send(f"pyautogui.click({ok[1]}, {ok[2]})")
+        begin=time.monotonic()
+        for step in (1,4,9,16,24,32,42,53,65):
+            await asyncio.sleep(max(0,step-(time.monotonic()-begin)))
+            windows=await d.send("log(windows())")
+            active=windows.splitlines()[0].lower()
+            snap=proc()
+            snap.update(sec=step, alive=office_pid(group)==pid, matched=path.name in active,
+                        focused="[focused]" in active, dialog="text import" in active,
+                        recovery="recovery" in windows.lower(), count=len(windows.splitlines()))
+            row["samples"].append(snap)
+            if not snap["alive"]:break
+            if step==1 and snap["matched"] and snap["focused"]:
+                await d.key("ctrl","s")
+            if step in (1,16,42) and row["trial"]!="no-tree":
+                tree=await d.send("log(ui(max_lines=250))")
+                snap["timeout"]="timed out" in tree
+                snap["sheet"]='table cell "A1"' in tree
+            if path.stat().st_size>2500:break
+        row["alive"]=office_pid(group)==pid
+        row["saved"]=path.stat().st_size>2500
         lab.event("import-result", alive=int(row["alive"]), saved=int(path.stat().st_size > 2500))
         require(row["alive"], "Calc closed")
         row["phase"]="grade"
@@ -112,13 +109,13 @@ pyautogui.hotkey("ctrl","v")
 async def test(lab):
     rev, arm, repeat = sys.argv[2:5]
     failures = 0
-    trials = ("digits", "paste-save", "held-save") if int(repeat)<2 else ("digits", "held", "paste")
+    trials = ("paste","recheck") if int(repeat)<2 else ("enter","no-tree")
     for trial in trials:
         row = dict(revision=rev, arm=arm, repeat=int(repeat), trial=trial, phase="open", success=False)
         start = time.monotonic()
         lab.event(trial)
         try:
-            await (arithmetic if trial=="digits" else office)(lab,row)
+            await office(lab,row)
             row.update(success=True,phase="done")
         except Exception as exc:
             row["errors"] = [type(e).__name__ for e in leaves(exc)]
