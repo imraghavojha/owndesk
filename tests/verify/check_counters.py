@@ -177,7 +177,46 @@ with TemporaryDirectory() as d:
 print("PASS incomplete, skipped and unsupported installed checks are rejected")
 
 # A pressured sample must account for swap, real reclaim and every order.
+import browser
 from browser_report import HIGH, LIMITS, measures, validate
+from first_report import LIMIT_MIB
+
+
+# The first-input tests pass numeric high limits, independent of the trace
+# plans. Make sure they still induce pressure and always restore the pool.
+with TemporaryDirectory() as root:
+    pool = Path(root) / "agent-desktops.slice"
+    pool.mkdir()
+    high = pool / "memory.high"
+    high.write_text("max")
+    swap = pool / "memory.swap.max"
+    swap.write_text("max")
+    changes = []
+
+    def configure(verb, flag, name, *args):
+        assert (verb, flag, name) == ("set-property", "--runtime", pool.name)
+        for prop in args:
+            changes.append(prop)
+            setting, value = prop.split("=")
+            file = {"MemoryHigh": high, "MemorySwapMax": swap}[setting]
+            file.write_text("max" if value == "infinity" else value)
+
+    limit = LIMIT_MIB[2][False] << 20
+    with patch.object(browser, "ctl", configure):
+        with browser.pressure(pool, limit):
+            assert high.read_text() == str(limit) and swap.read_text() == "max"
+        assert high.read_text() == "max"
+        changes.clear()
+        try:
+            with patch.object(browser, "counters", return_value={"swap": 0}):
+                with browser.pressure(pool, HIGH, no_swap=True):
+                    assert changes == ["MemorySwapMax=0", f"MemoryHigh={HIGH}"]
+                    raise InterruptedError
+        except InterruptedError:
+            pass
+        assert high.read_text() == swap.read_text() == "max"
+print("PASS numeric first-input limits, no-swap ordering and interrupted reset")
+
 
 
 def browser_pool():

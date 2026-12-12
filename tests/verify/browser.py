@@ -28,8 +28,7 @@ def counters(group):
 
 
 @contextmanager
-def pressure(group, plan):
-    high = LIMITS.get(plan)
+def pressure(group, high, *, no_swap=False):
     if high is None:
         yield
         return
@@ -39,7 +38,7 @@ def pressure(group, plan):
     require(group.name == name and (group / "memory.high").read_text().strip() == "max", "unexpected threshold")
     reset = ["MemoryHigh=infinity"]
     try:
-        if plan in NO_SWAP:
+        if no_swap:
             # Lowering memory.high can reclaim synchronously. Disable swap first.
             require((group / "memory.swap.max").read_text().strip() == "max", "unexpected swap policy")
             reset.append("MemorySwapMax=infinity")
@@ -164,7 +163,7 @@ async def workload(lab, row, threads, url, records):
         before = counters(pool)
         require(not meter.DRIVER.is_relative_to(pool), "test controller inside desktop pool")
         row.update(before=before, high=LIMITS.get(plan))
-        with pressure(pool, plan):
+        with pressure(pool, row["high"], no_swap=plan in NO_SWAP):
             row["phase"] = "settle"
             snap, row["idle"] = await idle(lab, threads, groups)
             row["settled"] = snap
