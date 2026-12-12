@@ -73,16 +73,28 @@ pyautogui.press("enter")""")
                 for s in sessions:
                     await lab.ask(s, """assert len(ctx.pages)==3
 assert 'chrome' in windows().splitlines()[0].lower()
+previous = [p,sales,notes]
+closed = []
+for tab in previous:
+    tab.on("close", lambda tab: closed.append(tab))
 pyautogui.hotkey('alt', 'f4')""")
                 await until(lambda: not any(os.path.lexists(DATA / token(t) / "chrome/SingletonLock")
                                             for t in threads), timeout=15)
                 row[f"close{turn}"] = dict(ms=elapsed(start), cpu_s=meter.cpu()-cpu)
                 # First take a reading without another batch after Quit.
                 await sample(f"quiet{turn}")
+                start = time.monotonic()
+                cpu = meter.cpu()
                 for i, s in enumerate(sessions):
                     require(await lab.ask(s, f"assert marker == [{i}]\nlog(windows())") == "No app windows.",
                             "lost work or remaining app")
+                row[f"post{turn}"] = dict(ms=elapsed(start), cpu_s=meter.cpu()-cpu)
                 await sample(f"after{turn}")
+                if row["arm"] == "B":
+                    require(not row[f"after{turn}"]["snapshot"]["processes"].get("playwright"), "driver left")
+                for s in sessions:
+                    state = await lab.ask(s, "log([len(closed), sum(t.is_closed() for t in previous)])")
+                    require(state == "[3, 3]" or row["arm"] == "A", "callbacks")
         row["phase"] = "disconnect"
     for thread in threads:
         lab.stop(thread)
