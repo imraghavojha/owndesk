@@ -191,17 +191,17 @@ def exchange(code, deadline):
         chunk = os.read(fd, 1 << 20)
         if not chunk:
             return started, None
-        # Large PNG replies span many pipe reads. Grow one buffer, and
-        # inspect it only when a new chunk can complete a JSON line.
-        buffer.extend(chunk)
-        if b"\n" not in chunk:
-            continue
-        while b"\n" in buffer:
-            line, _, buffer = buffer.partition(b"\n")
-            message = json.loads(line)
+        # Split only new bytes. Large PNGs span many pipe reads and
+        # partitioning the growing buffer copies the entire frame.
+        while b"\n" in chunk:
+            line, _, chunk = chunk.partition(b"\n")
+            buffer.extend(line)
+            message = json.loads(buffer)
             if not message.get("started"):
                 return started, message
             started = True
+            buffer.clear()
+        buffer.extend(chunk)
 
 
 def error(text):
