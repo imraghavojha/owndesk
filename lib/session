@@ -91,7 +91,20 @@ reclaim_display() {
     [[ $pid =~ ^[[:blank:]]*([1-9][0-9]{0,9})[[:blank:]]*$ ]] || return 0
     pid=${BASH_REMATCH[1]}
     [[ -z ${2:-} || $2 == "$pid" ]] || return 0
+    if [[ -n ${2:-} && -d /proc/$pid ]]; then
+        if [[ -r /proc/$pid/stat ]]; then
+            read -r _ _ mode _ < "/proc/$pid/stat" || mode=X
+            if [[ $mode == Z ]]; then
+                echo 4 > "$state/probe"
+            else
+                echo 5 > "$state/probe"
+            fi
+        else
+            echo 6 > "$state/probe"
+        fi
+    fi
     [[ ! -d /proc/$pid ]] || return 0
+    if [[ -n ${2:-} ]]; then echo 3 > "$state/probe"; fi
     if [[ -e $socket || -L $socket ]]; then
         [[ -S $socket && ! -L $socket && -O $socket ]] || return 0
         rm -- "$socket"
@@ -247,13 +260,16 @@ stop_session() {
 
 stop_session_post() {
     local display pid
+    echo 0 > "$state/probe"
     # A crash can skip X's normal unlink. While the unit still owns the
     # reservation, clean only a stale lock naming the server we started.
     if [[ -s $runtime/display-reservation && -s $runtime/xpid ]]; then
         read -r display < "$runtime/display-reservation"
         read -r pid < "$runtime/xpid"
+        echo 1 > "$state/probe"
         if [[ $display =~ ^:[2-9][0-9]$ && $pid =~ ^[1-9][0-9]*$ && -f /tmp/.X${display#:}-lock ]]; then
             (
+                echo 2 > "$state/probe"
                 flock -x 9 && reclaim_display "${display#:}" "$pid"
             ) 9>"$manager_runtime/agent-desktop-displays.lock" || log "Could not reclaim $display."
         fi

@@ -15,7 +15,7 @@ grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
 case $1 in
-    baseline|pair|compare|profile|study|web|pressure|endurance|first|agents|isolation|gui|tasks|soak)
+    baseline|pair|compare|profile|study|web|pressure|endurance|first|agents|isolation|gui|tasks|soak|faults)
         slice=/sys/fs/cgroup/user.slice/user-$UID.slice
         read -r quota period < "$slice/cpu.max"
         if [[ $quota == max ]] || (( quota != 2 * period )); then

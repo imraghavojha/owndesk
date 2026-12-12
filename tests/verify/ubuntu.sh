@@ -71,7 +71,7 @@ UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
 case ${1:-installed} in
-    baseline|pair|compare|profile|study|web|pressure|endurance|first|agents|isolation|gui|tasks|soak)
+    baseline|pair|compare|profile|study|web|pressure|endurance|first|agents|isolation|gui|tasks|soak|faults)
         cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
         sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
         if [[ $1 == soak || $1 == isolation || $1 == gui || $1 == tasks ]]; then

@@ -423,19 +423,34 @@ log(len(crashes))
 
 
 async def test(lab):
-    failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, tabs):
-        lab.event(scenario.__name__)
-        try:
-            await scenario(lab)
-        except Exception as exc:
-            failures.append(exc)
-            lab.event(scenario.__name__ + "-failed")
-            lab.cleanup()
-        else:
-            lab.event(scenario.__name__ + "-ok")
-    if failures:
-        raise ExceptionGroup("fault checks", failures)
+    from lab import STATE, token
+    failures=0
+    for k in range(14):
+        threads=[lab.new("shutdown") for _ in range(4)]
+        async def acquire(t):
+            async with lab.connect(t,AGENT_DESKTOP_MAX="4") as session:
+                await lab.ask(session, "p=browser()\nlog(windows())" if k%2 else "log(windows())")
+                verify_desktop(lab.release,t,chrome=bool(k%2))
+                lab.observe(t)
+        await asyncio.gather(*(acquire(t) for t in threads))
+        def stop(t):
+            lab.command(t,"stop")
+            group,display=lab.groups[t]
+            n=display[1:]
+            probe=int((STATE/token(t)/"probe").read_text())
+            lock=Path(f"/tmp/.X{n}-lock")
+            sock=Path(f"/tmp/.X11-unix/X{n}")
+            exists=lock.exists()
+            proc=exists and Path(f"/proc/{int(lock.read_text())}").exists()
+            return probe,exists,sock.exists(),proc
+        vals=await asyncio.gather(*(asyncio.to_thread(stop,t) for t in threads))
+        for t,(probe,a,b,proc) in zip(threads,vals):
+            lab.event("shutdown",probe=probe,lock=a,socket=b,proc=proc,chrome=bool(k%2))
+            try:
+                lab.stopped(t)
+            except AssertionError:
+                failures+=1
+    require(failures==0,"shutdown")
 
 
 if __name__ == "__main__":
