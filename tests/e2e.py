@@ -14,6 +14,7 @@ from uuid import uuid4
 from PIL import Image
 
 from protocol import call, client, png
+from verify.runtime import verify_desktop
 
 release = Path(sys.argv[1])
 server = release / "mcp/server.py"
@@ -101,7 +102,11 @@ async def run(work):
                 for session in (a, b):
                     assert [t.name for t in (await session.list_tools()).tools] == ["python"]
                 assert cli(0, "list") == "No agent desktops running."
-                assert await initialize(b, 1) != await initialize(a, 0)
+                displays = [await initialize(b, 1), await initialize(a, 0)]
+                resources = [verify_desktop(release, thread, chrome=True) for thread in ids]
+                assert displays[::-1] == [display for display, _ in resources]
+                assert all(len(set(values)) == 2 for values in zip(*resources))
+                print("PASS installed unit, binaries, limits, display, bus and browser ownership", flush=True)
                 for index, session in enumerate((a, b)):
                     block, = await call(session, "log(subprocess.check_output(['xclip','-o','-selection','clipboard']).decode())")
                     assert block.text.strip() == tokens[index]
@@ -150,7 +155,7 @@ async def run(work):
         waiter = subprocess.Popen([release / "bin/agent-desktop", "handoff", "--view-only", "--wait", "--timeout", "60", "Second takeover"],
                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         link = waiter.stdout.readline()
-        assert "vnc.html" in link and "view_only=1" in link, link
+        assert "vnc.html" in link and "view_only=1" in link
         cli(1, "release")
         shot, notes = waiter.communicate(timeout=30)
         assert waiter.returncode == 0 and shot.strip().endswith(".png 1280x800"), (shot, notes)

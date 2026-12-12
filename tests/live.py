@@ -181,7 +181,7 @@ async def login_checks(port):
     proc = subprocess.Popen([CLI, "login", "--timeout", "120", f"http://127.0.0.1:{port}/set"],
                             env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     url = proc.stdout.readline().strip()
-    assert url.startswith("http://127.0.0.1:") and "vnc.html" in url, url
+    assert url.startswith("http://127.0.0.1:") and "vnc.html" in url
     cookies = DATA / token(login) / "chrome/Default/Cookies"
     for _ in range(90):  # Chrome's cold start is slow on this laptop.
         if cookies.exists() and getattr(Cookie, "was_set", False):
@@ -213,7 +213,7 @@ async def login_checks(port):
     async with client(server, seeded) as s:
         out = text(await call(s, f"page = browser(); page.goto('http://127.0.0.1:{port}/show'); log(page.inner_text('body'))"))
         assert "owndesk_seed=yes" in out, out
-    ok(f"a new desktop's Chrome sends the saved cookie ({out.strip()}); profile copied")
+    ok("a new desktop uses the saved synthetic sign-in")
     cli(seeded, "stop")
     assert not [p for p in (DATA / token(login) / "chrome").iterdir() if p.name.startswith("Singleton")]
     pruned = subprocess.check_output([CLI, "prune", "--days", "0", "--dry-run"], env=env, text=True)

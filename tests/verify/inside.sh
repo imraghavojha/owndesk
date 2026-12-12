@@ -6,13 +6,15 @@ systemctl --user show -p Version
 printf 'SHA %s on %s, %s CPUs\n' "$2" "$(uname -r)" "$(nproc)"
 grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
-dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable python3 systemd libreoffice-calc
+dpkg-query -W python3 systemd
 case $1 in
     fast)
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
     installed)
+        dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
+        google-chrome --version
         ./install.sh
         release=$(realpath -e "$HOME/.local/lib/owndesk/current")
         [[ ${release##*/} == "$(git rev-parse --short HEAD)" && -e $release/.complete ]]
