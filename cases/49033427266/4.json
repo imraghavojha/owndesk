@@ -1,0 +1,43 @@
+{
+  "form": {
+    "calls": [],
+    "done": true
+  },
+  "office": {
+    "calls": [
+      "pyautogui.click(944,763)",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.write('14', interval=0.15)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')\nlog(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "pyautogui.write('order ', interval=0.015)",
+      "pyautogui.hotkey('ctrl','v')",
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
