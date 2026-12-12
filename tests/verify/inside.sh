@@ -15,7 +15,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles)
+    installed|isolation|profiles|gui)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         ./install.sh

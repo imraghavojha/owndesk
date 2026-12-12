@@ -45,7 +45,7 @@ git bundle create - HEAD | "${as_user[@]}" tee "$home/source.bundle" >/dev/null
 revision=$(git rev-parse HEAD)
 cd /
 "${as_user[@]}" id
-case ${1:-installed} in fast|installed|isolation|profiles) ;; *) exit 2 ;; esac
+case ${1:-installed} in fast|installed|isolation|profiles|gui) ;; *) exit 2 ;; esac
 "${as_user[@]}" mkdir -p "$home/.config/systemd/user"
 "${as_user[@]}" tee "$home/.config/systemd/user/verify.service" >/dev/null <<UNIT
 [Service]
