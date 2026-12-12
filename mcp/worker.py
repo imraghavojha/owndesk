@@ -517,13 +517,14 @@ def input_modules():
                         os.environ.pop(key, None)
                     else:
                         os.environ[key] = value
-            module.screenshot, module.pixel = grab, pixel
+            if self.name != "mouseinfo":
+                module.screenshot, module.pixel = grab, pixel
             if self.name == "pyautogui":
                 if bound_client is not None:
                     bound_client.close()
                 bound_client = module.platformModule._display
 
-    for name in ("pyscreeze", "pyautogui"):
+    for name in ("mouseinfo", "pyscreeze", "pyautogui"):
         spec = util.find_spec(name)
         spec.loader = util.LazyLoader(Input(name, spec.origin))
         module = util.module_from_spec(spec)
