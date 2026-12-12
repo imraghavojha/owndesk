@@ -15,7 +15,7 @@ import traceback
 from base64 import b64encode
 from contextlib import closing, suppress
 from functools import cache
-from io import BytesIO
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryFile
 from weakref import WeakSet
@@ -419,6 +419,26 @@ def run_batch(code, send):
         return {"text": str(error), "images": [], "error": True}
 
 
+def bounded_text(output):
+    # Decode through chunk boundaries without holding a full page or tree
+    # in both bytes and Unicode. Count omitted characters, preserving CRLF.
+    output.seek(0)
+    size = os.fstat(output.fileno()).st_size
+    if size <= MAX_OUTPUT:
+        return output.read(size).decode("utf-8", errors="replace")
+    with TextIOWrapper(output, encoding="utf-8", errors="replace", newline="\n") as stream:
+        head = stream.read(MAX_OUTPUT)
+        tail = head
+        omitted = 0
+        keep = MAX_OUTPUT // 4
+        while chunk := stream.read(16384):
+            omitted += len(chunk)
+            tail = (tail + chunk)[-keep:]
+        if not omitted:
+            return head
+        return f"{head[:-keep]}\n[{omitted} characters omitted]\n{tail}"
+
+
 def run_code(code):
     failed = False
     with TemporaryFile() as output, os.fdopen(os.dup(2)) as stderr:
@@ -440,12 +460,7 @@ def run_code(code):
             finally:
                 os.dup2(stderr.fileno(), 1)
                 os.dup2(stderr.fileno(), 2)
-        output.seek(0)
-        text = output.read().decode("utf-8", errors="replace")
-    if len(text) > MAX_OUTPUT:
-        # An accidental page or tree dump would otherwise fill the model's context.
-        omitted = len(text) - MAX_OUTPUT
-        text = f"{text[:MAX_OUTPUT * 3 // 4]}\n[{omitted} characters omitted]\n{text[-MAX_OUTPUT // 4:]}"
+        text = bounded_text(output)
     attached = images[:]
     images.clear()
     return {"text": text, "images": attached, "error": failed}
