@@ -1,0 +1,10 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('alt','tab')",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
