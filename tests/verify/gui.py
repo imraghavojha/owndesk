@@ -3,14 +3,13 @@ import asyncio
 import os
 from pathlib import Path
 import random
-import signal
 import subprocess
 import re
 import shutil
 import time
 
 from lab import HOME, RESULTS, is_active, elapsed, require, run_lab, until
-from runtime import argv, matches, pids, verify_desktop, worker_pid
+from runtime import pids, verify_desktop
 from tasks import fixtures, grade, policy
 
 TASKS = ("form", "calculator", "unicode", "multi", "recovery", "office")
@@ -21,6 +20,7 @@ class Driver:
         self.lab, self.thread, self.session = lab, thread, session
         self.launches, self.url = launches, url
         self.actions = self.calls = self.retries = 0
+        self.interrupted = None
 
     async def send(self, code, *, image=False):
         count = policy.audit(code, self.launches, self.url)
@@ -50,16 +50,7 @@ class Driver:
         await self.send(key(*keys))
 
     async def interrupt(self):
-        # Fault injection belongs to the observer. The application and its document must survive.
-        group = self.lab.observe(self.thread)
-        pid = worker_pid(group, self.lab.release)
-        with_pid = os.pidfd_open(pid)
-        try:
-            require(matches(argv(pid), self.lab.release / "mcp/worker.py"), "worker ownership")
-            signal.pidfd_send_signal(with_pid, signal.SIGKILL)
-        finally:
-            os.close(with_pid)
-        await until(lambda: not Path(f"/proc/{pid}").exists())
+        self.interrupted = await self.lab.interrupt(self.thread)
 
 
 def classify(text):
@@ -246,6 +237,9 @@ async def case(lab, task, seed, site, player=None):
             raise ValueError(task)
         done = elapsed(start)
         verify_desktop(lab.release, thread, chrome=bool(driver.url))
+        if task == "recovery":
+            require(driver.interrupted and not Path(f"/proc/{driver.interrupted}").exists(),
+                    "missing interruption or worker still present after recovery")
         if driver.url:
             grade.submitted(records, fields)
             grade.reject(grade.submitted, records + records, fields)

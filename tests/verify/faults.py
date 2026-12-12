@@ -245,9 +245,22 @@ conn.close()"""
     lab.stop(a)
 
 
+async def reaping(lab):
+    # Probe the idle front without sending the call that resumes a GUI task.
+    thread = lab.new("reaping")
+    async with lab.connect(thread) as session:
+        await lab.ask(session, "previous = True")
+        pid = await lab.interrupt(thread)
+        await until(lambda: not Path(f"/proc/{pid}").exists())
+        require(is_active(thread), "lost desktop on worker death")
+        answer = await lab.ask(session, "log('previous' in globals())")
+        require("worker stopped" in answer and answer.endswith("False"), "missing worker reset")
+    lab.stop(thread)
+
+
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)

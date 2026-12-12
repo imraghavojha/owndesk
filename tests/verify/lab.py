@@ -7,13 +7,15 @@ import json
 import os
 from pathlib import Path
 import re
+import select
+import signal
 import subprocess
 import sys
 import time
 import traceback
 from uuid import uuid4
 
-from runtime import DATA, HOME, RUN, STATE, cgroup, ctl, properties, token, unit
+from runtime import DATA, HOME, RUN, STATE, argv, cgroup, ctl, matches, properties, token, unit, worker_pid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from protocol import client, png
@@ -146,6 +148,18 @@ class Lab:
         display = (runtime(thread) / "display").read_text().splitlines()[0]
         self.groups[thread] = group, display
         return group
+
+    async def interrupt(self, thread):
+        # A readable pidfd proves exit, independently of when the parent reaps.
+        pid = worker_pid(self.observe(thread), self.release)
+        fd = os.pidfd_open(pid)
+        try:
+            require(matches(argv(pid), self.release / "mcp/worker.py"), "worker ownership")
+            signal.pidfd_send_signal(fd, signal.SIGKILL)
+            await until(lambda: select.select([fd], [], [], 0)[0])
+        finally:
+            os.close(fd)
+        return pid
 
     def stopped(self, thread):
         fields = properties(unit(thread), "ActiveState", "Result", "ExecStop", "ExecStopPost")
