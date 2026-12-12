@@ -1,0 +1,44 @@
+{
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "form": {
+    "calls": [
+      "page.get_by_role('textbox', name='Customer').fill('Team 493')\npage.get_by_role('textbox', name='Contact').fill('team493@example.invalid')\npage.get_by_role('combobox', name='Delivery').select_option('Rail')\npage.get_by_role('textbox', name='Memo').fill('Zürich 493 東京')\npage.get_by_role('checkbox', name='Confirm').check()\npage.get_by_role('button', name='Submit order').click()\nlog(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox',name='Customer').fill('Team 337')",
+      "page.get_by_role('textbox',name='Contact').fill('team337@example.invalid')",
+      "page.get_by_role('combobox',name='Delivery').select_option('Rail')",
+      "page.get_by_role('textbox',name='Memo').fill('Zürich 337 東京')",
+      "page.get_by_role('checkbox',name='Confirm').check()",
+      "page.get_by_role('button',name='Submit order').click()",
+      "log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "log(launch('mousepad','@doc@'))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
