@@ -91,6 +91,8 @@ measure() {
             # cgroups. Only the synthetic client joins them, never the compiler.
             python3 tests/verify/check.py systemd-run --user --quiet --collect --wait --pipe \
                 --slice=agent-desktops.slice --working-directory="$PWD" --setenv=PATH=/usr/bin:/bin --setenv=LANG=C.UTF-8 \
+                --setenv="HOME=$HOME" --setenv="XDG_RUNTIME_DIR=/run/user/$UID" \
+                --setenv="DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus" \
                 "$release/mcp/.venv/bin/python" -B tests/verify/browser.py "$release" \
                 "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan" || failed=1
             continue
