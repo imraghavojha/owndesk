@@ -1,0 +1,201 @@
+# Verifying OwnDesk
+
+Run the installed checks only on a fresh, disposable Ubuntu 24.04 machine with Chrome stable from Google's package. The standard public `ubuntu-24.04` GitHub runner has it. No personal profiles, login accounts, API keys or secrets are needed. Throw away the VM after each suite. The runner refuses to reuse the `odverify` user or home.
+
+Use [the test map](#promise-evidence-and-boundary) to find failure evidence, [the archived records](#check-the-archived-evidence) to check the published numbers or [the comparison procedure](#reproduce-the-resource-comparison) to measure a new change.
+
+## Run or replay
+
+On a checkout with GitHub CLI access to this public repository, use the workflow from the branch being checked.
+
+```sh
+ref=cloud/owndesk-verification
+gh workflow run ci.yml --ref "$ref" -f suite=installed
+gh workflow run ci.yml --ref "$ref" -f suite=extended
+gh run list --branch "$ref" --workflow ci.yml
+```
+
+A push or PR runs `tests/run.sh`. A dispatch of `extended` also runs the fast job, a separate installation for faults, and a larger installed job with simulations, differential checks, `tests/e2e.sh`, isolation, soak, four GUI variants and the login exercise. The extended and profile-persistence jobs first create a stopped test profile using the original installed release. These use independent disposable accounts. Failure of either installed job blocks the result. An intentionally unscheduled matrix job provides no evidence.
+
+| Goal | One command |
+|---|---|
+| Exact installed rerun on its original SHA and runner image family | `gh run rerun RUN_ID --failed` |
+| Repeat seed 19 of the Calc task alone | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=gui -f task=office -f seed=19` |
+| Grade both releases with the same two sets of six assignments | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=tasks -f seed=31 -f order=original` |
+| Exercise the real allocation, input and takeover races | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=isolation` |
+| Replay process and display faults | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=faults` |
+| Check divergent Chrome profiles | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=profiles` |
+| Repeat 24 reused-ID lifetimes plus 12 fresh browser starts on two cores | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=soak` |
+| Replay the model and seeded event stream | `python3 tests/verify/model.py --seed 73` |
+| Compare a minimized trace to the real CLI using a stub manager | `python3 tests/verify/model.py --cli --events 0start,0take,0disconnect,+1800,0reap` |
+| Reproduce a planted error in a disposable copy, expecting a nonzero exit | `python3 tests/verify/model.py --fault accept-stale --events 1start,1stale` |
+| Profile both releases, candidate first | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=profile -f order=candidate` |
+| Repeat the allocator and browser driver experiments | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=study -f order=original` |
+
+On separate clean Ubuntu VMs the equivalent entry points are `tests/verify/ubuntu.sh fast`, `tests/verify/ubuntu.sh installed`, `tests/verify/ubuntu.sh faults` and `tests/verify/ubuntu.sh extended`. A focused GUI replay is `tests/verify/ubuntu.sh gui office 19`. Run as the VM's normal administrator with sudo. The script provisions dependencies and a dedicated login from a bundle of the **committed HEAD**. Include the full original SHA in the checkout for comparison runs. The test user has no access to the checkout's Git remote settings or the caller's environment through the bundle. The machine still has the usual shared filesystem and network.
+
+For an older incident whose GitHub rerun has expired, use the revision in [faults.csv](evidence/faults.csv) on its own disposable VM. For example, on a clean checkout of the branch, `git worktree add --detach ../fault-replay 3828d50 && (cd ../fault-replay && tests/verify/ubuntu.sh faults)` should fail the stale input release check. The same suite on the branch tip should pass. The runner image and signed packages can change over time.
+
+The fast script uses ShellCheck, real Bash and file locks against a fake manager, a pure model, protocol tests on Xvfb and a GTK dialog on Xvfb with its own bus. No assertion about TigerVNC follows from that job. `python3 tests/verify/model.py --count 100000` generates 40 transitions for each seed from 0 to 99,999. The model checks capacity, identity and ownership after each event. `--cli --count 200 --mutations` compares 8,000 generated steps with temporary copies of the real shell allocator, including simulated passage of time and explicit queue polls. It also runs five dedicated traces before and after mutation. A mutation must change exactly one source site and cause an allocator mismatch. Deletion shrinking reruns the same failure and prints the reduced events. Those four million transitions are simulated.
+
+An additional fixture run in the workspace used `python3 -B tests/verify/model.py --cli --seed 200 --count 2000`. The 80,000 simulated steps included 680 evictions, 9 queue admissions, 77 expired waits, 78 reattachments and 393 timeouts with no allocator mismatch. A start, guard, stop or poll invokes the real shell with a stub manager. Pure clock steps and inapplicable events do not issue shell commands.
+
+I also replayed 40-event generated sequences in disposable shell fixtures. For each row the unmodified allocator passed. The changed allocator failed both the full sequence and the shorter sequence with the same mismatch. These are simulations with real file locks.
+
+| Mutation | Seed | Reduced replay events |
+|---|---:|---|
+| `accept-stale` | 0 | `1wait,1take,1stale` |
+| `overbook` | 1 | `1wait,0wait,+120,2start` |
+| `take-connected` | 1 | `0wait,0begin,1wait,1attach,+120,2wait` |
+| `reap-batch` | 12 | `1wait,1begin,+1800,1reap` |
+| `forget-disconnected-human` | 509 | `0start,0take,0disconnect,+1800,0reap` |
+
+For a full generated replay, use the seed and fault from a row. The second command must fail and print a reduced replay.
+
+```sh
+events=$(PYTHONPATH=tests/verify python3 -B -c 'from model import generate; print(",".join(generate(509)))')
+python3 tests/verify/model.py --seed 509 --fault forget-disconnected-human --events "$events"
+```
+
+## What actually runs
+
+`tests/verify/ubuntu.sh` starts a oneshot **test controller** under `user@UID.service`. The normal installer, CLI, reaper timer and release selector are used. No fixture is installed into a production unit. `tests/verify/inside.sh` compares all packaged files against the committed checkout, including the installer's service path substitution. It also checks that the active reaper timer belongs to this release before `tests/e2e.sh` runs. The controller independently inspects systemd properties, cgroup members, executable paths, the service file, VNC socket, display, bus, limits and Chrome's profile owner. `tests/verify/check.py` only forwards fixed diagnostic categories, numeric events and source locations. A skip, no completed checks or a nonzero exit fails the job.
+
+1. The CLI resolves the thread, checks the ID map and takes input and allocation locks. `lib/common.sh` counts live units and queued starts. `lib/session` evicts one eligible lease or the caller queues. Release and takeover use `lib/handoff.sh`. A detached viewer leaves a pending handoff until explicit release.
+2. `agent-desktop@.service` runs `_service-start` in `agent-desktops.slice`. The session builds the per-thread XDG directories, D-Bus activation list, profile and Xauthority. It reserves an X number through service cleanup, starts Xtigervnc, accessibility, XFCE and the Unix-socket launcher, then notifies readiness. `lib/apps.py` starts applications and recording processes inside this cgroup.
+3. `mcp/server.py` exposes one `python` tool over stdio. The front holds the client lock, serializes a batch and obtains `_env`. `mcp/worker.py` checks the lease and display through `_guard` and joins the service cgroup. It acknowledges the batch before executing it. A lost reply after acknowledgment must never cause an automatic retry. Native reads resolve the foreground and window identity on X11, then `mcp/accessibility.py` queries that private AT-SPI bus in a bounded subprocess. `browser()` checks the profile's Chrome PID and fresh debug endpoint before connecting Playwright. `lib/text.py` handles Unicode paste and selection restoration.
+4. A clean stop requests window close, recording finalization and browser shutdown. Systemd terminates the group. `lib/stop-clean.py` checks for remaining desktop processes. `lib/prune.py` handles expired profiles and caches. Tests check empty groups, released locks, X sockets and old process identities separately from the CLI exit status.
+
+All desktops share a Unix user. The assignment and takeover checks protect ordinary workflows and reject accidental drift in the supported helpers. A program running as that user can still read its files, open X displays or call other tools directly.
+
+## Promise, evidence and boundary
+
+The test names below are relative to [tests](../tests). Each run links to the revision it tested. The table includes original failures and their successful replays. See [the experiment log](experiments.md) for the release decisions and [the comparison](results.md) for final results.
+
+| Promise | Check and evidence | What remains outside the check |
+|---|---|---|
+| One Python tool, lazy startup, persistent variables, text by default | `protocol.py` on Xvfb checks discovery before the first attach, text and PNG blocks, crops, pixel values, a changed frame and truncation. `live.py` checks a real first launch. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48958365742) | The SDK test client does not prove every editor's MCP integration. |
+| One desktop per ID, isolated X11, bus, clipboard, screenshots and input | `verify/isolation.py` races concurrent CLI and MCP starts. Unique colors, GTK entry values, AT-SPI text, saved text and clipboard labels must agree for 1, 2, 4 and 8. Then it opens that many Chrome instances, sets distinct accounts at the same origin and reads them in reverse order. [Two-core grid](https://github.com/imraghavojha/owndesk/actions/runs/48968418864) `verify/faults.py` redirects the process environment on purpose. [Four wrong outcomes](https://github.com/imraghavojha/owndesk/actions/runs/48958050444) and [all four corrected](https://github.com/imraghavojha/owndesk/actions/runs/48958363577) | The checks cover cooperative tools. They cannot enforce a security boundary between arbitrary programs sharing a UID. |
+| No delivery to a newly focused window or a vanished dialog | `verify/faults.py` stalls the old clipboard owner, changes focus and requires zero entering either file, then checks a deliberate retry. [Failure](https://github.com/imraghavojha/owndesk/actions/runs/48955883538) and [replay](https://github.com/imraghavojha/owndesk/actions/runs/48956146564). `busy-dialog.py`, `protocol.py` and `verify/isolation.py` cover covered controls, changing titles, transient focus and closed dialogs. | X11 does not make a focus check and a subsequent keystroke atomic. Custom canvas controls may have no accessibility tree. |
+| Queue the third caller at two busy desktops, honor deadlines, evict only eligible work | `lifecycle.sh`, `verify/model.py` and `verify/fixture.py` test stop, start, pending jobs, leases, client and batch locks and oldest-first eviction. Five copy-only mutations fail. `live.py` and `verify/isolation.py` exercise real locks, a timeout and a successful queue. [Stress](https://github.com/imraghavojha/owndesk/actions/runs/48957951826) | The simulated clock covers the full 30-minute boundary. Installed tests age only synthetic leases. No FIFO guarantee. |
+| A call that dies cannot repeat an acknowledged action or leave a key pressed | `protocol.py` checks deadlines, cancellation and termination. `verify/isolation.py` kills a worker after typing one character and holding Shift and a button. A separate X client checks the keymap and the file must contain the character exactly once. A [delayed release](https://github.com/imraghavojha/owndesk/actions/runs/48967615670) from an obsolete worker also has to [leave the new session alone](https://github.com/imraghavojha/owndesk/actions/runs/48967912357). [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48957018053) | This does not make an arbitrary multi-step script transactional. A human must inspect uncertain application state. |
+| Human takeover, listener loss, reattachment and explicit release | `e2e.py` types through real noVNC in a separate sandboxed Chrome, disconnects, checks input denial and reattaches. `verify/isolation.py` tests the pending marker after both client and listener exit. `live.py` checks timeout. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48958365742) | Synthetic viewer only. No human, external network or authentication provider. View-only is a client preference. |
+| Valid recording before takeover, interruption and shutdown | `e2e.py`, `live.py` and `verify/faults.py` require decodable frames, kill ffmpeg and validate its replacement. [Invalid file](https://github.com/imraghavojha/owndesk/actions/runs/48955883538), [dead child](https://github.com/imraghavojha/owndesk/actions/runs/48957492404) and [fixed](https://github.com/imraghavojha/owndesk/actions/runs/48957734598) | A killed encoder can lose its unfinished recording. Tests check cleanup and recovery. |
+| Seed only from a stopped login and preserve independent sessions | `lifecycle.sh` checks exclusions and existing destinations. `verify/faults.py` pauses a copy while reopening login. [Overlap](https://github.com/imraghavojha/owndesk/actions/runs/48955883538) and [serialized](https://github.com/imraghavojha/owndesk/actions/runs/48956146564). `verify/profiles.py` uses a local HttpOnly cookie, two diverging profiles, a pre-existing one, one started during login, cache pruning, a browser crash and 14 observed authenticated or anonymous page reads on the candidate. The [original release](https://github.com/imraghavojha/owndesk/actions/runs/48967286290) creates the pre-existing account and a custom XFCE setting first. A [linked destination](https://github.com/imraghavojha/owndesk/actions/runs/48963033601) changed a sibling's preferences. The [replay](https://github.com/imraghavojha/owndesk/actions/runs/48963382227) requires no change and no launch. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48956614629) | Synthetic cookies cannot cover site-bound device keys, real MFA or a site's revocation policy. |
+| Release resources without losing saved work | `verify/soak.py` reuses two IDs through 12 cycles. It checks old PIDs, cgroups, sockets, locks, open descriptors and every recorded character. A second phase checks the first paste with other editable apps in front. The standalone soak, isolation and GUI jobs are pinned to two cores. The extended suite runs the same checks on the full runner. `verify/faults.py` reclaims a dead X lock. [Worker zombie](https://github.com/imraghavojha/owndesk/actions/runs/48955072661), [replay](https://github.com/imraghavojha/owndesk/actions/runs/48955265981) and [soak](https://github.com/imraghavojha/owndesk/actions/runs/48956090122) | Bounded test. A forced stop cannot save arbitrary unsaved documents. |
+| Install and uninstall without clobbering profiles or a running release | `lifecycle.sh` tests a fixture install, queued selection, refusal and uninstall. `verify/inside.sh` switches real installed releases between comparison arms. [Matched run](https://github.com/imraghavojha/owndesk/actions/runs/48957450510) | No edits to real Codex or Claude settings. |
+| Complete useful work using only the assigned GUI | `verify/gui.py` and `verify/tasks/` grade a form, Galculator, Unicode editing, web-to-editor transfer, worker interruption and Calc to PDF. [Early failures](https://github.com/imraghavojha/owndesk/actions/runs/48955321206) and [stricter graders](https://github.com/imraghavojha/owndesk/actions/runs/48957331960) | Deterministic scripts check correctness. Model task success remains unmeasured. |
+
+## Tasks and evidence handling
+
+The original [benchmark](benchmark.md) gives historical context, including 38/40 on a different machine and task set. The `gui` suite checks the branch once. The `tasks` suite runs original and candidate on the same two cores with the same inputs and scoring rules, then repeats with the next seed. Use `-f order=candidate` to reverse the order on a fresh runner. Each task gets a new desktop. The local site, submission receipt and desktop paths are fresh per session. Adjacent rounds share task values. An incomplete round or any failed grade fails the comparison. The extended suite checks the candidate with four successive seeds.
+
+The tasks use Mousepad and LibreOffice Calc from Ubuntu. A loopback server generates and retains submissions. A calculator run must leave the real Galculator process active. The observer clears any supplied clipboard value and requests a fresh copy. Both editing tasks must save the intermediate draft. In the recovery task the observer kills the worker after the draft, verifies exit on a pidfd, and requires the old process entry gone by the final check. An independent fault test requires the idle parent to reap without any further calls. Unicode notes, transferred receipt IDs and saved recovery files are read again after stop. The office case starts with a blank ODS, types formulas through Calc and exports through the visible PDF toolbar and chooser. The observer checks ODS formulas and values, a single page, word bounds, row order, column placement, text and rasterized ink. It cannot prove every pixel is typographically perfect.
+
+The driver sends only validated literal GUI operations to the normal `python` tool. The allowlist binds launch commands, paths and navigation to the task. The fixture and grader run outside the worker. A negative control must fail for a duplicate submission, wrong delivery, off-by-one calculation, truncated note, constant or wrong cell reference with the right cached value, blank raster, misplaced total or wrong label. `check_grading.py` also exercises direct file writes, shell commands, imports, arbitrary JS, alternate URLs and shortcut escapes. The gate reduces mistakes. Allowed GUI clicks and typing can still reach unintended functionality on a shared Unix account. A successful grade alone cannot establish how untrusted code reached a state.
+
+Counts include typed characters, launches, key combinations, clicks and individual web actions. A paste counts once. Reads are separate. The soak counts typed keys independently. No action rate, throughput or historical score is a performance target.
+
+To replay the misplaced-total control locally after building the test venv, extract the original grader into a fresh work directory. The first Python invocation should fail with `visible accepted a wrong result`. The second should pass. This control uses synthetic word boxes and a synthetic raster. The installed task also opens a real PDF through Poppler.
+
+```sh
+mkdir -p work
+copy=$(mktemp -d work/grader.XXXXXXXX)
+git archive ccb9ba9 tests/verify/tasks | tar -xC "$copy"
+git show 8c7387d:tests/verify/check_grading.py | PYTHONPATH="$copy/tests/verify" mcp/.venv/bin/python -B -
+mcp/.venv/bin/python -B tests/verify/check_grading.py
+```
+
+The last 100 numeric events per installed suite or task round and a fixed allowlist of reports can be uploaded for seven days. A failed deterministic task may retain one synthetic screenshot per task up to 1 MiB. No login, handoff or profile screenshots, recordings, URLs, browser data, journal text, raw command arguments or model responses are uploaded. The shell profiler records timestamp, process identity and source coordinates locally and exports only aggregate times. Never enable shell xtrace or print failed subprocess output for login or takeover. The branch keeps aggregate resource measurements and diagnostic counters for review after artifacts expire.
+
+## Check the archived evidence
+
+The [run records](evidence/) support an offline review with the Python standard library. Each comparison file is named after its GitHub run and contains a complete alternating series on one VM. The first command below rejects missing or failed samples. The next two reproduce [the comparison CSV](evidence/comparison.csv) byte for byte. Run these from the repository root.
+
+```sh
+mkdir -p work
+python3 -B tests/verify/report.py docs/evidence/*.jsonl.gz --metric whole_mib --metric cold_ms
+python3 -B docs/evidence/summarize.py > work/comparison.csv
+cmp docs/evidence/comparison.csv work/comparison.csv
+python3 -B docs/evidence/challenge.py
+python3 -B docs/evidence/idle.py
+python3 -B tests/verify/report.py docs/evidence/*.jsonl.gz --csv > work/all-metrics.csv
+for file in docs/evidence/diagnostics/*-study.jsonl.gz; do
+    gzip -dc "$file" > work/study.jsonl
+    python3 -B tests/verify/study.py work/study.jsonl || exit 1
+done
+```
+
+The [challenge](evidence/challenge.py) checks an original record and a clean copy, then requires rejection of 15 bad comparisons for their specific errors. It uses temporary files. Run it by itself with `python3 -B docs/evidence/challenge.py`.
+
+The CSV lists sample counts for each arm, pooled p50, nearest-rank p95 and sample standard deviation. For each VM, subtract the original median from the candidate median. `paired_delta_p50` is the median of these differences. The last three columns count VMs where the candidate median was lower, equal or higher. This keeps all of one VM's actions together. A positive difference in available memory has a different meaning from a positive difference in CPU cost.
+
+[Task observations](evidence/tasks.csv) are numeric outcomes matched to each assigned seed, round and release in the installed job logs. [Fault observations](evidence/faults.csv) retain numeric fields for seven probes that once failed on a real desktop. Each row lists the run, job, commit, job outcome, event and field. Compare a field with its namesake on the passing revision. For example, `paste-interrupted,other` changed from 1 to 0 and `paste-interrupted,rejected` from 0 to 1. `stale-cleanup,preserved` must be 1. These incident records include earlier development commits. The performance comparison uses only the two revisions in the [results](results.md).
+
+## Verification approach
+
+The [AI Engineer page](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) was unavailable from the workspace. I read the [full English caption transcript](https://github.com/s-hiraoku/hiraoku-software-garden/blob/1b23552bddd6af3ebf989d440c97a9efe900fc11/docs/references/sources/all-code-is-slop/O_zcc6Xl12g_transcript.txt) of Lauren Tan's *All Code Is Slop (Except Mine)* through 17:14. The work applies the talk's sequence of turning corrections into durable checks (03:12), mapping features and giving the system a CLI (10:20), testing properties against a model (10:54–11:46), making states explicit (13:03) and establishing verification before automation (15:28). Here those ideas led to replayable lifecycle traces, real fault injection and independent observations of user-visible results.
+
+## Reproduce the resource comparison
+
+Keep both revisions in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
+
+```sh
+ref=cloud/owndesk-verification
+gh workflow run ci.yml --ref "$ref" -f suite=compare -f order=original
+gh workflow run ci.yml --ref "$ref" -f suite=compare -f order=candidate
+gh run list --branch "$ref" --workflow ci.yml
+```
+
+For each completed run, substitute the actual run number for `RUN_ID`. Use one directory per VM. Run the summary on only the matched files for a single candidate.
+
+```sh
+gh run download RUN_ID -n evidence-compare -D work/RUN_ID
+python3 tests/verify/report.py work/*/metrics.jsonl --metric whole_mib --metric cold_ms
+python3 tests/verify/report.py work/*/metrics.jsonl --csv > work/samples.csv
+```
+
+`baseline` runs the original once for diagnosis. `pair` is a short alternating run at one desktop. `compare` uses 96 samples on **each** fresh VM. It switches the installed release four times, A/B/A/B or B/A/B/A. Each arm covers 1, 2 and 4 desktops, fresh and returning profiles and four workloads. A is `7235f46117b46d11222d0162d95fe602c10c90d2`. B is the requested checkout. An installation occurs before each arm. No desktop, worker or browser starts before its timer. The same test driver runs both. Profiles are unique to the arm, condition and round, with the fresh sample's state retained for its returning sample.
+
+- **Bare** times the CLI, then captures and decodes a nonblank full desktop. There is no MCP client.
+- **Idle** starts MCP, discovers the tool, starts the desktop and requires the exact empty app list. Its six warm calls read the window list.
+- **Native** starts a GTK entry. **Chrome** starts the installed browser and loads a local data page. Both time a first Unicode paste to a visible color change. Six more keys must each change the visible color. The independent end check requires the exact text and final frame. The native case also requires the text in AT-SPI.
+- A single native desktop also times handoff and explicit release, with a second idle window while the listener is active. This does not simulate a continuously streaming viewer. At two native desktops a third joins the queue with zero eviction grace. Timing starts with both clients still attached, includes a retiring client and stop, and ends after readiness. The retained client and file must still be correct.
+
+For multi-desktop measurements, cold starts are sequential into a growing pool, and warm inputs run concurrently across the entire pool. The separate isolation job races starts. Every desktop settles for at least six seconds after the last start. Then the runner samples eight seconds of idle CPU. The trace also includes text reads and one explicit full-screen view per client. A native or Chrome warm time includes PyAutoGUI's ordinary pause. The first VM-wide startup can pay for uncached system libraries. It remains in the sample. All timing is wall time unless labeled CPU seconds.
+
+The per-user cgroup is limited to two logical CPUs on distinct cores and 200% CPU quota. The desktop slice and individual units retain the installer limits. Readings include the following.
+
+| Series | Scope |
+|---|---|
+| `whole_mib` | Sum of proportional set size from `smaps_rollup`, including the desktop stack, browser children, MCP processes and shared user services. Excludes the test driver. |
+| `per_desktop_mib` | One service group plus its MCP front and any associated listener. Shared overhead is reported separately as `shared_mib`. |
+| `direct_mib` | OwnDesk code in the Python front, worker, launcher, session shell and clipboard holder. The Node Playwright driver is reported separately. |
+| `stack_mib` | All per-desktop costs including X, XFCE and Playwright, excluding the GTK probe, Chrome and shared user overhead. `display_mib` is just Xvnc, session manager, settings, window manager, panel and desktop. |
+| `idle_cpu_s`, `trace_cpu_s`, `start_cpu_s` | Whole user slice CPU deltas less the controller's own process CPU. Includes helpers and work done in other processes. The controller's subprocesses can add a small overhead. |
+| `*_direct_cpu_s` | Direct live thread scheduling time plus waited-for child CPU in clock ticks. Linux counters cannot assign every exited thread or helper to phase boundaries. `direct_pre_idle_cpu_s` includes settling. `*_schedules` is dispatch count, a proxy for wakeups. |
+| `slice_peak_mib`, `slice_peak_growth_mib`, `service_peak_mib` | Cgroup high-water marks, including file cache, kernel charges and, for the user slice, test controller and previous installations. Growth uses the pre-sample total. These counters and process PSS answer different questions. |
+| `host_psi_*`, `host_available_mib`, `host_swap_growth_mib`, `disk_*_mib` | Host memory stall deltas in microseconds, available memory, change in used swap, and net allocated blocks under the selected desktop data, state and runtime directories. |
+| `cold_ms`, `warm_ms`, `queue_ms`, `stop_ms` | Start to first checked result, action to visible result or text response, queue admission to readiness, and explicit stop after client disconnect. `disconnect_ms` measures the disconnects separately. |
+
+A short-lived observer outside the measured slice reads numeric counters for **only** the disposable UID's cgroup. Chrome's renderer sandbox can deny those PSS reads to the user. The observer takes no user-supplied paths, process IDs or commands and exits with the test controller. The report rejects failed, missing or reordered samples, nonalternating arms, unsupported slice peak reset, mixed releases, changed limits and unreconciled desktop totals. The slice peak requires a kernel with per-file cgroup v2 peak reset support, as on these hosted Ubuntu runners. Use the original CI failure and partial artifact to investigate an incomplete run. A truncated run cannot establish a speed or memory improvement. CSV includes the sample count, median, nearest-rank p95, sample standard deviation, minimum and maximum. Fewer than 20 observations make p95 the maximum. Multiple observations on one VM are correlated.
+
+`profile` instruments both releases separately from the timed comparison. Its `profile.jsonl` includes the top shell source coordinates with call counts and inclusive milliseconds, process startup times, mapping categories, GTK visual checks, screenshot copy and encoding costs. The attachment probe validates decoded bytes for five flat and five high-entropy full frames and records front and worker PSS before and after a text-only response. It repeats on new connections with normal settings, a glibc trim threshold and a single arena. Six GTK launches measure the application helpers separately. The import probe measures full collection and glibc trimming only in disposable interpreters. The startup probe compares effective and persisted settings and times fresh startups with neither, partial, one or both sets of synthetic XFCE preferences from the earlier stopped session. These are diagnostic trials only. No settings or sessions are copied between comparison arms. `study` repeats single-variable allocator, Python metadata and Node heap trials in both orders and verifies 120 repeated form fills per Chrome sample. Run `python3 tests/verify/study.py work/RUN_ID/metrics.jsonl` on its extracted `evidence-study` artifact. The trials restore all settings after each sample. Run the analysis from the exact revision tested because the trial matrix changes when a setting becomes part of the product.
+
+### Matching activity across desktops
+
+The main comparison uses the same six-second pause after the **last** startup on each side. Faster startup narrows the gap between the oldest and newest app. As a result, four idle text fields may have different amounts of cursor activity during that observation.
+
+Starting at `ccb9ba9`, a separate diagnostic in `profile` runs the two installed releases in the requested order. It records the GTK blink settings and uses four desktops for the native and Chrome workloads. Each runs the standard checked first action. It observes eight-second idle periods starting approximately six and twenty seconds after the last action. Next, it sends one new key concurrently to all four, checks four visible acknowledgments and repeats both observations. It verifies the final values and stops every desktop. These accounts and timing records are separate from the 96-sample comparison. All visual settings stay in place.
+
+From `e1d4635` onward, the same diagnostic also covers two full minutes after the concurrent key. The first includes the two short observations following the key. The second is an uninterrupted 60-second interval, with process and memory snapshots only at its boundaries. The test records whether the reaper timer fired during that interval and checks that all expected processes are still present. The service limits and normal timer remain active.
+
+The same diagnostic repeats the four-browser workload once on fresh profiles and three more times after stopping and restarting those profiles. It groups allocated bytes by file category after each stop and checks the result against the total under the desktop data directories. Only aggregate counters are retained. In the `profile.jsonl` artifact, `idle_windows` holds the observation intervals and `disk_bytes` holds these category totals.
+
+## Optional agent experiment
+
+**Unverified.** The offline control in `tests/verify/check_agent.py` does not contact any model. No model or budget is inferred from the historical benchmark. The real adapter is manual only and refuses CI. It sends synthetic task instructions, tool definitions, returned text and requested images to the named Responses API model. Use only a separately authorized model with medium reasoning support and an approved cost ceiling.
+
+On a new disposable Ubuntu VM, the administrator supplies `OPENAI_API_KEY` through the environment, `OWNDESK_EVAL_APPROVAL=approved`, `OWNDESK_EVAL_MODEL`, `OWNDESK_EVAL_USD`, `OWNDESK_EVAL_MAX_CONTEXT` and the upper uncached USD rates `OWNDESK_EVAL_INPUT_PER_MILLION` and `OWNDESK_EVAL_OUTPUT_PER_MILLION`. Use the provider's full maximum input context and worst applicable prices, including long-context and image pricing. The cap depends on these bounds being correct. No values are read from the desktop profile. Run `python3 -I tests/verify/provider.py check` to validate settings locally, then `tests/verify/ubuntu.sh agents` for an authorized evaluation. Never set keys in command lines, files or Actions.
+
+The administrator-side client reserves the full context and 2,048 output tokens before each request, then accounts actual tokens at the stated upper rates. It stops if the next reservation cannot fit or a charge is uncertain. The desktop user receives no key. Each task gets a fresh synthetic session and only the restricted python tool. A/B/B/A runs two matched, previously unseen variants of all six tasks with identical instructions, model, tool and medium effort. The script allows up to 60 requests and 420 seconds per task. The evaluator holds the expected outcomes and checks the resulting state independently. A rejected operation fails the task. `reports/agents.jsonl` records only settings, variant, elapsed time, model and tool times, token counts, cost bound, calls, consecutive identical retries, errors, failure classes and success. No prompt, code or answer is published. An incomplete evaluation has no paired score.

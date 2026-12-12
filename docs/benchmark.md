@@ -1,5 +1,7 @@
 # Benchmark
 
+For the current deterministic GUI tasks and repeatable installed checks, see [verification](verification.md). The results below are historical model runs.
+
 Run on a 2-core Dell XPS between 22 and 28 November 2026, before the code was extracted into this repository. The model was GPT-6 Luna Medium through Codex 0.171. Each configuration ran each of its tasks 5 times in a fresh session, with up to 4 desktops in parallel. A hidden checker graded each run from the files and app state it left behind, and a run that reached the result outside its assigned tool counted as a failure. Tokens, seconds and calls are medians per run. Tokens are input tokens and include cached input.
 
 ## Process

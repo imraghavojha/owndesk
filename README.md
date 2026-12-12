@@ -12,7 +12,10 @@ Each thread gets one MCP tool, `python`. It reads apps and pages as text and tak
 
 ```python
 log(launch("galculator"))   # any installed app
-pyautogui.write("12*34\n")
+pyautogui.write("12", interval=0.015)
+pyautogui.press("*")
+pyautogui.write("34", interval=0.015)
+pyautogui.press("enter")
 log(ui())                   # the app's controls as text
 page = browser()            # Playwright page in this desktop's Chrome
 view()                      # a screenshot, when text is not enough
@@ -53,6 +56,10 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 - **Not a sandbox:** agents run as your user.
 
 `agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.
+
+## Verification
+
+See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [two-core results](docs/results.md) and [experiment log](docs/experiments.md) cover desktop resource use and latency.
 
 ## Why one Python tool
 
