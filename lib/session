@@ -33,8 +33,7 @@ seed_config() {
         printf '[Desktop Entry]\nType=Application\nHidden=true\n' > "$XDG_CONFIG_HOME/autostart/$name"
     done
     if [[ ! -e $config/xfwm4.xml && ! -L $config/xfwm4.xml && -r /usr/share/xfwm4/defaults ]]; then
-        python3 -IBS "$lib_dir/xfwm4-seed.py" "$config/xfwm4.xml" ||
-            log "Using ordinary window manager defaults for $token."
+        python3 -IBS "$lib_dir/xfce-seed.py" "$config" || log "Falling back to XFCE defaults for $token."
     fi
     for channel in "$lib_dir/../config"/xfce/*.xml; do
         [[ -e $config/${channel##*/} ]] || cp -- "$channel" "$config/"

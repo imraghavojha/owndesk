@@ -104,7 +104,8 @@ from runpy import run_path
 import sys
 import xml.etree.ElementTree as ET
 
-seed = run_path("lib/xfwm4-seed.py")["seed"]
+helper = run_path("lib/xfce-seed.py")
+seed, shortcuts = helper["seed"], helper["shortcuts"]
 target = Path(sys.argv[1]) / "xfwm4.xml"
 defaults = target.with_name("defaults")
 defaults.write_text("theme=Private & Blue\nframe_opacity=95\nshow_dock_shadow=true\n"
@@ -129,6 +130,24 @@ copy = target.with_name("new.xml")
 seed(template, copy, defaults, ["config/session-config", target.parent])
 names = {p.get("name") for p in ET.parse(copy).findall("property/property")}
 assert "theme" not in names and "frame_opacity" in names
+bindings = target.with_name("xfce4-keyboard-shortcuts.xml")
+packaged = source.with_name(bindings.name)
+layout = '<channel name="xfce4-keyboard-shortcuts">' + ''.join(
+    f'<property name="{group}"><property name="default"><property name="F5" value="test">'
+    '<property name="startup-notify" type="bool" value="true"/></property></property></property>'
+    for group in ("commands", "xfwm4")) + "</channel>"
+for customized in (layout.replace("default", "custom"), layout.replace("<channel ", '<channel locked="*" ')):
+    packaged.write_text(customized)
+    shortcuts(bindings, [target.parent])
+    assert not bindings.exists()
+packaged.write_text(layout)
+shortcuts(bindings, [target.parent])
+root = ET.parse(bindings)
+assert len(root.findall(".//property[@name='override']")) == len(root.findall(".//property[@name='custom']")) == 2
+assert len(root.findall(".//property[@name='startup-notify']")) == 2
+bindings.write_text("mine")
+shortcuts(bindings, [target.parent])
+assert bindings.read_text() == "mine" and packaged.read_text() == layout
 WM_FIXTURE
 echo 'PASS only selected installed window settings are seeded into a new profile'
 

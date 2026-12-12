@@ -1,6 +1,7 @@
 """Instrument an installed release separately from comparisons. Record only costs and source coordinates."""
 from collections import Counter, defaultdict
 from contextlib import contextmanager
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import resource
 import shutil
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 from lab import HOME, RESULTS, elapsed, require, run_lab
 from meter import TICKS, cpu, role, service
@@ -210,6 +212,20 @@ def preference_costs(release, thread):
     return rows
 
 
+def preferences_digest(thread):
+    # xfconf-query reports text only. Also compare persisted types, array
+    # contents and nested properties independent of XML serialization order.
+    def snapshot(node):
+        children = [snapshot(p) for p in node]
+        if node.get("type") != "array":
+            children.sort()
+        return sorted(node.attrib.items()), children
+
+    xml = DATA / token(thread) / "config/xfce4/xfconf/xfce-perchannel-xml"
+    return {name: hashlib.sha256(json.dumps(snapshot(ET.parse(xml / f"{name}.xml").getroot())).encode()).hexdigest()
+            for name in ("xfwm4", "xfce4-keyboard-shortcuts")}
+
+
 def wm_costs(lab, stopped):
     """Attribute first-use work. Only copy these XML files from a stopped synthetic desktop."""
     xml = Path("config/xfce4/xfconf/xfce-perchannel-xml")
@@ -278,12 +294,14 @@ async def test(lab):
             item["shell_ms"] = cost()
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
     report["returning"]["preference_replays"] = preference_costs(lab.release, t)
+    report["returning"]["saved"] = preferences_digest(t)
     results = RESULTS / "profile.jsonl"
     if results.exists():
         original = json.loads(results.read_text().splitlines()[0])["costs"]
         for mode in report:
             require(report[mode]["graphics"] == original[mode]["graphics"], "graphics changed")
             require(report[mode]["settings"] == original[mode]["settings"], "desktop settings changed")
+        require(report["returning"]["saved"] == original["returning"]["saved"], "saved types changed")
     trials = wm_costs(lab, t)
     with results.open("a") as stream:
         print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials)), file=stream)
