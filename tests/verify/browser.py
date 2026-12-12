@@ -26,15 +26,22 @@ def pressure(group, high):
         yield
         return
     # Apply the same reclaim threshold to the desktop slice on both releases.
-    # Never modify the host, the hard caps or the user's other slices.
+    # Diagnostic only. Permit reclaim but no swap on the desktop slice.
+    # Keep the host and other cgroups unchanged.
     name = "agent-desktops.slice"
     require(group.name == name and (group / "memory.high").read_text().strip() == "max", "unexpected threshold")
+    maximum = group / "memory.swap.max"
+    require(maximum.read_text().strip() == "max" and counters(group)["swap"] == 0, "swap already used")
     try:
+        ctl("set-property", "--runtime", name, "MemorySwapMax=0")
+        require(int(maximum.read_text()) == 0, "swap not disabled")
+        # Lowering memory.high can force synchronous reclaim before the next property.
         ctl("set-property", "--runtime", name, f"MemoryHigh={high}")
+        require(int(maximum.read_text()) == 0 and counters(group)["swap"] == 0, "early swap")
         require(int((group / "memory.high").read_text()) == high, "reclaim limit not active")
         yield
     finally:
-        ctl("set-property", "--runtime", name, "MemoryHigh=infinity")
+        ctl("set-property", "--runtime", name, "MemoryHigh=infinity", "MemorySwapMax=infinity")
 
 
 async def open_tabs(lab, session, url, i, path, previous):
@@ -212,6 +219,8 @@ log('ok' if not crashes and len(ctx.pages) == 3 else 'lost')
                        disk_running=meter.disk(threads))
             require(after["oom"] == before["oom"] and after["oom_kill"] == before["oom_kill"], "OOM")
             if plan == "pressure":
+                require(not after["swap"] and all(not c["memory"]["swap"] for c in row["checkpoints"]),
+                        "swap was used")
                 require(after["high"] > before["high"] and after["some_us"] > before["some_us"], "no pressure")
         row["phase"] = "teardown"
         closing = time.monotonic()
