@@ -1,0 +1,14 @@
+name: Reviewed test turn
+description: Apply bounded, synthetic actions to the running session and return only visible fixture text.
+runs:
+  using: composite
+  steps:
+    - run: bash tests/verify/turn.sh turn
+      shell: bash
+      id: input
+    - uses: actions/upload-artifact@v6
+      with:
+        name: observation-${{ steps.input.outputs.turn }}
+        path: ${{ runner.temp }}/observation.json
+        retention-days: 1
+        if-no-files-found: error

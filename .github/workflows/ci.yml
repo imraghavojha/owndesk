@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, tasks, faults, soak, extended, all, baseline, pair, compare, profile, study, web, pressure, endurance, first]
+        options: [installed, isolation, profiles, gui, tasks, faults, soak, extended, all, baseline, pair, compare, profile, study, web, pressure, endurance, first, luna]
         default: installed
         required: true
       order:
@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
       - run: tests/verify/ubuntu.sh fast
   installed:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.suite != 'luna'
     strategy:
       fail-fast: false
       matrix:
@@ -66,3 +66,61 @@ jobs:
           path: reports/
           if-no-files-found: warn
           retention-days: 7
+  luna:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'luna'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tests/verify/ubuntu.sh luna suite "$SEED" "$ORDER"
+        env:
+          ORDER: ${{ inputs.order }}
+          SEED: ${{ inputs.seed }}
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - uses: ./.github/actions/turn
+        if: env.FINISHED != '1'
+      - run: bash tests/verify/turn.sh finish
+        if: always()
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: evidence-luna
+          path: reports/players.jsonl
+          retention-days: 7
+          if-no-files-found: error
