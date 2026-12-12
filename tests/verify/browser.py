@@ -171,13 +171,25 @@ async def workload(lab, row, threads, url, records):
             row.update(phase="trace")
             start = time.monotonic()
             cpu = meter.cpu()
+            row["cycles"] = []
+            half = steps//2
             for step in range(steps):
+                if step == 0:
+                    first_time, first_cpu, base = start, cpu, snap
+                if step == half:
+                    pause, cost = time.monotonic(), meter.cpu()
+                    await asyncio.sleep(30)
+                    base = meter.snapshot(threads, groups)
+                    check_snapshot(base, n)
+                    row["gap"] = meter.interval(check, base, meter.cpu()-cost, time.monotonic()-pause)
+                    row["aged"] = base
+                    first_time, first_cpu = time.monotonic(), meter.cpu()
                 if period:
                     await asyncio.sleep(max(0, start+period*step-time.monotonic()))
                 ack = await asyncio.gather(*(transact(lab, s, i, step+previous) for i, s in enumerate(sessions)))
                 row["work_ms"].extend(ack)
                 catalog.verify(records, n, step+1+previous)
-                if step in {0, steps-1} or (period and step % 12 == 0):
+                if step in {0, half-1, half, steps-1} or (period and step % 12 == 0):
                     for s in sessions:
                         await rendered(lab, s)
                     point = dict(step=step, ms=elapsed(start))
@@ -198,6 +210,8 @@ assert subprocess.check_output(["xfconf-query","-c","xfwm4","-l"])""")
                     status = counters(pool)
                     point.update(snapshot=check, memory=status)
                     check_snapshot(check, n)
+                    if step in (half-1, steps-1):
+                        row["cycles"].append(meter.interval(base, check, meter.cpu()-first_cpu, time.monotonic()-first_time))
                     lab.event("browser", step=step, desktops=n, pss_kib=sum(check["pss_kib"].values()),
                               pressure=status["high"]-before["high"])
             row["trace"] = meter.interval(snap, check, meter.cpu()-cpu, time.monotonic()-start)

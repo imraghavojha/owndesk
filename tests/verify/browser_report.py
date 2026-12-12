@@ -14,7 +14,7 @@ from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_snapshot
 HIGH = 840 << 20
 NO_SWAP = {"reclaim", "budget"}
 LIMITS = {"pressure": HIGH, "reclaim": 920 << 20, "budget": 1000 << 20}
-PLANS = {"web": ((1, 2, 4), 4, 0), "endurance": ((2,), 97, 20), **dict.fromkeys(LIMITS, ((2,), 16, 0))}
+PLANS = {"web": ((4,), 8, 0), "endurance": ((2,), 97, 20), **dict.fromkeys(LIMITS, ((2,), 32, 0))}
 QUIET = 30
 
 
@@ -96,7 +96,9 @@ def validate(rows):
         check_snapshot(r["retained"], n)
         check_snapshot(r["settled"], n)
         require(r["settled"]["pre_idle_peak_bytes"] > 0, "missing startup peak")
-        indexes = [0, steps-1] if not period else list(range(0, steps, 12))
+        require(len(r["cycles"]) == 2 and r["gap"]["seconds"] >= 30 and trace_ms >= 30000+span, "missing age window")
+        check_snapshot(r["aged"], n)
+        indexes = [0, steps//2-1, steps//2, steps-1] if not period else list(range(0, steps, 12))
         require([c["step"] for c in r["checkpoints"]] == indexes, "lost checkpoints")
         last_ms = 0
         for c in r["checkpoints"]:
