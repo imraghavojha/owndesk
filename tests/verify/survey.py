@@ -20,10 +20,7 @@ FLAGS = {
     "site": ["--process-per-site"],
     "no-components": ["--disable-component-extensions-with-background-pages"],
     "no-default-apps": ["--disable-default-apps"],
-    "no-background-networking": ["--disable-background-networking"],
-    "glic": [DEFAULTS+"Glic,GlicColdWarmingUsePerformanceManager,GlicBackfillWarmingUsePerformanceManager"],
-    "shared-webui": ["--enable-features=TopChromeWebUISharedRenderer"],
-    "renderer-throttle": ["--enable-features=ProcessPerSiteUpToMainFrameThreshold"],
+    "component-floor": ["--disable-default-apps","--disable-component-extensions-with-background-pages"],
 }
 DRIVER = {
     "driver-no-jit": "--jitless",
@@ -123,17 +120,21 @@ async def one(lab, setting, row):
             outcome = await lab.ask(session, """
 notes.get_by_label('Instructions').fill('pending amendment')
 events = []
+before = ctx.browser.new_browser_cdp_session()
+cache = {}
+before.on('Target.targetCrashed', lambda e: cache.update(crashes=cache.get('crashes',0)+1))
+before.send('Target.setDiscoverTargets',{'discover':True})
 for index, tab in enumerate([p, sales, notes]):
-    tab.on('crash', lambda *_, i=index:events.append(i))
+    tab.on('crash', lambda t, i=index: events.append(i))
 try:
-    sales.goto("chrome://crash",timeout=2000)
+    sales.goto("chrome://kill",timeout=3000)
 except Exception:
     pass
-for _ in range(30):
+for _ in range(80):
     if 1 in events:
         break
     try:
-        ctx.browser.new_browser_cdp_session().detach()
+        before.send("Browser.getVersion")
     except Exception:
         pass
     time.sleep(.05)
@@ -142,11 +143,16 @@ try:
     alive = notes.get_by_label('Instructions').input_value(timeout=2000) == 'pending amendment'
 except Exception:
     pass
-log(json.dumps([events, alive]))
+visible = False
+try:
+    visible = sales.get_by_text("Download sales").is_visible(timeout=500)
+except Exception:
+    pass
+log(json.dumps([events, alive, visible, len(crashes), cache.get('crashes',0)]))
 """)
-            events, alive = json.loads(outcome)
-            row.update(crashed=events, survived=alive)
-            require(events == [1] and alive, "collateral crash")
+            events, alive, visible, seen, count = json.loads(outcome)
+            row.update(crashed=events, survived=alive, visible=visible, seen=seen, cdp=count)
+            require(not visible and events == [1] and alive, "collateral crash")
             row["phase"] = "stop"
         lab.stop(t)
     lab.event(setting, solo=sum(row["solo"]["pss_kib"].values()), full=sum(post["pss_kib"].values()))
