@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
-from agent_eval import Player, policy, assignment, report, TASKS, ORIGINAL
+from agent_eval import Player, grade, policy, assignment, report, TASKS, ORIGINAL
 from provider import Budget
 
 env = dict(OWNDESK_EVAL_APPROVAL="approved", OWNDESK_EVAL_MODEL="fixture", OPENAI_API_KEY=object(),
@@ -82,6 +82,28 @@ for task in ("unicode", "recovery"):
     assert ("interrupted" in prompt) == (task == "recovery")
 asyncio.run(check("log(windows())", False))
 asyncio.run(check("open('solution').read()", True))
+
+
+async def draft(task, saved):
+    with TemporaryDirectory() as folder:
+        path = Path(folder) / "note"
+        path.write_text("é\nreplace me" if saved else "é\n東京")
+        driver = SimpleNamespace(session=Session(), url="", launches=set(), interrupt=AsyncMock())
+        call = dict(type="function_call", call_id="test", name="python", arguments='{"code":"log(windows())"}')
+        replies = [dict(call=c, input_tokens=1, output_tokens=1, cost_upper_usd=".0001") for c in (call, None)]
+        with patch("agent_eval.predict", AsyncMock(side_effect=replies)):
+            try:
+                await Player(dict(socket="unused")).drive(driver, task, path, {}, [], ["é", "東京"], 1, 1)
+            except grade.Wrong:
+                assert not saved
+            else:
+                assert saved
+        assert driver.interrupt.await_count == int(saved and task == "recovery")
+
+
+for task in ("unicode", "recovery"):
+    for saved in (False, True):
+        asyncio.run(draft(task, saved))
 
 
 # A complete synthetic report and plausible partial or unmatched alternatives.

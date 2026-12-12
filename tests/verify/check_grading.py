@@ -22,6 +22,8 @@ for code in [
     "log((1).__class__)", "view(800)", "pyautogui.hotkey('altleft','f2')",
     "pyautogui.hotkey('ctrl','alt','t')", "pyautogui.click(1300,800)", "pyautogui.press('win')",
     "pyautogui.write('x'); log(globals())", "exec('pass')", "while True: pass", "log(ui()",
+    "pyautogui.press('ctrl','v')", "pyautogui.write('x',interval=10,interval=0)",
+    "page.get_by_role('button').click('not an option')", "page.get_by_label('Memo').fill(True)",
     "launch('mousepad','/tmp/unassigned')", "page = browser(); page.goto('https://example.invalid')",
 ]:
     try:

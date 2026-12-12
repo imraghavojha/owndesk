@@ -24,7 +24,7 @@ def call(node, launches, url):
         return call(node.args[0], launches, url)
     args = tuple(literal(a) for a in node.args)
     kw = {pair.arg: literal(pair.value) for pair in node.keywords}
-    allow(None not in kw)
+    allow(None not in kw and len(kw) == len(node.keywords))
     if target == "launch":
         allow(args in launches and kw in ({}, {"wait": 0}))
         return 1
@@ -33,6 +33,7 @@ def call(node, launches, url):
         return 0
     if target == "ui":
         allow(not kw.keys() - {"max_lines"} and len(args) <= 1)
+        allow(not args or type(args[0]) in (str, int))
         allow(type(kw.get("max_lines", 1)) is int and 1 <= kw.get("max_lines", 1) <= 250)
         return 0
     if target == "view":
@@ -52,6 +53,7 @@ def call(node, launches, url):
             if target == "pyautogui.write":
                 allow(len(args) == 1)
                 return len(args[0])
+            allow(target == "pyautogui.hotkey" or len(args) == 1)
             keys = tuple(key.lower() for key in args)
             allow((len(keys) == 1 and (len(keys[0]) == 1 or keys[0] in (
                 "backspace", "delete", "down", "end", "enter", "esc", "home", "left", "right", "space",
@@ -72,8 +74,13 @@ def call(node, launches, url):
     locator = node.func.value
     allow(ast.unparse(locator.func) in ("page.get_by_label", "page.get_by_role"))
     allow(len(locator.args) == 1 and type(literal(locator.args[0])) is str)
-    allow(all(k.arg == "name" and type(literal(k.value)) is str for k in locator.keywords))
+    allow(len(locator.keywords) <= 1 and all(k.arg == "name" and type(literal(k.value)) is str
+                                            for k in locator.keywords))
     allow(not kw and node.func.attr in ("fill", "check", "select_option", "click", "press", "inner_text"))
+    if node.func.attr in ("fill", "select_option", "press"):
+        allow(len(args) == 1 and type(args[0]) is str)
+    else:
+        allow(not args)
     if node.func.attr == "press":
         allow(args in (("Control+a",), ("Control+c",), ("Enter",), ("Tab",)))
     return int(node.func.attr != "inner_text")

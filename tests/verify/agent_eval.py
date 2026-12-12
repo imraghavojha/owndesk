@@ -79,7 +79,7 @@ class Player:
         tool = dict(type="function", name="python", parameters=descriptor.inputSchema,
                     description=descriptor.description, strict=True)
         require(descriptor.name == "python", "unexpected tool")
-        interrupted = False
+        saved_draft = False
         previous = None
         m = self.metrics
         for _ in range(60):
@@ -96,8 +96,8 @@ class Player:
             m["cost_upper_usd"] = str(Decimal(m["cost_upper_usd"]) + Decimal(reply["cost_upper_usd"]))
             call = reply["call"]
             if not call:
-                if task == "recovery" and not interrupted:
-                    raise grade.Wrong("interruption not exercised")
+                if task in ("unicode", "recovery") and not saved_draft:
+                    raise grade.Wrong("required saved draft missing")
                 return
             args = json.loads(call["arguments"])
             if call["name"] != "python" or not isinstance(args, dict) or set(args) != {"code"}:
@@ -126,10 +126,11 @@ class Player:
                     out.append(dict(type="input_image", image_url="data:image/png;base64," + value.data))
                 else:
                     raise policy.Bypass()
-            if task == "recovery" and not interrupted and path.read_text().splitlines() == [lines[0], "replace me"]:
-                await driver.interrupt()
-                interrupted = True
-                out.append(dict(type="input_text", text="The worker was interrupted. Inspect the app and resume."))
+            if task in ("unicode", "recovery") and not saved_draft:
+                saved_draft = path.read_text().splitlines() == [lines[0], "replace me"]
+                if task == "recovery" and saved_draft:
+                    await driver.interrupt()
+                    out.append(dict(type="input_text", text="The worker was interrupted. Inspect the app and resume."))
             history.append(dict(type="function_call_output", call_id=call["call_id"], output=out))
         raise TimeoutError("call cap")
 

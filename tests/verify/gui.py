@@ -95,8 +95,8 @@ page.get_by_role("button", name="Submit order").click()""")
 async def edit(driver, path, lines, recover):
     await driver.launch(("mousepad", str(path)), path.name)
     await driver.send(paste(lines[0] + "\nreplace me") + "\n" + key("ctrl", "s"))
+    await until(lambda: path.read_text().splitlines() == [lines[0], "replace me"])
     if recover:
-        await until(lambda: "replace me" in path.read_text())
         await driver.interrupt()
         await driver.focus(path.name)
     # Use the GUI to replace only the draft line, preserving the first paragraph.
