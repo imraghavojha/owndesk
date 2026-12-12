@@ -2,10 +2,11 @@
 import asyncio
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from agent_eval import Player, policy
+from agent_eval import Player, policy, assignment, report, TASKS, ORIGINAL
 from provider import Budget
 
 env = dict(OWNDESK_EVAL_APPROVAL="approved", OWNDESK_EVAL_MODEL="fixture", OPENAI_API_KEY=object(),
@@ -55,10 +56,12 @@ class Session:
 async def check(code, blocked):
     player = Player(dict(socket="unused"))
     driver = SimpleNamespace(session=Session(), url="", launches={("galculator",)})
-    call = dict(type="function_call", call_id="test", name="python", arguments=json.dumps(dict(code=code)))
+    call = dict(type="function_call", call_id="test", id="discard", name="python", arguments=json.dumps(dict(code=code)))
 
     async def offline(_socket, history, tool):
         assert tool["name"] == "python" and len(history) in (2, 4)
+        if len(history) == 4:
+            assert "id" not in history[2] and history[2]["call_id"] == history[3]["call_id"]
         prompt = history[1]["content"]
         assert "19" in prompt and "17" in prompt and "323" not in prompt
         assert "grader" not in str(history) and "receipt" not in prompt
@@ -74,6 +77,28 @@ async def check(code, blocked):
             assert blocked and driver.session.calls == []
 
 
+for task in ("unicode", "recovery"):
+    prompt = assignment(task, Path("note"), {}, [], ["é", "東京"], 1, 1, "")
+    assert ("interrupted" in prompt) == (task == "recovery")
 asyncio.run(check("log(windows())", False))
 asyncio.run(check("open('solution').read()", True))
+
+
+# A complete synthetic report and plausible partial or unmatched alternatives.
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "runs"
+    rows = [dict(arm=arm, variant=i//2, task=task, revision=ORIGINAL if arm == "A" else "a"*40,
+                 model="fake", effort="medium", seed=11+i//2, input_rate="1", output_rate="5",
+                 cap_usd="1", cost_upper_usd=".01", success=True)
+            for i, arm in enumerate("ABBA") for task in TASKS]
+    for change in ({}, {"model": "other"}, {"revision": ORIGINAL}, {"unverified": True}, {"cost_upper_usd": "1"}):
+        case = [*rows[:len(TASKS)], dict(rows[len(TASKS)], **change), *rows[len(TASKS)+1:]]
+        path.write_text("".join(json.dumps(item) + "\n" for item in case))
+        try:
+            with patch("builtins.print"):
+                report(path)
+        except AssertionError:
+            assert change
+        else:
+            assert not change
 print("PASS offline agent approval, budget, prompt and bypass controls. No model evaluated.")

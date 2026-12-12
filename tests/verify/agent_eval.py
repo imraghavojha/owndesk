@@ -9,6 +9,7 @@ import time
 from gui import TASKS, case
 from lab import HOME, RESULTS, elapsed, leaves, require, run_lab
 from tasks import fixtures, grade, policy
+from report import ORIGINAL
 
 GUIDE = """Use only this thread's python tool. Work in the GUI. Return a final response when done.
 Each call accepts Python statements consisting only of these literal actions, with no imports,
@@ -27,7 +28,7 @@ the current state before trying to recover. Save the requested results and leave
 
 def assignment(task, path, fields, items, lines, x, y, url):
     if task == "calculator":
-        return f"Launch galculator and multiply {x} by {y}. Leave the product displayed."
+        return f"Use launch('galculator') and multiply {x} by {y}. Leave the product displayed."
     if task == "office":
         return (f"Use launch('libreoffice','--calc',{str(path)!r}) on this blank workbook. Starting at A1, "
                 f"enter the lowercase headers item, qty, rate, cost. Use these rows in order {items!r}. "
@@ -36,8 +37,10 @@ def assignment(task, path, fields, items, lines, x, y, url):
                 f"one legible page to {path.with_suffix('.pdf')}.")
     editor = f"Use launch('mousepad',{str(path)!r}) on the supplied empty file."
     if task in ("unicode", "recovery"):
-        draft = ("First save only the first line followed by a line reading replace me. End that tool call. "
-                 "The interpreter will be interrupted. Resume and replace the draft line. ")
+        draft = "First save only the first line followed by a line reading replace me. End that tool call. "
+        if task == "recovery":
+            draft += "The interpreter will be interrupted. Inspect the document and resume. "
+        draft += "Replace the draft line. "
         return f"{editor} {draft}Save the following text exactly, one entry per line.\n" + "\n".join(lines)
     submit = f"Open {url} and submit the order once, confirming the checkbox. Use {fields!r}."
     if task == "multi":
@@ -82,8 +85,12 @@ class Player:
         for _ in range(60):
             start = time.monotonic()
             m["model_requests"] += 1
-            reply = await predict(self.socket, history, tool)
-            m["model_ms"] += elapsed(start)
+            try:
+                reply = await predict(self.socket, history, tool)
+            except (OSError, ValueError, asyncio.CancelledError) as exc:
+                raise ProviderStopped("provider") from exc
+            finally:
+                m["model_ms"] += elapsed(start)
             for key in ("input_tokens", "output_tokens"):
                 m[key] += reply[key]
             m["cost_upper_usd"] = str(Decimal(m["cost_upper_usd"]) + Decimal(reply["cost_upper_usd"]))
@@ -100,11 +107,14 @@ class Player:
             if code == previous:
                 m["retries"] += 1
             previous = code
-            history.append(call)
+            # Stateless requests replay only the public function invocation.
+            history.append({k: call[k] for k in ("type", "name", "call_id", "arguments")})
             m["calls"] += 1
             start = time.monotonic()
-            result = await driver.session.call_tool("python", {"code": code})
-            m["tool_ms"] += elapsed(start)
+            try:
+                result = await driver.session.call_tool("python", {"code": code})
+            finally:
+                m["tool_ms"] += elapsed(start)
             m["tool_errors"] += int(bool(result.isError))
             m["actions"] += count
             driver.calls, driver.actions = m["calls"], m["actions"]
@@ -142,8 +152,9 @@ async def test(lab):
         except Exception as exc:
             errors = list(leaves(exc))
             row["failures"] = [type(e).__name__ for e in errors]
-            if any(isinstance(e, ProviderStopped) for e in errors):
-                row["unverified"] = True
+            stopped = next((e for e in errors if isinstance(e, ProviderStopped)), None)
+            if stopped:
+                row.update(unverified=True, stop="budget" if str(stopped) == "budget" else "provider")
                 raise
             lab.cleanup()
         finally:
@@ -158,9 +169,18 @@ def report(path):
         for task in TASKS:
             pair = [r for r in rows if r["variant"] == variant and r["task"] == task]
             require(len(pair) == 2 and {r["arm"] for r in pair} == {"A", "B"}, "missing paired session")
-            require(all(pair[0][k] == pair[1][k] for k in
-                        ("model", "effort", "input_rate", "output_rate", "seed")), "changed settings")
+            require(pair[0]["seed"] == pair[1]["seed"], "unmatched variants")
     require(len(rows) == 4 * len(TASKS), "unexpected trial count")
+    require(not any(r.get("unverified") for r in rows), "unfinished model evaluation")
+    for variant in range(2):
+        require(len({r["seed"] for r in rows if r["variant"] == variant}) == 1, "mixed variants")
+    require(len({r["seed"] for r in rows}) == 2, "reused variants")
+    for key in ("model", "effort", "input_rate", "output_rate", "cap_usd"):
+        require(len({r[key] for r in rows}) == 1, "changed settings")
+    require(sum(Decimal(r["cost_upper_usd"]) for r in rows) <= Decimal(rows[0]["cap_usd"]), "budget exceeded")
+    require({r["revision"] for r in rows if r["arm"] == "A"} == {ORIGINAL}, "wrong baseline")
+    candidate = {r["revision"] for r in rows if r["arm"] == "B"}
+    require(len(candidate) == 1 and ORIGINAL not in candidate, "wrong candidate")
     for arm in ("A", "B"):
         trials = [r for r in rows if r["arm"] == arm]
         print(f"{arm} graded successes {sum(r['success'] for r in trials)}/{len(trials)}")

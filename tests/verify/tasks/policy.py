@@ -33,7 +33,7 @@ def call(node, launches, url):
         return 0
     if target == "ui":
         allow(not kw.keys() - {"max_lines"} and len(args) <= 1)
-        allow(type(kw.get("max_lines", 1)) is int and 1 <= kw.get("max_lines", 1) <= 500)
+        allow(type(kw.get("max_lines", 1)) is int and 1 <= kw.get("max_lines", 1) <= 250)
         return 0
     if target == "view":
         allow(not kw and args in ((), (0,)))
