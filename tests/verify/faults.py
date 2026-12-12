@@ -3,6 +3,7 @@ import asyncio
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
@@ -292,9 +293,52 @@ async def reaping(lab):
     lab.stop(thread)
 
 
+async def calc(lab):
+    # The blinded pilot found missing coordinates on Calc's PDF button.
+    # Require a real click through the text tree, also after moving the sheet.
+    from gui import Driver, inputs
+
+    t = lab.new("toolbar")
+    root = HOME / t
+    root.mkdir()
+    path, allowed, *_ = inputs("office", 742936, root)
+    async with lab.connect(t) as session:
+        driver = Driver(lab, t, session, allowed, "")
+        await driver.launch(("libreoffice", "--calc", str(path)), path.name)
+        verify_desktop(lab.release, t)
+        lab.observe(t)
+        points = set()
+        for moved in (False, True):
+            if moved:
+                await lab.ask(session, """
+subprocess.run(["wmctrl","-r",":ACTIVE:","-b","remove,maximized_vert,maximized_horz"],check=True)
+time.sleep(.3)
+subprocess.run(["wmctrl","-r",":ACTIVE:","-e","0,70,91,1000,550"],check=True)
+time.sleep(.5)""")
+            await driver.focus(path.name)
+            for _ in range(5):
+                tree = await driver.send("log(ui(max_lines=250))")
+                button = re.search(r'Export Directly as PDF".*?\((\d+), (\d+)\)', tree)
+                if button:
+                    break
+                await asyncio.sleep(.2)
+            require(button, "missing toolbar point")
+            x, y = int(button[1]), int(button[2])
+            _, image = await driver.send("view(0)", image=True)
+            glyph = image.convert("RGB").crop((x-12, y-12, x+13, y+13))
+            require(sum(r > 145 and r-g > 65 and r-b > 65 for r, g, b in glyph.getdata()) >= 4, "wrong glyph")
+            points.add((x, y))
+            await driver.send(f"pyautogui.click({x}, {y})")
+            await driver.focus("export", timeout=6)
+            await driver.key("esc")
+            await driver.focus(path.name)
+        require(len(points) == 2, "sheet never moved")
+    lab.stop(t)
+
+
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
