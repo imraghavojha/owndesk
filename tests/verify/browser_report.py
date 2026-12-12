@@ -8,7 +8,7 @@ import re
 from statistics import median
 import sys
 
-from report import DIRECT, ORIGINAL, require, stats, validate_snapshot
+from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_snapshot
 
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
 PLANS = {"web": ((1, 2, 4), 4, 0), "pressure": ((2,), 16, 0), "endurance": ((2,), 97, 20)}
@@ -119,6 +119,9 @@ def measures(r):
     for phase in ("idle", "trace", "quiet"):
         for k in ("seconds", "cpu_s", "direct_cpu_s"):
             yield phase+"_"+k, [r[phase][k]]
+        for role in ("chrome", "playwright"):
+            yield phase+"_live_"+role+"_s", [r[phase]["live_cpu_s"][role]]
+        yield phase+"_schedules", [sum(r[phase]["schedules"].values())]
     for k in ("high", "some_us", "full_us"):
         yield k, [r["after"][k] - r["before"][k]]
     for k in ("some_us", "full_us"):
@@ -139,6 +142,10 @@ def measures(r):
         yield phase+"_processes", [sum(snap["processes"].values())]
         yield phase+"_browser_processes", [snap["processes"]["chrome"]]
         yield phase+"_whole_mib", [sum(pss.values())/1024]
+        swap = sum(v["SwapPss:"] for v in parts.values())
+        yield phase+"_pss_swap_mib", [(sum(pss.values()) + swap)/1024]
+        yield phase+"_chrome_driver_mib", [(pss["chrome"] + pss["playwright"])/1024]
+        yield phase+"_display_mib", [sum(pss[k] for k in DISPLAY)/1024]
         yield phase+"_direct_mib", [sum(pss.get(k, 0) for k in DIRECT)/1024]
         yield phase+"_renderers", [parts["chrome.renderer"]["count"]]
         for k in ("front", "worker", "chrome", "playwright", "shared"):

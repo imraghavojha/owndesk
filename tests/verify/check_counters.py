@@ -149,7 +149,7 @@ with TemporaryDirectory() as d:
 print("PASS incomplete, skipped and unsupported installed checks are rejected")
 
 # A pressured sample must account for swap, real reclaim and every order.
-from browser_report import HIGH, validate
+from browser_report import HIGH, measures, validate
 
 
 def browser_pool():
@@ -183,6 +183,19 @@ def pressured(i, arm):
 
 rows = [pressured(i, arm) for i, arm in enumerate("ABAB")]
 assert validate(rows) == ("pressure", "a"*40)
+sample = deepcopy(rows[0])
+sample.update(host_before=dict(some_us=0, full_us=0), host_after=dict(some_us=1, full_us=0),
+              disk_after={}, disk_before={})
+sample["settled"]["host"] = dict(available_kib=512)
+sample["settled"]["breakdown"]["chrome.renderer"]["SwapPss:"] = 64
+for phase in ("idle", "trace", "quiet"):
+    sample[phase].update(live_cpu_s=dict(chrome=.1, playwright=.02), schedules={"chrome": 2})
+numbers = dict(measures(sample))
+assert numbers["settled_pss_swap_mib"] == [numbers["settled_whole_mib"][0] + 64/1024]
+assert numbers["settled_chrome_driver_mib"] == [400/1024]
+assert numbers["trace_live_playwright_s"] == [.02]
+
+
 def missing_browser(r):
     # Preserve totals and process counts. Only the browser itself has gone.
     parts = r["settled"]["breakdown"]
