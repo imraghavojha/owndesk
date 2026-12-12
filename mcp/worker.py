@@ -139,7 +139,7 @@ def start_playwright():
 
     # Playwright inherits the worker environment when it spawns its Node driver.
     # Limit the driver's young generation and glibc arenas just for that spawn.
-    defaults = {"NODE_OPTIONS": "--max-semi-space-size=2", "MALLOC_ARENA_MAX": "1"}
+    defaults = {"NODE_OPTIONS": "--max-semi-space-size=1", "MALLOC_ARENA_MAX": "1"}
     temporary = {name: value for name, value in defaults.items() if name not in os.environ}
     try:
         os.environ.update(temporary)

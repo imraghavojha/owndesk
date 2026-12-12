@@ -573,7 +573,7 @@ def test_driver_options():
         def options():
             return tuple(os.environ.get(name) for name in keys)
         factory.return_value.start.side_effect = options
-        assert worker.start_playwright() == ("--max-semi-space-size=2", "1")
+        assert worker.start_playwright() == ("--max-semi-space-size=1", "1")
         assert options() == (None, None)
         factory.return_value.start.side_effect = RuntimeError("failed to launch")
         try:

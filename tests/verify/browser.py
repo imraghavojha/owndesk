@@ -183,6 +183,25 @@ assert subprocess.check_output(["xfconf-query","-c","xfwm4","-l"])""")
                     lab.event("browser", step=step, desktops=n, pss_kib=sum(check["pss_kib"].values()),
                               pressure=status["high"]-before["high"])
             row["trace"] = meter.interval(snap, check, meter.cpu()-cpu, time.monotonic()-start)
+            row["phase"] = "forms"
+            simple = time.monotonic()
+            current = meter.cpu()
+            code = """
+notes.bring_to_front()
+field=notes.get_by_label('Instructions')
+for j in range(480):
+    text=f'Unit {j} · 東京'
+    field.fill(text)
+    assert field.input_value()==text and 'textbox' in notes.locator('body').aria_snapshot()
+log(j+1)
+"""
+            replies=await asyncio.gather(*(lab.ask(s, code) for s in sessions))
+            require(replies==["480"]*n, "incorrect text")
+            duration = time.monotonic() - simple
+            used = meter.cpu() - current
+            after_forms = meter.snapshot(threads, groups)
+            row["forms"] = meter.interval(check, after_forms, used, duration)
+            row["after_forms"] = after_forms
             row["phase"] = "state"
             for i, s in enumerate(sessions):
                 value = await lab.ask(s, """
