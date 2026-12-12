@@ -89,7 +89,7 @@ measure() {
         local driver=bench
         case $plan in web|pressure|endurance) driver=browser ;; esac
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
-            "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
+            "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan" || failed=1
     done
     (( failed == 0 )) || return 1
     if [[ $plan == compare || $plan == pair ]]; then
