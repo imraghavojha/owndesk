@@ -6,10 +6,15 @@ import sys
 from time import monotonic
 
 import dbus
-import gi
 
-gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi
+# Wire values from AtspiCoordType and AtspiStateType (atspi-constants.h).
+# GetState returns 32-bit words, least significant word first.
+SCREEN, WINDOW = 0, 1
+ACTIVE, EDITABLE, SENSITIVE, SHOWING = 1, 7, 24, 25
+DETAIL_STATES = {
+    ACTIVE: "active", 12: "focused", EDITABLE: "editable", 4: "checked",
+    23: "selected", 10: "expanded", 5: "collapsed", 16: "modal",
+}
 
 DBUS = "org.freedesktop.DBus"
 AX = "org.a11y.atspi."
@@ -77,20 +82,20 @@ def find_window(pid, title, focused, origin):
             gtk = (prop(app, "Application.ToolkitName", 2) or "").casefold() == "gtk"
             relative = gtk and (prop(app, "Application.Version") or "").startswith("4.")
             nodes, _ = children(app, 100, timeout=2)
-            windows = [node for node in nodes if has(call(node, "GetState"), Atspi.StateType.SHOWING)]
+            windows = [node for node in nodes if has(call(node, "GetState"), SHOWING)]
             titled = [node for node in windows if prop(node, "Name") == title]
             if len(titled) == 1:
                 return titled[0], relative
             candidates = titled or windows
             if focused:
-                active = [node for node in candidates if has(call(node, "GetState"), Atspi.StateType.ACTIVE)]
+                active = [node for node in candidates if has(call(node, "GetState"), ACTIVE)]
                 if len(active) == 1:
                     return active[0], relative
             if not relative:
                 matches = []
                 for node in candidates:
                     with suppress(dbus.DBusException):
-                        if extents(node, Atspi.CoordType.SCREEN)[:2] == origin:
+                        if extents(node, SCREEN)[:2] == origin:
                             matches.append(node)
                 if len(matches) == 1:
                     return matches[0], relative
@@ -98,19 +103,14 @@ def find_window(pid, title, focused, origin):
     return None, False
 
 
-DETAIL_STATES = (
-    Atspi.StateType.ACTIVE, Atspi.StateType.FOCUSED, Atspi.StateType.EDITABLE,
-    Atspi.StateType.CHECKED, Atspi.StateType.SELECTED, Atspi.StateType.EXPANDED,
-    Atspi.StateType.COLLAPSED, Atspi.StateType.MODAL,
-)
 CONTAINERS = {"animation", "filler", "icon", "image", "label", "panel", "scroll pane",
               "section", "separator", "split pane", "table cell", "unknown", "viewport"}
 COLLECTION_LIMITS = {"list": 8, "list box": 8, "table": 24, "tree table": 24}
 
 
 def describe(node, state, role, name, coord_type, offset, screen):
-    flags = [flag.value_nick for flag in DETAIL_STATES if has(state, flag)]
-    if not has(state, Atspi.StateType.SENSITIVE) and not has(state, Atspi.StateType.EDITABLE):
+    flags = [name for flag, name in DETAIL_STATES.items() if has(state, flag)]
+    if not has(state, SENSITIVE) and not has(state, EDITABLE):
         flags.append("insensitive")
     point = window_origin = None
     with suppress(dbus.DBusException):
@@ -119,8 +119,8 @@ def describe(node, state, role, name, coord_type, offset, screen):
         y = offset[1] + top + height // 2
         if width > 0 and height > 0 and 0 <= x < screen[0] and 0 <= y < screen[1]:
             point = (x, y)
-            if coord_type == Atspi.CoordType.SCREEN:
-                lx, ly, _, _ = extents(node, Atspi.CoordType.WINDOW)
+            if coord_type == SCREEN:
+                lx, ly, _, _ = extents(node, WINDOW)
                 window_origin = (left - lx, top - ly)
     value = ""
     if role in {"text", "table cell", "paragraph", "heading"}:
@@ -135,7 +135,7 @@ def describe(node, state, role, name, coord_type, offset, screen):
 
 
 def tree(root, relative, origin, screen, max_lines):
-    coord_type = Atspi.CoordType.WINDOW if relative else Atspi.CoordType.SCREEN
+    coord_type = WINDOW if relative else SCREEN
     offset = origin if relative else (0, 0)
     rows = []
     pending = [(root, 0, "")]
@@ -149,7 +149,7 @@ def tree(root, relative, origin, screen, max_lines):
             continue
         with suppress(dbus.DBusException):
             state = call(node, "GetState")
-            if rows and not has(state, Atspi.StateType.SHOWING):
+            if rows and not has(state, SHOWING):
                 continue
             role = call(node, "GetRoleName")
             name = prop(node, "Name") or ""
