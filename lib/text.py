@@ -120,14 +120,19 @@ def restore_clipboard(entries):
 
 
 def wait_for_paste(temporary):
-    deadline = time.monotonic() + 5
+    start=time.monotonic()
+    times=[]
+    deadline = start + 5
     progress = b""
     received = False
     while (remaining := deadline - time.monotonic()) > 0:
         # GTK clients can follow a selection request with further conversions.
-        interval = min(0.15, remaining) if received else remaining
+        interval = min(0.95, remaining) if received else remaining
         if not select.select([temporary.stderr], [], [], interval)[0]:
             if received:
+                import json
+                from pathlib import Path
+                (Path.home() / "conversions").write_text(json.dumps(times))
                 return
             break
         chunk = os.read(temporary.stderr.fileno(), 4096)
@@ -140,6 +145,7 @@ def wait_for_paste(temporary):
             match = re.search(rb"Waiting for selection request number (\d+)", line)
             if match and int(match[1]) > 1:
                 received = True
+                times.append(round((time.monotonic()-start)*1000,1))
     raise RuntimeError("The focused window did not finish requesting the paste.")
 
 

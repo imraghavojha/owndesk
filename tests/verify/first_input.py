@@ -37,6 +37,8 @@ p.evaluate('''() => {
 }''')""")
         verify_desktop(lab.release,t,chrome=True)
         lab.observe(t)
+        if arm=="A":
+            return
         for prior in (False,True):
             if prior:
                 await lab.ask(session,"""subprocess.run(['xclip','-selection','clipboard'],input=b'previous',check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)""")
@@ -60,6 +62,8 @@ v=field.input_value()
 log(json.dumps([paste,failed,v=='é東京',v=='previous',len(v),*p.evaluate('() => [...events,observed]')]))
 """)
                     row.update(zip(("ms","failed","exact","old","length","down","paste","beforeinput","input","seen"),json.loads(result)))
+                    if arm=="B":
+                        row["timings"]=json.loads((HOME/"conversions").read_text())
                     row["ok"]=row["exact"] and not row["failed"] and row["input"]==row["paste"]==1
                     failures+=int(not row["ok"])
                     with (RESULTS/"first.jsonl").open("a") as out:
