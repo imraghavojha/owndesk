@@ -6,12 +6,13 @@ import os
 from pathlib import Path
 import re
 import resource
+import shutil
 import subprocess
 import time
 
 from lab import HOME, RESULTS, elapsed, require, run_lab
-from meter import TICKS, role
-from runtime import DATA, argv, ctl, pids, token, verify_desktop
+from meter import TICKS, cpu, role, service
+from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop
 
 COORD = HOME / "coordinates"
 
@@ -206,6 +207,35 @@ def preference_costs(release, thread):
     return rows
 
 
+def wm_costs(lab, stopped):
+    """Attribute first-use work. Only copy these XML files from a stopped synthetic desktop."""
+    xml = Path("config/xfce4/xfconf/xfce-perchannel-xml")
+    source = DATA / token(stopped) / xml
+    keys, wm = "xfce4-keyboard-shortcuts.xml", "xfwm4.xml"
+    tests = dict(fresh=(), keys=(keys,), wm=(wm,), both=(keys, wm))
+    result = []
+    for case in [*tests, *reversed(tests)]:
+        t = lab.new("startup")
+        dest = DATA / token(t) / xml
+        start, before, controller = time.monotonic(), cpu(), time.process_time()
+        if tests[case]:
+            dest.mkdir(parents=True)
+            for filename in tests[case]:
+                shutil.copyfile(source / filename, dest / filename)
+        lab.command(t, "start")
+        duration = elapsed(start)
+        cost = cpu() - before + (time.process_time() - controller)
+        group = lab.observe(t)
+        stamps = properties(unit(t), "ActiveEnterTimestampMonotonic", "InactiveExitTimestampMonotonic")
+        result.append(dict(case=case, start_ms=duration, cpu_ms=round(cost*1000, 3),
+                           service_ms=round(service(group)["cpu_us"]/1000, 3),
+                           activation_ms=(int(stamps["ActiveEnterTimestampMonotonic"]) -
+                                          int(stamps["InactiveExitTimestampMonotonic"]))/1000))
+        verify_desktop(lab.release, t, worker=False)
+        lab.stop(t)
+    return result
+
+
 async def test(lab):
     report = {}
     t = lab.new("profile")
@@ -251,8 +281,9 @@ async def test(lab):
         for mode in report:
             require(report[mode]["graphics"] == original[mode]["graphics"], "graphics changed")
             require(report[mode]["settings"] == original[mode]["settings"], "desktop settings changed")
+    trials = wm_costs(lab, t)
     with results.open("a") as stream:
-        print(json.dumps(dict(sha=lab.release.name, costs=report)), file=stream)
+        print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials)), file=stream)
 
 
 if __name__ == "__main__":
