@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, all, baseline, pair, compare]
+        options: [installed, isolation, profiles, gui, faults, all, baseline, pair, compare]
         default: installed
         required: true
 permissions:
@@ -28,11 +28,12 @@ jobs:
       matrix:
         suite: >-
           ${{ fromJSON(
-            (inputs.suite == 'all' || contains(github.event.head_commit.message, '[all]')) && '["installed","isolation","profiles","gui"]' ||
+            (inputs.suite == 'all' || contains(github.event.head_commit.message, '[all]')) && '["installed","isolation","profiles","gui","faults"]' ||
             inputs.suite && format('["{0}"]', inputs.suite) ||
             contains(github.event.head_commit.message, '[baseline]') && '["baseline"]' ||
             contains(github.event.head_commit.message, '[pair]') && '["pair"]' ||
             contains(github.event.head_commit.message, '[compare]') && '["compare"]' ||
+            contains(github.event.head_commit.message, '[faults]') && '["faults"]' ||
             contains(github.event.head_commit.message, '[gui]') && '["gui"]' ||
             contains(github.event.head_commit.message, '[isolation]') && '["isolation"]' ||
             '["installed"]') }}
