@@ -8,14 +8,9 @@ import time
 from bench import environment, idle
 from lab import HOME, RESULTS, elapsed, require, run_lab, until
 import meter
-from report import validate_snapshot
+from browser_report import HIGH, PLANS, check_snapshot
 from runtime import ctl, verify_desktop
 from tasks import catalog, grade
-
-# 96 gaps at 20 seconds keep the same live sessions working across a full lease.
-PLANS = {"web": ((1, 2, 4), 4, 0), "pressure": ((2,), 16, 0), "endurance": ((2,), 97, 20)}
-HIGH = 840 << 20
-
 
 def counters(group):
     psi = (group / "memory.pressure").read_text().splitlines()
@@ -121,14 +116,6 @@ view(0)
 """, image=True)
     colors = frame.convert("RGB").getcolors(1280*800)
     require(sum(n for n, rgb in colors if rgb == (5, 120, 106)) > 120000, "wrong chart")
-
-
-def check_snapshot(snap, count):
-    validate_snapshot(snap, count, "chrome")
-    parts = snap["breakdown"]
-    require(sum(v["kib"] for v in parts.values()) == sum(snap["pss_kib"].values()), "missing PSS")
-    require(parts["chrome.renderer"]["count"] >= 3*count, "missing renderers")
-    require(all(v["SwapPss:"] >= 0 for v in parts.values()), "missing swap counters")
 
 
 async def workload(lab, row, threads, url, records):

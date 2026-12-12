@@ -16,7 +16,9 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 # The official SDK is the independent client. Keep it off both product processes' paths.
-sys.path.insert(0, str(Path(__file__).resolve().parent / ".venv/client"))
+# Use the original SDK files on older installs, so a second copy of identical
+# extension modules cannot inflate the baseline front's proportional memory.
+sys.path.append(str(Path(__file__).resolve().parent / ".venv/client"))
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError

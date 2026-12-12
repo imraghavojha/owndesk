@@ -146,3 +146,44 @@ with TemporaryDirectory() as d:
         assert (child.returncode == 0) == ok
         assert "fixture-private" not in child.stdout + child.stderr
 print("PASS incomplete, skipped and unsupported installed checks are rejected")
+
+# A pressured sample must account for swap, real reclaim and every order.
+from browser_report import HIGH, validate
+
+
+def browser_pool():
+    row = snapshot("chrome")
+    row["desktops"] *= 2
+    for key in ("pss_kib", "processes"):
+        row[key] = {k: v*2 for k, v in row[key].items()}
+    row["breakdown"] = {("chrome.renderer" if k == "chrome" else k):
+                        {"Pss_Anon:": v, "Pss_File:": 0, "Pss_Shmem:": 0, "SwapPss:": 0, "kib": v,
+                         "count": row["processes"][k]} for k, v in row["pss_kib"].items()}
+    return row
+
+
+def pressured(i, arm):
+    return dict(success=True, phase="done", plan="pressure", repeat=i, arm=arm, count=2, returning=False,
+                revision=ORIGINAL if arm == "A" else "a"*40, runner=runner, high=HIGH, orders=32,
+                steps=16, interval=0, work_ms=[1]*32, starts=[dict(cold_ms=20, tabs_ms=10)]*2, stop_ms=[20]*2,
+                trace=interval_reading, idle=interval_reading, settled=browser_pool(),
+                before=dict(high=0, some_us=0, oom=0, oom_kill=0), after=dict(high=4, some_us=5, oom=0, oom_kill=0),
+                service=[dict(events={"oom_kill": 0}, peak_bytes=4)]*2,
+                checkpoints=[dict(snapshot=browser_pool(), step=t, ms=20*t) for t in (0, 15)])
+
+
+rows = [pressured(i, arm) for i, arm in enumerate("ABAB")]
+assert validate(rows) == ("pressure", "a"*40)
+for mutate in [lambda r: r.update(orders=31), lambda r: r["work_ms"].pop(), lambda r: r["checkpoints"].pop(),
+               lambda r: r["after"].update(some_us=0), lambda r: r["after"].update(high=0),
+               lambda r: r["after"].update(oom=1), lambda r: r.update(high=HIGH*2),
+               lambda r: r["settled"]["breakdown"]["worker"].update(kib=1),
+               lambda r: r["settled"]["breakdown"]["chrome.renderer"].pop("SwapPss:")]:
+    example = [pressured(0, "A"), *rows[1:]]
+    mutate(example[0])
+    try:
+        validate(example)
+    except (KeyError, ValueError):
+        continue
+    raise AssertionError("accepted a broken pressure trial")
+print("PASS incomplete browser work, fake pressure and missing memory counters rejected")
