@@ -48,8 +48,14 @@ class DesktopApps(socketserver.UnixStreamServer):
         self.apps = [app for app in self.apps if app.poll() is None]
 
     def start_recording(self):
-        if self.recording and self.recording[0].poll() is None:
-            return str(self.recording[1])
+        if self.recording:
+            if self.recording[0].poll() is None:
+                return str(self.recording[1])
+            # Validate a previous early exit before replacing the last reference to its file.
+            try:
+                self.stop_recording()
+            except ValueError as exc:
+                print(exc, file=sys.stderr)
         directory = self.state / "recordings"
         directory.mkdir(exist_ok=True)
         fd, name = tempfile.mkstemp(
