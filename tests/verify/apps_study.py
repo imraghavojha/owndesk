@@ -53,6 +53,10 @@ for label,point,offset in entries:
         if name in label:
             observed.setdefault(str(i),[]).append([point,offset])
 observed['offsets']=origins[:10]
+extents=w.get_full_property(d.get_atom('_NET_FRAME_EXTENTS'),Xatom.CARDINAL)
+observed["frame"]=list(extents.value) if extents else []
+observed["calc_class"]=[x.lower() in ('libreoffice','libreoffice-calc','soffice') for x in (w.get_wm_class() or ())]
+observed["matches"]=[i for i,k in enumerate(("libreoffice","libreoffice-calc","soffice")) if k in (w.get_wm_class() or ())]
 d.close()
 log(json.dumps(observed))
 """
@@ -65,7 +69,23 @@ except Exception as exc:
             if "stage" in data:
                 lab.event("failed-read", step=data["stage"],line=data["line"])
             data["filtered"]="Export Directly as PDF" in visible and 'Export Directly as PDF" [visible] (' in visible
+            pt, offset = data["0"][0]
+            dx,dy=[a-b for a,b in zip(data["origin"],offset)]
+            data["delta"]=[dx,dy]
+            x,y=pt[0]+dx,pt[1]+dy
+            _,frame=await driver.send("view(0)",image=True)
+            def red(x,y):
+                return sum(r > 145 and r-g>65 and r-b>65 for r,g,b in
+                         frame.convert("RGB").crop((x-12,y-12,x+13,y+13)).getdata())
+            data["counts"]=[red(*pt),red(x,y)]
             row["reads"].append(data)
+            if data["counts"][1]>=4:
+                await driver.send(f"pyautogui.click({x},{y})")
+                await driver.focus("export", timeout=6)
+                data["export"]=True
+                await driver.key("esc")
+                await driver.focus(path.name)
+                await asyncio.sleep(.25)
             if not step:
                 await driver.send("pyautogui.press('esc')")
                 await lab.ask(session,"subprocess.run(['wmctrl','-r',':ACTIVE:','-b','remove,maximized_vert,maximized_horz'],check=True)")
@@ -75,7 +95,7 @@ except Exception as exc:
     lab.stop(t)
     with (RESULTS/"apps.jsonl").open("a") as file:
         print(json.dumps(row),file=file)
-    require(all(r["filtered"] for r in row["reads"]), "unavailable toolbar coordinates")
+    require(all(r.get("export") for r in row["reads"]), "missing export")
 
 
 if __name__ == "__main__":
