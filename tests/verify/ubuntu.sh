@@ -18,8 +18,12 @@ if [[ ${1:-installed} != fast ]]; then
              xdotool wmctrl x11-utils imagemagick ffmpeg galculator mousepad
              libreoffice-calc libreoffice-gtk3 fonts-liberation fonts-noto-cjk poppler-utils tesseract-ocr)
 fi
-sudo apt-get update -qq
-sudo apt-get install -y -qq --no-install-recommends \
+# Runner images include unrelated third-party package feeds. Use the signed Ubuntu archive only.
+sources=/etc/apt/sources.list.d/ubuntu.sources
+if [[ ! -s $sources ]]; then sources=/etc/apt/sources.list; fi
+apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+"${apt[@]}" update -qq
+"${apt[@]}" install -y -qq --no-install-recommends \
     shellcheck xvfb dbus-user-session dbus-daemon libglib2.0-bin at-spi2-core xauth xclip x11-xserver-utils scrot \
     python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 "${desktop[@]}"
 sudo useradd -m -s /bin/bash "$account"

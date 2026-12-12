@@ -31,7 +31,7 @@ case $1 in
             systemctl --user show -p Result -p ExecMainStatus -p ExecMainCode 'agent-desktop@*.service' |
                 sort | uniq -c
             journalctl --user --since=-20min --no-pager -o cat |
-                grep -oE 'Failed with result .[a-z-]+.|Failed to start Persistent agent|Killing remaining desktop process|Leaving ambiguous desktop process|status=[0-9]+/[A-Z]+|timed out|Service hold-off|Core dumped|Out of memory' |
+                grep -oE 'Failed with result .[a-z-]+.|Failed to start Persistent agent|Killing remaining desktop process [0-9]+ \([a-z0-9.-]+\)|Remaining desktop processes|Leaving ambiguous desktop process|Control process exited|Permission denied|No such file|not found|[A-Za-z]+Error:|line [0-9]+|Errno [0-9]+|Exception|failed to open|Failed to connect|failed to start|aborting|core dump|status=[0-9]+/[A-Z]+|timed out|Service hold-off|Core dumped|Out of memory' |
                 sort | uniq -c || :
         }
         trap summary ERR

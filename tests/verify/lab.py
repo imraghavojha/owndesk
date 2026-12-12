@@ -130,7 +130,13 @@ class Lab:
         return group
 
     def stopped(self, thread):
-        require(not runtime(thread).exists() and not is_active(thread), "desktop not stopped")
+        fields = properties(unit(thread), "ActiveState", "Result", "ExecStop", "ExecStopPost")
+        if fields["ActiveState"] == "failed":
+            for key in ("ExecStop", "ExecStopPost"):
+                for status in re.findall(r"status=(\d+)", fields.get(key, "")):
+                    self.event(key.lower(), thread=self.made.index(thread), status=int(status))
+            self.event("unit-failed", thread=self.made.index(thread))
+        require(not runtime(thread).exists() and fields["ActiveState"] == "inactive", "desktop not stopped")
         if thread in self.groups:
             group, display = self.groups.pop(thread)
             require(not group.exists(), "cgroup leak")
