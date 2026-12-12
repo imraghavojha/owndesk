@@ -78,14 +78,14 @@ case $1 in
         if [[ $1 == extended ]]; then
             python3 tests/verify/model.py --count 100000
             python3 tests/verify/model.py --cli --count 20 --mutations
-            python3 tests/verify/check.py tests/e2e.sh "$release"
+            tests/e2e.sh "$release"
             run_check isolation
             run_check soak
             VERIFY_REPEATS=4 run_check gui
             run_check profiles
         elif [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
-            python3 tests/verify/check.py tests/e2e.sh "$release"
+            tests/e2e.sh "$release"
         else
             run_check "$1"
         fi

@@ -165,9 +165,8 @@ async def eviction_checks(parked):
 
 async def login_checks(port):
     login = "owndesk-login"
-    if (DATA / token(login)).exists():
-        print("SKIP saved sign-ins: this host already has a login profile")
-        return
+    if any(os.path.lexists(root / token(login)) for root in (DATA, STATE)):
+        raise RuntimeError("Use a fresh disposable account without a login profile")
     made.append(login)
     env = dict(os.environ)
     env.pop("T3CODE_THREAD_ID", None)

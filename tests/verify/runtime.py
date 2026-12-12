@@ -74,11 +74,18 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
             commands[pid] = argv(pid)
         except (FileNotFoundError, ProcessLookupError):
             continue
-    binaries = {Path(a[0]).name for a in commands.values() if a}
     for app in ("Xtigervnc", "xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop", "dbus-daemon"):
-        assert app in binaries, f"missing {app} in service"
+        assert any(a and Path(a[0]).name == app and Path(f"/proc/{pid}/exe").samefile(f"/usr/bin/{app}")
+                   for pid, a in commands.items()), f"wrong or missing {app} in service"
     for script in ("lib/session", "lib/apps.py", *(("mcp/worker.py",) if worker else ())):
         assert any(matches(a, release / script) for a in commands.values()), f"wrong or missing {script}"
+    if worker:
+        for pid, args in commands.items():
+            if matches(args, release / "mcp/worker.py"):
+                parent = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
+                assert matches(argv(parent), release / "mcp/server.py")
+                for command in (args, argv(parent)):
+                    assert Path(command[0]).parent.samefile(release / "mcp/.venv/bin")
     root = RUN / f"agent-desktop-{token(thread)}"
     display, bus = (root / "display").read_text().splitlines()
     assert re.fullmatch(":[2-9][0-9]", display) and bus.startswith("unix:") and str(RUN / "bus") not in bus

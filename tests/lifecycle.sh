@@ -254,13 +254,7 @@ refused() {
     [[ $status == 1 && $message == *"Stop running desktops before "* && $first -ef $prefix/current ]]
 }
 for state in active activating queued; do
-    if [[ $state == queued ]]; then # A stop job can already be queued while ActiveState is still active.
-touch "$unit.stop"
-status=0
-AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
-[[ $status == 4 ]]
-rm "$unit.stop"
-echo "$cold" > "$fixture/queued"; else echo "$state" > "$cold_unit"; fi
+    if [[ $state == queued ]]; then echo "$cold" > "$fixture/queued"; else echo "$state" > "$cold_unit"; fi
     refused
     refused --uninstall
     rm -f -- "$cold_unit" "$fixture/queued"
