@@ -228,11 +228,11 @@ stop_session() {
     # its window has gone. Signalling the cgroup before then can end its network
     # process ahead of the write. An app that asks about unsaved work keeps its
     # window and is stopped anyway.
-    # A normal Chrome exit often finishes just after the first check. Check
-    # once more promptly before the full six-second grace for slow clients.
-    for ((attempt=0; attempt<=30; attempt++)); do
+    # Recheck promptly during the first quarter second of profile flush.
+    # Keep the full grace for slow clients (5 x 50 ms plus 29 x 200 ms).
+    for ((attempt=0; attempt<34; attempt++)); do
         if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
-        if (( attempt == 0 )); then sleep 0.05; else sleep 0.2; fi
+        if (( attempt < 5 )); then sleep 0.05; else sleep 0.2; fi
     done
     # The panel can still finish its X11 and D-Bus work before those servers stop.
     gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
