@@ -165,6 +165,9 @@ def paste(text):
                 time.sleep(0.01)
             else:
                 raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
+            # A slow clipboard owner can let another app take focus during selection negotiation.
+            if subprocess.check_output(["xdotool", "getactivewindow"]).strip() != window:
+                raise RuntimeError("The focused window changed. Check the foreground before retrying the paste.")
             subprocess.run(["xdotool", "key", "--clearmodifiers", chord], check=True)
             wait_for_paste(temporary)
         finally:
