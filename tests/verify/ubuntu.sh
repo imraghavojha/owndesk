@@ -36,7 +36,7 @@ if [[ ! -s $sources ]]; then sources=/etc/apt/sources.list; fi
 apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
 "${apt[@]}" update -qq
 "${apt[@]}" install -y -qq --no-install-recommends \
-    shellcheck xvfb dbus-user-session dbus-daemon libglib2.0-bin at-spi2-core xauth xclip x11-xserver-utils scrot \
+    golang-go shellcheck xvfb dbus-user-session dbus-daemon libglib2.0-bin at-spi2-core xauth xclip x11-xserver-utils scrot \
     python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 "${desktop[@]}"
 sudo useradd -m -s /bin/bash "$account"
 uid=$(id -u "$account")

@@ -2,6 +2,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export PIP_DISABLE_PIP_VERSION_CHECK=1
+# One static stdlib binary. Neither modules nor an external toolchain are fetched.
+CGO_ENABLED=0 GOTOOLCHAIN=local go build -trimpath -ldflags="-s -w" -o owndesk-mcp front.go
 
 check_runtime() {
     python3 -m pip --python .venv/bin/python check

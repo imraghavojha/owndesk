@@ -57,7 +57,7 @@ def disk(threads):
 
 def role(pid, args):
     comm = Path(f"/proc/{pid}/comm").read_text().strip()
-    if any(s.endswith("/mcp/server.py") for s in args[:4]):
+    if any(s.endswith(("/mcp/server.py","/mcp/owndesk-mcp")) for s in args[:4]):
         return "front"
     if any(s.endswith("/mcp/worker.py") for s in args[:4]):
         return "worker"
