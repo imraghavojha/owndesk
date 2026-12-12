@@ -272,12 +272,16 @@ log('sampled')""")
         await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
         assert held() == (False, False)
 
-        # A worker that dies without a desktop restart only resets variables.
+        # Worker death between two batches must not shift the next input
+        # or leave a button held on the live desktop.
         block, = await call(session, "import os; value = 8; log(os.getpid())")
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
         pid = int(block.text)
         os.kill(pid, signal.SIGKILL)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
+        assert held() == (False, False), "interrupted gesture survived worker death"
         block, = await call(session, "import os; log(os.getpid())")
         pid = int(block.text)
     for _ in range(100):
