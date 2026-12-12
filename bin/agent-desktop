@@ -2,7 +2,9 @@
 set -euo pipefail
 umask 077
 
-source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/../lib/common.sh"
+cli_path=$(realpath -- "${BASH_SOURCE[0]}")
+# shellcheck source=../lib/common.sh
+source "${cli_path%/*/*}/lib/common.sh"
 source "$lib_dir/handoff.sh"
 usage() {
     cat <<'HELP'
@@ -274,8 +276,11 @@ join_desktop_cgroup() {
 }
 
 require_current_desktop() {
-    local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-}
-    if desktop_stopping || ! userctl is-active --quiet "$unit" || ! load_display; then
+    local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-} properties
+    properties=$(userctl show -p ActiveState -p Job "$unit") || die "Cannot query $unit."
+    # Only a pending job needs the second call that distinguishes stop from start.
+    if [[ $'\n'$properties$'\n' != *$'\nActiveState=active\n'* ]] ||
+        { [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] && desktop_stopping; } || ! load_display; then
         die 'No running private desktop. Inspect the desktop state before retrying.'
     fi
     [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||

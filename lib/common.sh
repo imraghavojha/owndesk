@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
-lib_dir=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+lib_dir=$(realpath -- "${BASH_SOURCE[0]}")
+lib_dir=${lib_dir%/*}
 log() { printf '%s\n' "$*" >&2; }
 
 die() {
@@ -78,7 +79,7 @@ unlock_desktops() {
 }
 
 lock_input() {
-    mkdir -p -- "$state"
+    [[ -d $state ]] || mkdir -p -- "$state"
     exec {input_lock}>>"$state/input.lock"
     flock -x "$@" "$input_lock"
 }

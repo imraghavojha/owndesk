@@ -21,7 +21,7 @@ userctl() {
                 if [[ -f $file && $(<"$file") != inactive ]]; then basename "$file"; fi
             done ;;
         list-jobs)
-            if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi
+            if [[ $status == deactivating || -e $file.stop ]]; then echo "42 ${!#} stop running"; fi
             if [[ ${!#} == 'agent-desktop@*.service' ]]; then
                 for file in "$fixture/units"/agent-desktop@*.service; do
                     if [[ -f $file && $(<"$file") == deactivating ]]; then echo "42 ${file##*/} stop running"; fi
@@ -40,7 +40,7 @@ userctl() {
             if [[ $* == *'-p Job'* ]]; then
                 echo "ActiveState=$status"
                 if [[ $* == *'-p InvocationID'* ]]; then echo InvocationID=fixture; fi
-                if [[ $status == activating || $status == deactivating || -e $fixture/queued ]]; then echo Job=42; else echo Job=; fi
+                if [[ $status == activating || $status == deactivating || -e $file.stop || -e $fixture/queued ]]; then echo Job=42; else echo Job=; fi
             elif [[ $* == *'-p InvocationID'* ]]; then
                 echo fixture
             else
@@ -121,6 +121,12 @@ AGENT_DESKTOP_EXPECTED_LEASE=$(stat -c '%d:%i' -- "$lease")
 export AGENT_DESKTOP_EXPECTED_LEASE
 echo active > "$unit"
 cold_unit=$fixture/units/agent-desktop@$cold.service
+# A stop job can already be queued while ActiveState is still active.
+touch "$unit.stop"
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 4 ]]
+rm "$unit.stop"
 echo "$cold" > "$fixture/queued"
 AGENT_DESKTOP_ID=cold timeout 15 "$cli" start > "$fixture/start.log" &
 starter=$!
@@ -248,7 +254,13 @@ refused() {
     [[ $status == 1 && $message == *"Stop running desktops before "* && $first -ef $prefix/current ]]
 }
 for state in active activating queued; do
-    if [[ $state == queued ]]; then echo "$cold" > "$fixture/queued"; else echo "$state" > "$cold_unit"; fi
+    if [[ $state == queued ]]; then # A stop job can already be queued while ActiveState is still active.
+touch "$unit.stop"
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 4 ]]
+rm "$unit.stop"
+echo "$cold" > "$fixture/queued"; else echo "$state" > "$cold_unit"; fi
     refused
     refused --uninstall
     rm -f -- "$cold_unit" "$fixture/queued"
