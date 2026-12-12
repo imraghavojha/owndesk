@@ -120,6 +120,13 @@ def shop():
             self.wfile.write(data)
 
         def do_GET(self):
+            from content import sw, document
+            if self.path == "/compat/":
+                return self.send('<div contenteditable role="textbox"></div><a href="/notes" target="_blank">New</a>')
+            if self.path == "/compat/sw.js":
+                return self.send(sw(),"text/javascript")
+            if self.path == "/shape.pdf":
+                return self.send(document(),"application/pdf")
             if self.path == "/worker.js":
                 return self.send(WORKER, "text/javascript")
             if re.fullmatch(r"/odv-web-[a-f0-9]{12}-(0|4)\.csv", self.path):

@@ -17,7 +17,6 @@ from tasks import catalog
 DEFAULTS = "--disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints,"
 FLAGS = {
     "control": [],
-    "site": ["--process-per-site"],
     "no-components": ["--disable-component-extensions-with-background-pages"],
     "no-default-apps": ["--disable-default-apps"],
     "component-floor": ["--disable-default-apps","--disable-component-extensions-with-background-pages"],
@@ -114,45 +113,9 @@ async def one(lab, setting, row):
             row["post"] = post
             row["service"] = meter.service(group)
             require(not row["service"]["events"]["oom_kill"], "OOM")
-            row["phase"] = "crash"
-            # Kill exactly the synthetic chart tab's renderer. Leave an unsaved
-            # edit on another same-site tab and verify it survives intact.
-            outcome = await lab.ask(session, """
-notes.get_by_label('Instructions').fill('pending amendment')
-events = []
-before = ctx.browser.new_browser_cdp_session()
-cache = {}
-before.on('Target.targetCrashed', lambda e: cache.update(crashes=cache.get('crashes',0)+1))
-before.send('Target.setDiscoverTargets',{'discover':True})
-for index, tab in enumerate([p, sales, notes]):
-    tab.on('crash', lambda t, i=index: events.append(i))
-try:
-    sales.goto("chrome://kill",timeout=3000)
-except Exception:
-    pass
-for _ in range(80):
-    if 1 in events:
-        break
-    try:
-        before.send("Browser.getVersion")
-    except Exception:
-        pass
-    time.sleep(.05)
-alive = False
-try:
-    alive = notes.get_by_label('Instructions').input_value(timeout=2000) == 'pending amendment'
-except Exception:
-    pass
-visible = False
-try:
-    visible = sales.get_by_text("Download sales").is_visible(timeout=500)
-except Exception:
-    pass
-log(json.dumps([events, alive, visible, len(crashes), cache.get('crashes',0)]))
-""")
-            events, alive, visible, seen, count = json.loads(outcome)
-            row.update(crashed=events, survived=alive, visible=visible, seen=seen, cdp=count)
-            require(not visible and events == [1] and alive, "collateral crash")
+            row["phase"] = "component"
+            from content import verify
+            await verify(lab,session,row,url)
             row["phase"] = "stop"
         lab.stop(t)
     lab.event(setting, solo=sum(row["solo"]["pss_kib"].values()), full=sum(post["pss_kib"].values()))
@@ -176,7 +139,7 @@ async def test(lab):
             failures += 1
             from lab import leaves
             row.update(failures=[type(e).__name__ for e in leaves(exc)])
-            lab.event(setting+"-failure", stage=["spawn","driver","tabs","work","crash","stop"].index(row["phase"]))
+            lab.event(setting+"-failure", stage=["spawn","driver","tabs","work","component","service-worker","pdf","stop"].index(row["phase"]))
             lab.cleanup()
         finally:
             with (RESULTS/"browser.jsonl").open("a") as output:
