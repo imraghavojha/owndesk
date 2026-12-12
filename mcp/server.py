@@ -251,6 +251,10 @@ def run_call(code, seconds, deadline, cancelled):
         text = f"{notice}\n{text}"
     content = [TextContent(type="text", text=text)] if text else []
     content.extend(ImageContent(type="image", mimeType="image/png", data=data) for data in reply["images"])
+    # Return the scratch space used to read and decode large image replies.
+    if sum(map(len, reply["images"])) >= 1 << 20:
+        import ctypes
+        ctypes.CDLL(None).malloc_trim(0)
     return CallToolResult(content=content, isError=reply["error"])
 
 
