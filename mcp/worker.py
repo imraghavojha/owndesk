@@ -46,11 +46,15 @@ class DesktopChromeError(RuntimeError):
     pass
 
 
+def png(img):
+    buffer = BytesIO()
+    img.save(buffer, format="PNG", compress_level=1)
+    return buffer.getvalue()
+
+
 def display(img):
     if isinstance(img, Image.Image):
-        buffer = BytesIO()
-        img.save(buffer, format="PNG")
-        img = buffer.getvalue()
+        img = png(img)
     if not isinstance(img, bytes) or not img.startswith(b"\x89PNG\r\n\x1a\n"):
         raise TypeError("display() expects a PIL image or PNG bytes")
     images.append(b64encode(img).decode("ascii"))
@@ -449,13 +453,18 @@ def initialize_namespace():
             nonlocal previous_frame
             time.sleep(wait)
             deadline = time.monotonic() + change_timeout
+            # Reuse the lossless attachment. Only an explicit wait for change
+            # needs a raw pixel copy, and only for the duration of this call.
+            previous = None
+            if change_timeout > 0 and previous_frame is not None:
+                with Image.open(BytesIO(previous_frame)) as old:
+                    previous = old.mode, old.size, old.tobytes()
             while True:
                 img = pyautogui.screenshot()
-                frame = (img.mode, img.size, img.tobytes())
                 remaining = deadline - time.monotonic()
-                if frame != previous_frame or remaining <= 0:
-                    display(img)
-                    previous_frame = frame
+                if remaining <= 0 or previous is None or (img.mode, img.size, img.tobytes()) != previous:
+                    previous_frame = png(img)
+                    display(previous_frame)
                     return img
                 time.sleep(min(0.1, remaining))
 
