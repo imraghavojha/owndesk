@@ -1,17 +1,31 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [installed]
+        default: installed
+        required: true
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - name: Install desktop and test packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck xvfb \
-            xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
-            tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
-            xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
-            python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
-      - run: shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh
-      - run: tests/run.sh
+        with:
+          persist-credentials: false
+      - run: tests/verify/ubuntu.sh fast
+  installed:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/cloud/owndesk-verification')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: tests/verify/ubuntu.sh installed
