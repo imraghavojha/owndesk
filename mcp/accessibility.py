@@ -10,9 +10,9 @@ import dbus
 # Wire values from AtspiCoordType and AtspiStateType (atspi-constants.h).
 # GetState returns 32-bit words, least significant word first.
 SCREEN, WINDOW = 0, 1
-ACTIVE, EDITABLE, SENSITIVE, SHOWING = 1, 7, 24, 25
+ACTIVE, EDITABLE, FOCUSED, SENSITIVE, SHOWING = 1, 7, 12, 24, 25
 DETAIL_STATES = {
-    ACTIVE: "active", 12: "focused", EDITABLE: "editable", 4: "checked",
+    ACTIVE: "active", FOCUSED: "focused", EDITABLE: "editable", 4: "checked",
     23: "selected", 10: "expanded", 5: "collapsed", 16: "modal",
 }
 
@@ -108,6 +108,13 @@ CONTAINERS = {"animation", "filler", "icon", "image", "label", "panel", "scroll 
 COLLECTION_LIMITS = {"list": 8, "list box": 8, "table": 24, "tree table": 24}
 
 
+def excerpt(value, total):
+    text = json.dumps(value, ensure_ascii=False)
+    if len(value) < total:
+        text += f" [first {len(value)} of {total} characters]"
+    return text
+
+
 def describe(node, state, role, name, coord_type, offset, screen):
     flags = [name for flag, name in DETAIL_STATES.items() if has(state, flag)]
     if not has(state, SENSITIVE) and not has(state, EDITABLE):
@@ -125,11 +132,12 @@ def describe(node, state, role, name, coord_type, offset, screen):
     value = ""
     if role in {"text", "table cell", "paragraph", "heading"}:
         with suppress(dbus.DBusException):
-            length = min(prop(node, "Text.CharacterCount"), 100)
-            value = call(node, "Text.GetText", "ii", (0, length)) or ""
-    content = json.dumps(name[:160], ensure_ascii=False) if name else '""'
-    if value and value != name:
-        content += f" value={json.dumps(value, ensure_ascii=False)}"
+            length = prop(node, "Text.CharacterCount")
+            limit = 512 if has(state, FOCUSED) else 100
+            value = call(node, "Text.GetText", "ii", (0, min(length, limit))) or ""
+    content = excerpt(name[:160], len(name))
+    if value and (value != name or length > len(name)):
+        content += f" value={excerpt(value, length)}"
     label = f"{role} {content} [{','.join(flags) or 'visible'}]"
     return label if point else label + " -", point, window_origin
 
