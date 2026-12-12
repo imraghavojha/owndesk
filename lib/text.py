@@ -125,19 +125,24 @@ def watch_insert(text):
     from gi.repository import GLib
 
     loop = GLib.MainLoop()
-    complete = False
+    complete = 0
 
     def changed(detail, start, count, data, *more):
         nonlocal complete
-        if detail.startswith("insert") and count == len(text) and data == text:
-            complete = True
-            loop.quit()
+        complete=1
+        if detail.startswith("insert"):
+            complete=2
+            if count == len(text):
+                complete = 4 if data == text else 3
+                loop.quit()
 
     address = dbus.SessionBus().call_blocking(
         "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "", (), timeout=.2)
     bus = dbus.bus.BusConnection(address, mainloop=DBusGMainLoop())
     bus.add_signal_receiver(changed, signal_name="TextChanged", dbus_interface="org.a11y.atspi.Event.Object")
 
+    registry="org.a11y.atspi.Registry"
+    bus.call_blocking(registry,"/org/a11y/atspi/registry",registry,"RegisterEvent","sass",("Object:TextChanged",[], ""),timeout=.5)
     def finish():
         GLib.timeout_add(1500, loop.quit)
         loop.run()
