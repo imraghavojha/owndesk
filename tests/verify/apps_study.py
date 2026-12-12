@@ -24,6 +24,7 @@ async def test(lab):
         for step in range(2):
             visible=await driver.send("log(ui(max_lines=250))")
             code="""
+stage=0
 import json, os
 from Xlib.display import Display
 from Xlib import Xatom
@@ -31,11 +32,14 @@ d=Display()
 root=d.screen().root
 w=d.create_resource_object('window',root.get_full_property(d.get_atom('_NET_ACTIVE_WINDOW'),Xatom.WINDOW).value[0])
 pid=w.get_full_property(d.get_atom('_NET_WM_PID'),Xatom.CARDINAL).value[0]
-title=w.get_full_property(d.get_atom('_NET_WM_NAME'),d.get_atom('UTF8_STRING')).value.decode()
+title=windows.__globals__['window_title'](d,w)
 origin=root.translate_coords(w,0,0)
+stage=1
 info=subprocess.check_output(['/usr/bin/python3','-IB',PROBE,str(pid),'1',str(origin.x),str(origin.y),
                               '1280','800','250',title])
+stage=2
 entries=json.loads(info)
+assert type(entries)==list
 wanted=['Export Directly as PDF','tool bar "Standard"','table cell "A1"','push button "Save"', 'menu "File"',
         'root pane "ledger.ods', 'frame "ledger.ods', 'Formula Tool Bar']
 observed=dict(origin=[origin.x,origin.y],width=w.get_geometry().width,height=w.get_geometry().height)
@@ -52,7 +56,14 @@ observed['offsets']=origins[:10]
 d.close()
 log(json.dumps(observed))
 """
+            import textwrap
+            code='try:\n'+textwrap.indent(code,'    ')+'''
+except Exception as exc:
+    log(json.dumps(dict(stage=stage,line=exc.__traceback__.tb_lineno, kind=type(exc).__name__)))
+'''
             data=json.loads(await lab.ask(session,code.replace("PROBE", repr(str(lab.release/"mcp/accessibility.py")))))
+            if "stage" in data:
+                lab.event("failed-read", step=data["stage"],line=data["line"])
             data["filtered"]="Export Directly as PDF" in visible and 'Export Directly as PDF" [visible] (' in visible
             row["reads"].append(data)
             if not step:
