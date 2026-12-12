@@ -394,6 +394,30 @@ log(windows())""")
         block, = await first
         assert block.text == "first\n", block.text
 
+    # Writes to a stopped worker can exceed the pipe's capacity. The call
+    # deadline still applies, before the worker can acknowledge or act.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="2") as session:
+        marker = tmp / "late-input"
+        block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+        data = "東" * 175000
+        os.kill(pid, signal.SIGSTOP)
+        pending = asyncio.create_task(call(session,
+            f"open({str(marker)!r}, 'a').write('late')\n# {data}", error=True))
+        try:
+            await asyncio.sleep(.25)
+            await asyncio.wait_for(session.send_ping(), 1)
+            block, = await asyncio.wait_for(pending, 3)
+        except TimeoutError as e:
+            raise AssertionError("A full worker pipe blocked MCP beyond its deadline") from e
+        finally:
+            if not gone(pid):
+                os.kill(pid, signal.SIGKILL)
+        assert block.text.startswith("The call ran longer than 2 s and was stopped.")
+        assert gone(pid) and not marker.exists()
+        block, = await call(session, f"value = {data!r}; log(len(value), value[-1])")
+        assert block.text == f"{len(data)} 東\n" and not marker.exists()
+
     # SIGTERM to the front takes the running code down with it.
     marker, child = tmp / "terminated", tmp / "terminated-child"
     front = down = signalled = None
