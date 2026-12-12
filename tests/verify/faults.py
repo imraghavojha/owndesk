@@ -310,7 +310,10 @@ async def calc(lab):
         points = set()
         for moved in (False, True):
             if moved:
+                # Clear the hover tooltip left by the first click before
+                # moving the toolbar. Covered points must remain hidden.
                 await lab.ask(session, """
+pyautogui.moveTo(1200,700)
 subprocess.run(["wmctrl","-r",":ACTIVE:","-b","remove,maximized_vert,maximized_horz"],check=True)
 time.sleep(.3)
 subprocess.run(["wmctrl","-r",":ACTIVE:","-e","0,70,91,1000,550"],check=True)
