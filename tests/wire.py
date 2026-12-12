@@ -1,5 +1,6 @@
 """Exercise the public stdio protocol without reusing the production decoder or server objects."""
 from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -55,7 +56,7 @@ def connect(version):
                 raise
 
 
-def pending():
+def pending(close_input):
     """A queued call, cancellation or blocked allocator cannot steal an acknowledgment."""
     from shutil import copy
     import time
@@ -132,7 +133,15 @@ exec sleep 15
                     break
                 time.sleep(.01)
             pid = int(start.read_text())
-            process.terminate()
+            # A reader that stopped draining output must not prevent orderly
+            # shutdown or leave an in-flight launcher in its own process group.
+            size = fcntl.fcntl(process.stdout.fileno(), fcntl.F_GETPIPE_SZ)
+            send(frame("ping", "x" * (size * 2)))
+            assert select.select([process.stdout], [], [], 1)[0], "no pending output"
+            if close_input:
+                process.stdin.close()
+            else:
+                process.terminate()
             assert process.wait(timeout=3) == 0
             assert not Path(f"/proc/{pid}").exists(), "launcher survived shutdown"
         finally:
@@ -147,11 +156,13 @@ exec sleep 15
                         pass
                     except FileNotFoundError:
                         pass
+                process.stdout.close()
                 process.wait(timeout=5)
 
 
 if __name__ == "__main__":
-    pending()
+    pending(close_input=True)
+    pending(close_input=False)
     for version in (*VERSIONS, "2099-01-01"):
         with connect(version) as ask:
             ask("notifications/cancelled", {"requestId": "not-running"})
@@ -169,4 +180,4 @@ if __name__ == "__main__":
             bad = ask("tools/call", {"name": "unknown", "arguments": {}}, 1)["result"]
             assert bad["isError"] and "Unknown tool" in bad["content"][0]["text"]
             assert ask("ping", serial=0)["result"] == {}
-    print("PASS stdio negotiation, schema, pings, invalid calls and lazy allocation")
+    print("PASS stdio shutdown with a full pipe, negotiation, schema, pings, invalid calls and lazy allocation")
