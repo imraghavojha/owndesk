@@ -146,6 +146,22 @@ AGENT_DESKTOP_EXPECTED_LEASE=$(stat -c '%d:%i' -- "$lease")
 export AGENT_DESKTOP_EXPECTED_LEASE
 echo active > "$unit"
 cold_unit=$fixture/units/agent-desktop@$cold.service
+# A listener can start before publishing a new generation. A release of the
+# previous generation must never override an active or unreadable listener.
+listener=$fixture/units/agent-desktop-handoff@$healthy.service
+for phase in active activating deactivating reloading ""; do
+    echo "$phase" > "$listener"
+    status=0
+    AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+    if [[ -n $phase ]]; then
+        [[ $status == 3 ]]
+    else
+        [[ $status != 0 ]] || { echo 'Guard accepted an unknown takeover state'; exit 1; }
+    fi
+done
+rm "$listener"
+AGENT_DESKTOP_ID=healthy "$cli" _guard
+echo 'PASS active and ambiguous takeover state blocks worker input after a release'
 # A stop job can already be queued while ActiveState is still active.
 touch "$unit.stop"
 status=0
