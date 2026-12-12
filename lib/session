@@ -108,9 +108,6 @@ start_session() {
     else
         seed_chrome_profile "$login" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     fi
-    # Run before Chrome starts, including when reusing a desktop profile.
-    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
-        log "Could not seed Chrome preferences for $token."
     exec {display_lock}>"$manager_runtime/agent-desktop-displays.lock"
     flock -x "$display_lock"
     # Keep the display reserved through ExecStopPost, even after X exits.
@@ -132,7 +129,6 @@ start_session() {
     exec {display_lock}>&-
     set_desktop_env
     install -d -m 0700 -- "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$state" "$data"
-    seed_config
     touch -- "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
@@ -140,6 +136,10 @@ start_session() {
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
+    # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
+    seed_config
+    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
+        log "Could not seed Chrome preferences for $token."
     for ((attempt=0; attempt<100; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
         if xdpyinfo >/dev/null 2>&1; then break; fi
