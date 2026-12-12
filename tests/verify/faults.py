@@ -342,9 +342,89 @@ time.sleep(.5)""")
     lab.stop(t)
 
 
+async def tabs(lab):
+    # Run separately so the forced renderer exit never distorts the
+    # performance trace or its profile writes, process counts and shutdown.
+    from browser import open_tabs, transact
+    from tasks import catalog
+
+    t = lab.new("web")
+    path = HOME / "Downloads" / f"{t}-0.csv"
+    with catalog.shop() as (url, records):
+        async with lab.connect(t) as session:
+            await open_tabs(lab, session, url, 0, path, 0)
+            verify_desktop(lab.release, t, chrome=True)
+            lab.observe(t)
+            await transact(lab, session, 0, 0)
+            catalog.verify(records, 1, 1)
+            reply = await lab.ask(session, f"""
+probe = ctx.new_page()
+probe.goto({url + '/compat/'!r})
+probe.evaluate('''async () => {{
+  await navigator.serviceWorker.register('/compat/sw.js')
+  await navigator.serviceWorker.ready
+}}''')
+probe.wait_for_function("!!navigator.serviceWorker.controller", timeout=10000)
+log(probe.evaluate("fetch('from-worker').then(r=>r.text())"))
+probe.get_by_role('textbox').fill('City 東京')
+with probe.expect_popup() as opened:
+    probe.get_by_role("link").click()
+popup = opened.value
+popup.wait_for_url({url + '/notes'!r})
+popup.get_by_text('Ready').wait_for()
+log(popup.get_by_label('Instructions').input_value())
+popup.close()
+log(probe.get_by_role('textbox').inner_text())
+""")
+            saved = catalog.receipt(catalog.order(0, 0))
+            require(reply.splitlines() == ["active", saved, "City 東京"], "service worker, draft or editing")
+            _, image = await lab.ask(session, f"""
+probe.goto({url + '/shape.pdf'!r})
+probe.bring_to_front()
+limit = time.monotonic() + 8
+while time.monotonic() < limit:
+    small = screenshot().convert('RGB').resize((128, 80), resample=0)
+    if sum(n for n, (r,g,b) in small.getcolors(128*80) if r>225 and b>225 and g<30)>250:
+        break
+    time.sleep(.1)
+view(0)
+probe.close()
+""", image=True)
+            colors = image.convert("RGB").getcolors(1280*800)
+            require(sum(n for n, (r,g,b) in colors if r>225 and b>225 and g<30) > 24000, "Chrome PDF viewer")
+            lab.event("web-controls-ok")
+            # Kill just the synthetic chart renderer. The same-origin editor
+            # must preserve even a pending change that was never saved.
+            value = await lab.ask(session, """
+from playwright.sync_api import Error
+notes.get_by_label('Instructions').fill('pending amendment')
+events = []
+watch = ctx.browser.new_browser_cdp_session()
+watch.send('Target.setDiscoverTargets', {'discover': True})
+for index, tab in enumerate([p, sales, notes]):
+    tab.on('crash', lambda t, i=index: events.append(i))
+try:
+    sales.goto("chrome://kill", timeout=3000)
+except Error:
+    pass
+limit = time.monotonic()+5
+while 1 not in events and time.monotonic() < limit:
+    watch.send("Browser.getVersion")
+    time.sleep(.05)
+watch.detach()
+log(notes.get_by_label('Instructions').input_value(timeout=2500))
+log(p.locator('output').inner_text())
+log(events)
+log(len(crashes))
+""")
+            require(value.splitlines() == ["pending amendment", saved, "[1]", "1"], "collateral renderer loss")
+            catalog.verify(records, 1, 1)
+    lab.stop(t)
+
+
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, tabs):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)

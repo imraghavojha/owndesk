@@ -83,6 +83,31 @@ WORKER = "onmessage=e=>postMessage(Array.from({length:e.data},(_,i)=>10+(i*37)%3
 REGIONS = '<label>Region<select><option>West<option>East</select></label>'
 
 
+SW = """addEventListener("install", () => self.skipWaiting());
+addEventListener("activate", e => e.waitUntil(clients.claim()));
+addEventListener("fetch", e => {
+  if (new URL(e.request.url).pathname === "/compat/from-worker")
+    e.respondWith(new Response("active"));
+});"""
+
+
+def document():
+    stream = '1 0 1 rg 10 10 380 380 re f\n0 0 0 rg 110 110 180 180 re f\n'
+    objects = [
+        '/Type /Catalog /Pages 2 0 R',
+        '/Type /Pages /Count 1 /Kids [3 0 R]',
+        '/Type /Page /Parent 2 0 R /Resources <<>> /MediaBox [0 0 400 400] /Contents 4 0 R',
+        f'/Length {len(stream)} >>\nstream\n{stream}endstream',
+    ]
+    pdf = '%PDF-1.5\n'
+    table = ['0000000000 65535 f \n']
+    for i, item in enumerate(objects, 1):
+        table.append(f'{len(pdf):010d} 00000 n \n')
+        pdf += f'{i} 0 obj\n<< {item}' + ('' if i == 4 else ' >>') + '\nendobj\n'
+    return (pdf + 'xref\n0 5\n' + ''.join(table) + 'trailer\n<< /Size 5 /Root 1 0 R >>\n'
+            + f'startxref\n{len(pdf)}\n%%EOF\n')
+
+
 def sales():
     return 'period,orders\n' + ''.join(f"{n+1},{10+(n*37)%379}\n" for n in range(100))
 
@@ -120,6 +145,12 @@ def shop():
             self.wfile.write(data)
 
         def do_GET(self):
+            if self.path == "/compat/":
+                return self.send(HEADER + '<div contenteditable role="textbox"></div><a href="/notes" target="_blank">New</a>')
+            if self.path == "/compat/sw.js":
+                return self.send(SW, "text/javascript")
+            if self.path == "/shape.pdf":
+                return self.send(document(), "application/pdf")
             if self.path == "/worker.js":
                 return self.send(WORKER, "text/javascript")
             if re.fullmatch(r"/odv-web-[a-f0-9]{12}-(0|4)\.csv", self.path):
