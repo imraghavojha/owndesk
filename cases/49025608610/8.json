@@ -1,0 +1,23 @@
+{
+  "office": {
+    "calls": [
+      "log(launch('libreoffice','--calc','@doc@'))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')",
+      "paste_text(' units\\nline 4 stock 371 units\\nline 5 stock 329 units\\nline 6 stock 669 units\\nline 7 stock 446 units\\nline 8 stock 599 units\\nline 9 stock 261 units\\nline 10 stock 966 units')",
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')\nlog(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
