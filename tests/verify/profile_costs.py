@@ -112,12 +112,15 @@ log(json.dumps(dict(windows=measure(windows), ui=measure(ui,4),
 
 
 DESKTOP_DEFAULTS = """
-import json
+import hashlib, json
 def properties(channel):
     lines = subprocess.check_output(['xfconf-query', '-c', channel, '-lv'], text=True).splitlines()
     return dict(line.split(None, 1) for line in lines if len(line.split(None, 1)) == 2)
 shortcuts = properties("xfce4-keyboard-shortcuts")
-counts = {"wm": len(properties("xfwm4"))}
+wm = properties("xfwm4")
+# Compare the effective settings, including all shortcut targets, without writing any values.
+counts = {"wm": len(wm), "digest": hashlib.sha256(
+    json.dumps([wm, shortcuts], sort_keys=True).encode()).hexdigest()}
 for group in ("xfwm4", "commands"):
     def branch(name):
         prefix = f"/{group}/{name}/"

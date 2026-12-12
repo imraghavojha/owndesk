@@ -98,6 +98,32 @@ bash -euo pipefail <<'BUS_FIXTURE'
 BUS_FIXTURE
 echo 'PASS private bus file priority and denied service aliases'
 
+python3 -IBS - "$fixture" <<'WM_FIXTURE'
+from pathlib import Path
+from runpy import run_path
+import sys
+import xml.etree.ElementTree as ET
+
+seed = run_path("lib/xfwm4-seed.py")["seed"]
+target = Path(sys.argv[1]) / "xfwm4.xml"
+defaults = target.with_name("defaults")
+defaults.write_text("theme=Private & Blue\nframe_opacity=95\nshow_dock_shadow=true\n"
+                    "use_compositing=true\nworkspace_count=4\nextra=ignored\n")
+template = Path("config/xfce/xfwm4.xml")
+seed(template, target, defaults)
+assert {p.get("name"): (p.get("type"), p.get("value")) for p in ET.parse(target).findall("property/property")} == {
+    "theme": ("string", "Private & Blue"), "frame_opacity": ("int", "95"), "show_dock_shadow": ("bool", "true"),
+    "use_compositing": ("bool", "false"), "workspace_count": ("int", "1"),
+}
+target.write_text("existing preferences")
+try:
+    seed(template, target, defaults)
+except FileExistsError:
+    pass
+assert target.read_text() == "existing preferences"
+WM_FIXTURE
+echo 'PASS only selected installed window settings are seeded into a new profile'
+
 healthy=$(printf healthy | sha256sum)
 healthy=${healthy:0:12}
 cold=$(printf cold | sha256sum)
