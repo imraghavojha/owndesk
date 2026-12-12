@@ -428,6 +428,29 @@ def test_chrome_deadline():
         assert endpoint.call_count == 2
 
 
+def test_fragmented_replies():
+    # Acknowledgment and reply can share a read, or either line can span
+    # multiple pipe reads. Only a complete acknowledgment rules out retry.
+    sys.path.insert(0, str(ROOT / "mcp"))
+    import server
+
+    ack = b'{"started":true}\n'
+    message = {"text": "l'été\n東京", "images": ["a" * 67000], "error": False}
+    frame = json.dumps(message, ensure_ascii=False).encode() + b"\n"
+    for chunks, expected in [
+        ([ack + frame], (True, message)),
+        ([ack[:3], ack[3:] + frame[:17], frame[17:-1], b"\n"], (True, message)),
+        ([b'{"stale":true}\n'], (False, {"stale": True})),
+        ([ack[:-1], b""], (False, None)),
+        ([ack + frame[:-1], b""], (True, None)),
+    ]:
+        with (patch.object(server, "worker") as worker,
+              patch.object(server.select, "select", return_value=([1], [], [])),
+              patch.object(server.os, "read", side_effect=chunks)):
+            assert server.exchange("pass", time.monotonic()+2) == expected
+            worker.stdin.write.assert_called_once()
+
+
 def test_driver_options():
     import worker
 
@@ -689,6 +712,7 @@ if __name__ == "__main__":
         asyncio.run(protocol(Path(work)))
         test_preferences(Path(work))
         test_chrome_deadline()
+        test_fragmented_replies()
         test_driver_options()
         test_output_cap()
         test_launch_wait()

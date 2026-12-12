@@ -182,23 +182,26 @@ def exchange(code, deadline):
     except BrokenPipeError:
         return False, None
     fd = worker.stdout.fileno()
-    buffer = b""
+    buffer = bytearray()
     started = False
     while True:
-        while b"\n" in buffer:
-            line, buffer = buffer.split(b"\n", 1)
-            message = json.loads(line)
-            if message.get("started"):
-                started = True
-            else:
-                return started, message
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
             raise TimeoutError
         chunk = os.read(fd, 1 << 20)
         if not chunk:
             return started, None
-        buffer += chunk
+        # Large PNG replies span many pipe reads. Grow one buffer, and
+        # inspect it only when a new chunk can complete a JSON line.
+        buffer.extend(chunk)
+        if b"\n" not in chunk:
+            continue
+        while b"\n" in buffer:
+            line, _, buffer = buffer.partition(b"\n")
+            message = json.loads(line)
+            if not message.get("started"):
+                return started, message
+            started = True
 
 
 def error(text):
