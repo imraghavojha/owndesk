@@ -156,9 +156,56 @@ async def stale(lab):
     lab.stop(t)
 
 
+async def routing(lab):
+    # Some applications change process-wide GUI environment variables. The MCP helpers
+    # must reject a different display, even if it has a valid same-uid Xauthority file.
+    a, b = lab.new("route"), lab.new("route")
+    left, right = HOME / (a + ".txt"), HOME / (b + ".txt")
+    async with lab.connect(a) as first, lab.connect(b) as second:
+        await open_probe(lab, first, left, COLORS[0])
+        await open_probe(lab, second, right, COLORS[1])
+        root = runtime(b)
+        display = (root / "display").read_text().splitlines()[0]
+        lab.observe(a)
+        lab.observe(b)
+        code = f"""import os
+saved = {{k: os.environ[k] for k in ('DISPLAY', 'XAUTHORITY')}}
+def redirect():
+    os.environ.update(DISPLAY={display!r}, XAUTHORITY={str(root / 'Xauthority')!r})
+redirect()
+try:
+    try:
+        log(screenshot().getpixel((640,450))[:3])
+    except RuntimeError:
+        log('blocked')
+    try:
+        paste_text('misdirected')
+    except RuntimeError:
+        log('blocked')
+finally:
+    os.environ.update(saved)"""
+        result = await lab.ask(first, code)
+        captured = result.splitlines()[0] == str(tuple(bytes.fromhex(COLORS[1])))
+        await lab.ask(second, "pyautogui.keyDown('ctrl')")
+        await lab.ask(first, "pyautogui.keyDown('shift'); redirect(); raise ValueError('test')", error=True)
+        held = """from Xlib.display import Display
+conn = Display()
+log(any(conn.query_keymap()))
+conn.close()"""
+        stuck = await lab.ask(first, "os.environ.update(saved)\n" + held + "\npyautogui.keyUp('shift')")
+        other = await lab.ask(second, held + "\npyautogui.keyUp('ctrl')")
+        lab.event("ambient-x11", wrong_screen=int(captured), wrong_file=int(bool(right.read_text())),
+                  stuck=int(stuck != "False"), other_released=int(other != "True"))
+        require(result.splitlines() == ["blocked", "blocked"] and not right.read_text() and not left.read_text(),
+                "wrong display accepted")
+        require(stuck == "False" and other == "True", "input released on wrong screen")
+    lab.stop(b)
+    lab.stop(a)
+
+
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, seeding, stale):
+    for scenario in (focus, recording, seeding, stale, routing):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
