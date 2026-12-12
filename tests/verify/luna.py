@@ -34,7 +34,8 @@ class Player:
         self.pending = asyncio.Queue()
         self.response = asyncio.Queue()
         self.row = dict(revision=sys.argv[2], arm=sys.argv[3], live=LIVE, task=task, seed=SEED,
-                        success=False, calls=0, actions=0, retries=0, errors=0, tool_ms=[], rounds=0, ui_timeouts=0, recovery_dialogs=0)
+                        success=False, calls=0, actions=0, retries=0, errors=0, tool_ms=[], rounds=0,
+                        ui_timeouts=0, recovery_dialogs=0)
 
     async def drive(self, driver, task, path, fields, items, lines, x, y):
         saved = False
@@ -74,8 +75,6 @@ class Player:
                 if reply.isError:
                     break
             if request["done"]:
-                row["ui_timeouts"] += int("The accessibility tree timed out." in text)
-                row["recovery_dialogs"] += int("Document Recovery" in text)
                 if task in ("unicode", "recovery") and not saved:
                     raise grade.Wrong("no draft")
                 return
