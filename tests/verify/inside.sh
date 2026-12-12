@@ -10,21 +10,45 @@ printf 'SHA %s on %s, %s CPUs\n' "$2" "$(uname -r)" "$(nproc)"
 grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
+select_release() {
+    local source=$1
+    # Enabling a timer records the resolved path of that release in timers.target.wants.
+    if systemctl --user is-active --quiet agent-desktop-reaper.timer; then
+        systemctl --user disable --now agent-desktop-reaper.timer
+    fi
+    (cd "$source" && ./install.sh)
+    release=$(realpath -e "$HOME/.local/lib/owndesk/current")
+    [[ ${release##*/} == "$(git -C "$source" rev-parse --short HEAD)" && -e $release/.complete ]]
+    for file in bin/agent-desktop lib/session lib/apps.py mcp/{server,worker,accessibility}.py; do
+        cmp "$source/$file" "$release/$file"
+    done
+    systemctl --user is-active agent-desktop-reaper.timer
+}
+
+measure() {
+    local plan=$1 base=7235f46117b46d11222d0162d95fe602c10c90d2 src label round
+    git worktree add --detach "$HOME/original" "$base"
+    cat "/sys/fs/cgroup/user.slice/user-$UID.slice/"{cpu.max,cpuset.cpus.effective}
+    local order=(A B B A)
+    if [[ $plan == baseline ]]; then order=(A); fi
+    for round in "${!order[@]}"; do
+        label=${order[round]}
+        src=$PWD
+        if [[ $label == A ]]; then src=$HOME/original; fi
+        select_release "$src"
+        python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/bench.py \
+            "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
+    done
+}
+
 case $1 in
     fast)
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui)
+    installed|isolation|profiles|gui|baseline|pair|compare)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
-        ./install.sh
-        release=$(realpath -e "$HOME/.local/lib/owndesk/current")
-        [[ ${release##*/} == "$(git rev-parse --short HEAD)" && -e $release/.complete ]]
-        for file in bin/agent-desktop lib/session lib/apps.py mcp/{server,worker,accessibility}.py; do
-            cmp "$file" "$release/$file"
-        done
-        systemctl --user is-active agent-desktop-reaper.timer
         summary() {
             systemctl --user list-units --no-legend --plain 'agent-desktop@*.service' 'agent-desktop-handoff@*.service' |
                 awk '{print "unit", $2, $3, $4}' | sort | uniq -c
@@ -35,6 +59,10 @@ case $1 in
                 sort | uniq -c || :
         }
         trap summary ERR
+        case $1 in
+            baseline|pair|compare) measure "$1"; exit ;;
+        esac
+        select_release "$PWD"
         if [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             python3 tests/verify/check.py tests/e2e.sh "$release"

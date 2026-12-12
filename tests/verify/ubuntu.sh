@@ -46,7 +46,7 @@ revision=$(git rev-parse HEAD)
 checkout=$PWD
 cd /
 "${as_user[@]}" id
-case ${1:-installed} in fast|installed|isolation|profiles|gui) ;; *) exit 2 ;; esac
+case ${1:-installed} in fast|installed|isolation|profiles|gui|baseline|pair|compare) ;; *) exit 2 ;; esac
 "${as_user[@]}" mkdir -p "$home/.config/systemd/user"
 "${as_user[@]}" tee "$home/.config/systemd/user/verify.service" >/dev/null <<UNIT
 [Service]
@@ -59,7 +59,13 @@ StandardError=inherit
 UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
-"${as_user[@]}" systemctl --user start verify.service || result=$?
+case ${1:-installed} in
+    baseline|pair|compare)
+        cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
+        sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
+        sudo /usr/bin/python3 -I "$checkout/tests/verify/observe.py" || result=$? ;;
+    *) "${as_user[@]}" systemctl --user start verify.service || result=$? ;;
+esac
 "${as_user[@]}" cat "$home/verify.log"
 if "${as_user[@]}" test -d "$home/results"; then
     mkdir -p "$checkout/reports"
