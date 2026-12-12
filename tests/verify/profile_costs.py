@@ -167,7 +167,8 @@ except Exception:
 # Run in fresh interpreters on the real display, after the measured work.
 # The module import includes the SDK's schema setup. The worker also binds PyAutoGUI.
 IMPORTS = """
-import json, sys, time
+import gc, json, sys, time
+from ctypes import CDLL
 from runpy import run_path
 
 def stamp():
@@ -175,12 +176,20 @@ def stamp():
         pss = next(int(line.split()[1]) for line in file if line.startswith('Pss:'))
     return (pss, time.process_time_ns(), time.perf_counter_ns())
 
+libc = CDLL(None)
 before = stamp()
 loaded = run_path(sys.argv[1])
 if 'initialize_namespace' in loaded:
     loaded['initialize_namespace']()
 after = stamp()
+gc.collect()
+collected = stamp()
+libc.malloc_trim(0)
+trimmed = stamp()
 print(json.dumps(dict(initial_kib=before[0], loaded_kib=after[0],
+                      collected_kib=collected[0], trimmed_kib=trimmed[0],
+                      collect_ms=round((collected[1]-after[1])/1e6, 3),
+                      trim_ms=round((trimmed[1]-collected[1])/1e6, 3),
                       cpu_ms=round((after[1]-before[1])/1e6, 3),
                       wall_ms=round((after[2]-before[2])/1e6, 3))))
 """
@@ -206,6 +215,10 @@ async def attachment_costs(lab, session, group):
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
         return int(fields[11]) + int(fields[12])
 
+    def pss(pid):
+        with open(f"/proc/{pid}/smaps_rollup") as stream:
+            return next(int(line.split()[1]) for line in stream if line.startswith("Pss:"))
+
     results = []
     for detailed in (False, True):
         size = 1280 * 800 * 3
@@ -213,6 +226,7 @@ async def attachment_costs(lab, session, group):
         await lab.ask(session, f"""import random
 from PIL import Image
 pattern = Image.frombytes("RGB", (1280,800), random.Random(71).randbytes({size}) if {detailed} else bytes({size}))""")
+        initial = (pss(front), pss(worker))
         for i in range(5):
             before = ticks(front), ticks(worker), cpu()
             start = time.monotonic()
@@ -223,7 +237,13 @@ pattern = Image.frombytes("RGB", (1280,800), random.Random(71).randbytes({size})
             worker_ms = (ticks(worker) - before[1]) * 1000 / TICKS
             require(answer == str(i) and image.mode == "RGB" and image.tobytes() == data, "damaged image reply")
             results.append(dict(detailed=detailed, wall_ms=duration, front_ms=front_ms,
+                                front_growth_kib=pss(front)-initial[0], worker_growth_kib=pss(worker)-initial[1],
                                 worker_ms=worker_ms, total_ms=round(whole_ms, 3)))
+        # Keep the same source image alive. Does a text-only reply free space
+        # the worker held while idle after a screenshot?
+        await lab.ask(session, "log(0)")
+        results[-1].update(front_after_text_kib=pss(front)-initial[0],
+                           worker_after_text_kib=pss(worker)-initial[1])
     return results
 
 
