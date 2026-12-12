@@ -1,0 +1,19 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.click(160,98)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "pyautogui.write('order ',interval=0.015); pyautogui.hotkey('ctrl','v'); log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [],
+    "done": true
+  }
+}
