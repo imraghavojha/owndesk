@@ -6,13 +6,13 @@ use std::collections::VecDeque;
 use std::env;
 use std::ffi::OsString;
 use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ const EXITED: &str = "The Python worker exited during the call. Python variables
 enum Event {
     Command(Option<Json>),
     Shutdown,
-    Environment(u64, io::Result<Output>),
+    Environment(u64, io::Result<(Vec<u8>, Vec<u8>)>),
     Reply(u64, Option<Json>),
 }
 
@@ -54,7 +54,8 @@ struct Server {
     queue: VecDeque<Request>,
     current: Option<Active>,
     agent: Option<Child>,
-    launcher: Option<u32>,
+    launcher: Option<Child>,
+    writer: Option<SyncSender<Vec<u8>>>,
     lease: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
     notice: Option<&'static str>,
@@ -233,12 +234,12 @@ impl Server {
     }
 
     fn submit(&mut self) {
-        if let Some(worker) = &mut self.agent {
+        if let Some(writer) = &self.writer {
             let mut frame =
                 serde_json::to_vec(&json!({"code":self.current.as_ref().unwrap().call.code}))
                     .unwrap();
             frame.push(b'\n');
-            if worker.stdin.as_mut().unwrap().write_all(&frame).is_err() {
+            if writer.try_send(frame).is_err() {
                 self.lost();
             }
             return;
@@ -252,13 +253,27 @@ impl Server {
             .stderr(Stdio::piped())
             .spawn();
         match cmd {
-            Ok(child) => {
-                self.launcher = Some(child.id());
+            Ok(mut child) => {
+                // Retain ownership until the supervisor reaps the process.
+                // An old completion must never let us signal a reused PID.
+                let mut stdout = child.stdout.take().unwrap();
+                let mut stderr = child.stderr.take().unwrap();
+                self.launcher = Some(child);
                 self.epoch += 1;
                 let epoch = self.epoch;
                 let sender = self.events.clone();
                 thread::spawn(move || {
-                    let _ = sender.send(Event::Environment(epoch, child.wait_with_output()));
+                    let errors = thread::spawn(move || {
+                        let mut buf = Vec::new();
+                        stderr.read_to_end(&mut buf).map(|_| buf)
+                    });
+                    let mut buf = Vec::new();
+                    let env = stdout.read_to_end(&mut buf);
+                    let err = errors.join().unwrap();
+                    let _ = sender.send(Event::Environment(
+                        epoch,
+                        env.and_then(|_| err.map(|e| (buf, e))),
+                    ));
                 });
             }
             Err(e) => self.fail(&e.to_string()),
@@ -275,20 +290,18 @@ impl Server {
         cmd
     }
 
-    fn launch(&mut self, result: io::Result<Output>) -> io::Result<()> {
-        self.launcher = None;
-        let out = result?;
-        if !out.status.success() {
-            return Err(io::Error::other(
-                String::from_utf8_lossy(&out.stderr).trim(),
-            ));
+    fn launch(&mut self, result: io::Result<(Vec<u8>, Vec<u8>)>) -> io::Result<()> {
+        let status = self.launcher.take().unwrap().wait()?;
+        let (stdout, stderr) = result?;
+        if !status.success() {
+            return Err(io::Error::other(String::from_utf8_lossy(&stderr).trim()));
         }
         if self.client.is_none() {
             self.client = Some(self.lock("client.lock", libc::LOCK_SH)?);
         }
         self.environment.clear();
         let mut lease = None;
-        for pair in out.stdout.split(|&c| c == 0) {
+        for pair in stdout.split(|&c| c == 0) {
             let Some(i) = pair.iter().position(|&c| c == b'=') else {
                 continue;
             };
@@ -315,6 +328,18 @@ impl Server {
         }
         self.lease = lease;
         let stdout = worker.stdout.take().unwrap();
+        // A suspended worker may block a write larger than its pipe.
+        // The supervisor must remain available for deadlines, pings and cancellation.
+        let mut stdin = worker.stdin.take().unwrap();
+        let (write, requests) = sync_channel::<Vec<u8>>(1);
+        self.writer = Some(write);
+        thread::spawn(move || {
+            while let Ok(frame) = requests.recv() {
+                if stdin.write_all(&frame).is_err() {
+                    break;
+                }
+            }
+        });
         self.agent = Some(worker);
         let sender = self.events.clone();
         let epoch = self.epoch;
@@ -344,9 +369,11 @@ impl Server {
 
     fn stop(&mut self, recover: bool) {
         self.epoch += 1;
-        if let Some(pid) = self.launcher.take() {
-            kill_group(pid);
+        if let Some(mut launcher) = self.launcher.take() {
+            kill_group(launcher.id());
+            let _ = launcher.wait();
         }
+        self.writer.take();
         if let Some(mut worker) = self.agent.take() {
             kill_group(worker.id());
             let _ = worker.wait();
@@ -434,6 +461,14 @@ impl Server {
 }
 
 fn main() -> io::Result<()> {
+    // Keep large frame buffers out of the persistent heap. Respect operator settings.
+    if !env::vars_os()
+        .any(|(k, _)| k == "GLIBC_TUNABLES" || k.to_string_lossy().starts_with("MALLOC_"))
+    {
+        unsafe {
+            libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20);
+        }
+    }
     let (send, recv) = sync_channel(128);
     let argv: Vec<OsString> = env::args_os().collect();
     let secs: f64 = argv[3].to_str().unwrap().parse().unwrap();
@@ -450,6 +485,7 @@ fn main() -> io::Result<()> {
         current: None,
         agent: None,
         launcher: None,
+        writer: None,
         environment: vec![],
         lease: None,
         notice: None,
