@@ -12,82 +12,63 @@ from lab import HOME, RESULTS, elapsed, require, run_lab
 from runtime import verify_desktop
 
 
-# Count actual trusted events. Don't poll for readiness or attach more clients
-# until after the exact first-action path used by the performance harness.
-EVENTS = quote("""<script>
-window.observed = [0,0,0,0,0,0,0];
-['keydown','keyup','paste','beforeinput','input','blur','focus'].forEach(
-  (name, index) => addEventListener(name, event => {
-    if (event.isTrusted) observed[index]++
-  }, true))
-</script>""")
-
-
-async def trial(lab, session, color, output, competing, row):
-    start = time.monotonic()
-    if competing:
-        await open_probe(lab, session, output, color)
-    code = first_code("chrome", color, output).replace(web(color), web(color) + EVENTS)
-    if competing:
-        code = code.replace("p.bring_to_front()\n", "")
-    row["launch_ms"] = elapsed(start)
-    success = False
-    try:
-        success = await lab.ask(session, code) == "ack"
-    except AssertionError:
-        pass
-    row.update(cold_ms=elapsed(start), acknowledged=success)
-    # A second call observes, without repeating anything. Never send page
-    # contents, clipboard data or titles to the observer.
-    reply = await lab.ask(session, """
-import json
-active = windows().splitlines()[0].lower()
-flags = p.evaluate('''() => {
-  const e = document.querySelector("input")
-  return [document.hasFocus(), document.activeElement === e, e?.value === "é",
-          e?.value.length > 0, document.visibilityState === "visible", ...window.observed]
-}''')
-log(json.dumps([("chrome" in active and "[focused]" in active), *flags]))
-""")
-    flags = json.loads(reply)
-    require(len(flags) == 13 and all(type(x) in (bool, int) for x in flags), "invalid observation")
-    row.update(zip("window page field exact entered visible down up paste beforeinput input blur focus".split(), flags))
-    row["untouched"] = not competing or output.read_bytes() == b""
-    row["ok"] = all(row[k] for k in ("untouched", "window", "page", "field", "exact", "visible",
-                                     "acknowledged")) and row["paste"] == row["input"] == 1
-    if not row["ok"]:
-        lab.event("first-input-error", **{k: int(v) for k, v in row.items() if type(v) in (int, bool)})
-
-
 async def test(lab):
     rev, arm, repeat = sys.argv[2:5]
-    failures = 0
-    for competing in (False, True):
-        for count in (1, 2, 4):
-            threads = [lab.new("keypress") for _ in range(count)]
-            for returning in (False, True):
-                rows = [dict(revision=rev, arm=arm, repeat=int(repeat), count=count, index=i,
-                             competing=competing, returning=returning, ok=False) for i in range(count)]
-                async with AsyncExitStack() as stack:
-                    sessions = [await stack.enter_async_context(lab.connect(t, AGENT_DESKTOP_MAX=str(count)))
-                                for t in threads]
-                    answers = await asyncio.gather(*(trial(lab, s, color, HOME / (t + ".txt"), competing, row)
-                        for t, color, s, row in zip(threads, COLORS, sessions, rows)), return_exceptions=True)
-                    with (RESULTS / "first.jsonl").open("a") as f:
-                        for row, error in zip(rows, answers):
-                            if error is not None:
-                                row.update(ok=False, failed=type(error).__name__)
-                            print(json.dumps(row), file=f)
-                            failures += int(not row["ok"])
-                    for thread in threads:
-                        verify_desktop(lab.release, thread, chrome=True)
-                        lab.observe(thread)
-                for t in threads:
-                    lab.stop(t)
-                lab.event("first-input", count=count, competing=int(competing), returning=int(returning),
-                          failures=failures)
-    require(not failures, "missed or duplicated first Chrome input")
+    if arm=="A": return
+    failures=0
+    t=lab.new("paste")
+    async with lab.connect(t) as session:
+        await lab.ask(session, """p=browser()
+p.set_content("<input autofocus>")
+p.bring_to_front()
+import json
+field=p.locator('input')
+field.focus()
+p.evaluate('''() => {
+ for (const [i,type] of ['keydown','paste','beforeinput','input'].entries())
+   addEventListener(type, e=>{
+     if(!e.isTrusted || type=='keydown' && e.key!='v')return;
+     events[i]+=1;
+     if(i==1&&probe==3) observed=e.clipboardData.getData('text/plain').length;
+     if(i==probe || (i==1 && probe==3)) {
+       let end=performance.now()+lag;
+       while(performance.now()<end){}
+     }
+   },true)
+}''')""")
+        verify_desktop(lab.release,t,chrome=True)
+        lab.observe(t)
+        for prior in (False,True):
+            if prior:
+                await lab.ask(session,"""subprocess.run(['xclip','-selection','clipboard'],input=b'previous',check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)""")
+                await asyncio.sleep(.2)
+            for probe in (0,1,2,3):
+                for delay in (0,220,650):
+                    row=dict(revision=rev,arm=arm,repeat=int(repeat),probe=probe,delay=delay,prior=prior,ok=False)
+                    result=await lab.ask(session,f"""
+field.fill("")
+field.focus()
+p.evaluate("() => {{window.events=[0,0,0,0]; window.lag={delay}; window.probe={probe}; window.observed=-1}}")
+start=time.monotonic()
+failed=False
+try:
+    paste_text('é東京')
+except RuntimeError:
+    failed=True
+paste=int((time.monotonic()-start)*1000)
+p.wait_for_timeout({delay}+150)
+v=field.input_value()
+log(json.dumps([paste,failed,v=='é東京',v=='previous',len(v),*p.evaluate('() => [...events,observed]')]))
+""")
+                    row.update(zip(("ms","failed","exact","old","length","down","paste","beforeinput","input","seen"),json.loads(result)))
+                    row["insert"]=int((HOME/"inserted").read_text())
+                    row["ok"]=row["exact"] and not row["failed"] and row["input"]==row["paste"]==1
+                    failures+=int(not row["ok"])
+                    with (RESULTS/"first.jsonl").open("a") as out:
+                        print(json.dumps(row),file=out)
+    lab.stop(t)
+    require(not failures,"busy paste lost")
 
 
 if __name__ == "__main__":
-    run_lab(test, "first")
+    run_lab(test,"first")

@@ -119,7 +119,34 @@ def restore_clipboard(entries):
         raise
 
 
-def wait_for_paste(temporary):
+def watch_insert(text):
+    from dbus.mainloop.glib import DBusGMainLoop
+    import dbus
+    from gi.repository import GLib
+
+    loop = GLib.MainLoop()
+    complete = False
+
+    def changed(detail, start, count, data, *more):
+        nonlocal complete
+        if detail.startswith("insert") and count == len(text) and data == text:
+            complete = True
+            loop.quit()
+
+    address = dbus.SessionBus().call_blocking(
+        "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "", (), timeout=.2)
+    bus = dbus.bus.BusConnection(address, mainloop=DBusGMainLoop())
+    bus.add_signal_receiver(changed, signal_name="TextChanged", dbus_interface="org.a11y.atspi.Event.Object")
+
+    def finish():
+        GLib.timeout_add(1500, loop.quit)
+        loop.run()
+        bus.close()
+        return complete
+    return finish
+
+
+def wait_for_paste(temporary, wait):
     deadline = time.monotonic() + 5
     progress = b""
     received = False
@@ -139,6 +166,10 @@ def wait_for_paste(temporary):
         for line in lines:
             match = re.search(rb"Waiting for selection request number (\d+)", line)
             if match and int(match[1]) > 1:
+                if wait:
+                    from pathlib import Path
+                    (Path.home() / "inserted").write_text(str(int(wait())))
+                    return
                 received = True
     raise RuntimeError("The focused window did not finish requesting the paste.")
 
@@ -165,11 +196,12 @@ def paste(text):
                 time.sleep(0.01)
             else:
                 raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
+            wait = watch_insert(text) if classes & {"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} else None
             # A slow clipboard owner can let another app take focus during selection negotiation.
             if subprocess.check_output(["xdotool", "getactivewindow"]).strip() != window:
                 raise RuntimeError("The focused window changed. Check the foreground before retrying the paste.")
             subprocess.run(["xdotool", "key", "--clearmodifiers", chord], check=True)
-            wait_for_paste(temporary)
+            wait_for_paste(temporary, wait)
         finally:
             if temporary.poll() is None:
                 temporary.kill()
