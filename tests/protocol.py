@@ -122,6 +122,9 @@ esac
         text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
         assert text.text == "shown\n" and text.type == "text"
         png(block)
+        for helper in ("screenshot()", "view(0)", "pyautogui.pixel(1, 1)", "paste_text('test')"):
+            block, = await call(session, "os.environ['XAUTHORITY'] = '/unassigned'\n" + helper, error=True)
+            assert "private desktop display is unavailable" in block.text
         # Screenshots come straight from X, so none passes through a file in the working directory.
         saved = tmp / "region.png"
         block, = await call(session, "path = os.environ['PATH']; os.environ['PATH'] = ''  # no scrot to fall back on\n"

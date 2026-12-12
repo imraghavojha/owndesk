@@ -31,6 +31,7 @@ DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 # The front starts each worker with the environment from `agent-desktop _env`.
 lease = os.environ.get("AGENT_DESKTOP_LEASE_ID")
 bound_display = os.environ.get("DISPLAY")
+bound_authority = os.environ.get("XAUTHORITY")
 bound_session_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 lease_path = chrome_profile = None
 if "XDG_RUNTIME_DIR" in os.environ:
@@ -168,12 +169,17 @@ def browser():
                 raise
 
 
+def check_display():
+    if (not bound_display or os.environ.get("DISPLAY") != bound_display
+            or os.environ.get("XAUTHORITY") != bound_authority):
+        raise RuntimeError("The private desktop display is unavailable.")
+
+
 @contextmanager
 def desktop_x11():
     from Xlib.display import Display
 
-    if not bound_display or os.environ.get("DISPLAY") != bound_display:
-        raise RuntimeError("The private desktop display is unavailable.")
+    check_display()
     connection = Display(bound_display)
     try:
         yield connection
@@ -428,7 +434,8 @@ def initialize_namespace():
         def grab(imageFilename=None, region=None):
             # PyScreeze runs scrot and leaves a temporary file in the agent's working directory.
             box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
-            img = ImageGrab.grab(bbox=box)
+            check_display()
+            img = ImageGrab.grab(bbox=box, xdisplay=bound_display)
             if imageFilename:
                 img.save(imageFilename)
             return img
@@ -452,9 +459,10 @@ def initialize_namespace():
                 time.sleep(min(0.1, remaining))
 
         def paste_text(text):
+            check_display()
             result = subprocess.run(
                 ["/usr/bin/python3", SERVER_DIR.parent / "lib/text.py", "paste"],
-                input=text.encode(), capture_output=True,
+                env=os.environ.copy(), input=text.encode(), capture_output=True,
             )
             checked(result)
 
@@ -470,11 +478,16 @@ def initialize_namespace():
 def release_input():
     """Release the keys and mouse buttons a stopped batch left held down."""
     from Xlib import X
-    from Xlib.display import Display
     from Xlib.ext.xtest import fake_input
 
-    connection = Display()
-    try:
+    # Failed code can leave the environment pointing at a different desktop.
+    # Release only the keys on the screen that the worker originally acquired.
+    for key, value in (("DISPLAY", bound_display), ("XAUTHORITY", bound_authority)):
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    with desktop_x11() as connection:
         for index, bits in enumerate(connection.query_keymap()):
             for bit in range(8):
                 if bits >> bit & 1:
@@ -484,8 +497,6 @@ def release_input():
             if held & mask:
                 fake_input(connection, X.ButtonRelease, button)
         connection.sync()
-    finally:
-        connection.close()
 
 
 def main():
