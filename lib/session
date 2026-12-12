@@ -145,7 +145,7 @@ start_session() {
     # GTK 3 caches its selected GL visuals on the X root. Let a short-lived client
     # do that probe so the session manager need not retain Mesa and LLVM all day.
     # --version initializes GTK and exits before opening an XFCE session.
-    xfce4-session --version >/dev/null &
+    GDK_GL=disable xfce4-session --version >/dev/null &
     local visuals_pid=$!
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
     xset s off s noblank -dpms
