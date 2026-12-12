@@ -119,14 +119,12 @@ def chrome_endpoint():
     while True:
         process = chrome_process()
         if process:
-            _, started, debugging = process
+            pid, started, debugging = process
             if not debugging:
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
             endpoint = read_chrome_endpoint(started)
             if endpoint and chrome_process() == process:
-                # A new Chrome can drop keyboard pastes for a moment. Start the
-                # Playwright driver during that time, before connecting to it.
-                return endpoint, time.monotonic() + 1 if launched else 0
+                return endpoint, int(pid) if launched else 0
         elif not launched:
             launch("chrome", "about:blank", wait=0)
             launched = True
@@ -156,13 +154,12 @@ def browser():
 
     for attempt in range(2):
         try:
+            launched = 0
             if chrome is None or not chrome.is_connected():
                 page = None
-                endpoint, ready = chrome_endpoint()
+                endpoint, launched = chrome_endpoint()
                 if playwright is None:
                     playwright = start_playwright()
-                if (remaining := ready - time.monotonic()) > 0:
-                    time.sleep(remaining)
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
@@ -178,6 +175,8 @@ def browser():
             # A call into the renderer pumps queued close and crash events.
             page.locator(":root").wait_for(state="attached", timeout=2000)
             page.bring_to_front()
+            if launched:
+                wait_for_chrome_window(launched)
             if not chrome.is_connected() or page.is_closed() or page in crashed_pages:
                 raise Error("The selected Chrome tab is no longer available.")
             return page
@@ -219,6 +218,25 @@ def desktop_clients(connection):
     clients = x11_property(connection, root, "_NET_CLIENT_LIST", Xatom.WINDOW)
     active = x11_property(connection, root, "_NET_ACTIVE_WINDOW", Xatom.WINDOW)
     return root, clients, active[0] if active else None
+
+
+def wait_for_chrome_window(pid):
+    # A new browser can publish CDP before X is ready for keyboard input.
+    from Xlib import X, Xatom
+    from Xlib.error import BadDrawable, BadWindow
+
+    connection = desktop_x11()
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        _, clients, focused = desktop_clients(connection)
+        if focused in clients:
+            window = connection.create_resource_object("window", focused)
+            with suppress(BadDrawable, BadWindow):
+                owner = x11_property(connection, window, "_NET_WM_PID", Xatom.CARDINAL)
+                if owner and owner[0] == pid and window.get_attributes().map_state == X.IsViewable:
+                    return
+        time.sleep(0.025)
+    raise DesktopChromeError("The new Chrome window did not take focus. Check windows() before typing.")
 
 
 def window_lines():
