@@ -1,0 +1,20 @@
+{
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')",
+      "pyautogui.write(' units',interval=0.015)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [],
+    "done": true
+  }
+}
