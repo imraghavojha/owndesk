@@ -56,7 +56,7 @@ measure() {
     git worktree add --detach "$HOME/original" "$base"
     local order=(A B A B)
     if [[ $first == candidate ]]; then order=(B A B A); fi
-    if [[ $plan == profile ]]; then order=(A B); fi
+    if [[ $plan == profile ]]; then order=("${order[@]:0:2}"); fi
     if [[ $plan == agents ]]; then order=(A B B A); fi
     if [[ $plan == baseline ]]; then order=(A); fi
     for round in "${!order[@]}"; do

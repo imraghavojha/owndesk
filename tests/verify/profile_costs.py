@@ -1,6 +1,7 @@
 """Instrument an installed release separately from comparisons. Record only costs and source coordinates."""
+import asyncio
 from collections import Counter, defaultdict
-from contextlib import contextmanager
+from contextlib import AsyncExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -13,7 +14,8 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-from isolation import PROBE
+from bench import action, first, idle, sample, wait_for_color
+from isolation import COLORS, PROBE
 from lab import HOME, RESULTS, elapsed, require, run_lab
 from meter import TICKS, cpu, role, service
 from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
@@ -293,6 +295,92 @@ assert all(os.environ.get(k) == v for k, v in {settings!r}.items())""")
     return results
 
 
+async def idle_windows(lab, mode):
+    """Check whether staggered app ages affect measured idle CPU. Keep every display setting."""
+    threads = [lab.new("age") for _ in range(4)]
+    files = [HOME / (t + ".txt") for t in threads]
+    sessions, ready = [], []
+    start = time.monotonic()
+    async with AsyncExitStack() as stack:
+        for thread, color, path in zip(threads, COLORS, files):
+            session, _ = await first(lab, stack, thread, mode, len(threads), color, path)
+            ready.append(elapsed(start))
+            sessions.append(session)
+        groups = [lab.observe(t) for t in threads]
+        for thread in threads:
+            verify_desktop(lab.release, thread, chrome=mode == "chrome")
+
+        async def observe():
+            # Two successive 6 s settle + 8 s idle windows start about 6 and
+            # 20 seconds after the last input. No polling while observing.
+            _, interval = await idle(lab, threads, groups)
+            require(interval["cpu_s"] >= 0 and interval["seconds"] >= 8, "invalid idle interval")
+            return interval
+
+        sequential = await observe()
+        later = await observe()
+        # Give every client equally recent activity, including the earliest
+        # one launched. Require all four visible acknowledgments and final values.
+        times = await asyncio.gather(*(
+            action(lab, session, "pyautogui.press('x')" + wait_for_color(color, False), "ack")
+            for session, color in zip(sessions, COLORS)))
+        synchronized = await observe()
+        settled = await observe()
+        for session, path in zip(sessions, files):
+            text = (await lab.ask(session, "log(p.locator('input').input_value())")
+                    if mode == "chrome" else path.read_text())
+            require(text == "éx", "missing or duplicated input")
+    for thread in threads:
+        lab.stop(thread)
+    windows = dict(sequential=sequential, later=later, synchronized=synchronized, settled=settled)
+    lab.event("idle-" + mode, **{name: round(v["cpu_s"]*1000, 3) for name, v in windows.items()})
+    return dict(ready_ms=ready, input_ms=times, **windows)
+
+
+def stopped_blocks(threads):
+    """Break down allocated bytes without exporting names, paths or profile contents."""
+    totals = Counter()
+    for thread in threads:
+        root = DATA / token(thread)
+        for directory, _, files in os.walk(root):
+            folder = Path(directory)
+            parts = folder.relative_to(root).parts
+            for name in ["", *files]:
+                if parts[:1] != ("chrome",):
+                    kind = "desktop"
+                elif any("cache" in p.lower() for p in parts):
+                    kind = "cache"
+                elif parts[-1] == "Sessions":
+                    kind = "sessions"
+                elif name in ("Preferences", "Secure Preferences", "Local State"):
+                    kind = "settings"
+                elif name in ("LOG", "LOG.old") or name.endswith(".log"):
+                    kind = "logs"
+                elif name.endswith(".ldb") or name.startswith("MANIFEST-"):
+                    kind = "leveldb"
+                elif name.startswith(("History", "Favicons", "Top Sites")):
+                    kind = "history"
+                else:
+                    kind = "other_chrome"
+                totals[kind] += (folder / name).lstat().st_blocks * 512
+    return totals
+
+
+async def repeated_profiles(lab):
+    # Match the four-browser benchmark through three further restarts of the
+    # same profiles. Retain the original first/second-launch cost in the report.
+    threads = [lab.new("disk") for _ in range(4)]
+    trials = []
+    for index in range(4):
+        row = dict(plan="profile")
+        await sample(lab, threads, "chrome", bool(index), row)
+        totals = stopped_blocks(threads)
+        require(sum(totals.values()) == row["disk_after"]["data"], "unaccounted profile blocks")
+        lab.event("disk", index=index, total_kib=sum(totals.values()) // 1024)
+        trials.append(totals)
+    return trials
+
+
 def preference_costs(release, thread):
     # Only this fixture's own stopped synthetic browser. Never read its content into the report.
     path = DATA / token(thread) / "chrome/Default/Preferences"
@@ -422,18 +510,20 @@ async def test(lab):
     lab.event("registered", count=saved["count"], first_is_wm=int(saved["first_is_wm"]))
     results = RESULTS / "profile.jsonl"
     if results.exists():
-        original = json.loads(results.read_text().splitlines()[0])["costs"]
+        reference = json.loads(results.read_text().splitlines()[0])["costs"]
         for mode in report:
-            require(report[mode]["graphics"] == original[mode]["graphics"], "graphics changed")
-            require(report[mode]["settings"] == original[mode]["settings"], "desktop settings changed")
-        control = original["returning"]["saved"]
+            require(report[mode]["graphics"] == reference[mode]["graphics"], "graphics changed")
+            require(report[mode]["settings"] == reference[mode]["settings"], "desktop settings changed")
+        control = reference["returning"]["saved"]
         lab.event("settings-diff", **{k: int(v != control[k]) for k, v in saved.items()})
         require(saved == control, "saved types changed")
     trials = wm_costs(lab, t)
     attachments = await attachment_trials(lab)
+    windows = {mode: await idle_windows(lab, mode) for mode in ("native", "chrome")}
+    disk = await repeated_profiles(lab)
     with results.open("a") as stream:
         print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials,
-                              attachment_trials=attachments)), file=stream)
+                              attachment_trials=attachments, idle_windows=windows, disk_bytes=disk)), file=stream)
 
 
 if __name__ == "__main__":
