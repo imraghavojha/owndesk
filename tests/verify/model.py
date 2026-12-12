@@ -210,7 +210,8 @@ def main():
             events = steps.split()
             assert failure(events, True) is None, f"unmodified control failed: {name}"
             reason = failure(events, True, name)
-            assert reason and reason.startswith("mismatch"), f"survived: {name}"
+            assert reason, f"survived: {name}"
+            assert reason.startswith("mismatch"), reason
             minimal = shrink(events, lambda e: failure(e, True, name) == reason)
             assert failure(minimal, True, name) == reason
             print(f"REJECTED {name} {','.join(minimal)} ({reason})", flush=True)

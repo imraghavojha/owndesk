@@ -22,6 +22,8 @@ login_id=$(bash -c 'source lib/common.sh; echo "$login_desktop_id"')
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" AGENTS.md
 tests/lifecycle.sh
+python3 tests/verify/model.py --count 1000
+python3 tests/verify/model.py --cli --count 3 --mutations
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py
 runtime=$(mktemp -d)
 trap 'rm -rf -- "$runtime"' EXIT
