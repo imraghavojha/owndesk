@@ -499,7 +499,10 @@ def input_modules():
     # The two display reads are already implemented here. Access to the
     # rest of either module, including assignments, loads the real package.
     from importlib import util
+    from threading import RLock
     from types import ModuleType
+
+    lock, loading = RLock(), set()
 
     class Input(ModuleType):
         def __getattribute__(self, attr):
@@ -512,9 +515,19 @@ def input_modules():
             ModuleType.__setattr__(self, attr, value)
 
     def load(module):
+        # Another thread must not observe a half-loaded module. Self-imports
+        # by either package are allowed to access their own globals.
+        with lock:
+            if type(module) is Input and module not in loading:
+                loading.add(module)
+                try:
+                    initialize(module)
+                finally:
+                    loading.remove(module)
+                    ModuleType.__setattr__(module, "__class__", ModuleType)
+
+    def initialize(module):
         global bound_client
-        # Use normal module behavior during and after the package import.
-        ModuleType.__setattr__(module, "__class__", ModuleType)
         keys = dict(DISPLAY=bound_display, XAUTHORITY=bound_authority)
         saved = {key: os.environ.get(key) for key in keys}
         try:
