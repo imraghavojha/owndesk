@@ -260,3 +260,28 @@ for mutate in [missing_browser, impossible_pss, false_pressure,
     accepted.append(mutate.__code__.co_firstlineno)
 assert not accepted, f"accepted broken trials on lines {accepted}"
 print("PASS incomplete browser work, fake pressure and missing memory counters rejected")
+
+
+# Success must mean exactly one trusted insertion on the right foreground field.
+import first_report as first
+
+starts = [dict(revision=ORIGINAL if arm == 'A' else 'f'*40, runner=runner, plan="first-pressure",
+               arm=arm, repeat=i, competing=other, count=n, returning=ret, index=j, ok=True,
+               limit_bytes=first.LIMIT_MIB[n][other] << 20, series_cpu_s=1,
+               pressure=dict(oom=0, oom_kill=0, some_us=1, high=2),
+               down=2, up=2, focus=1, paste=1, beforeinput=1, input=1, cold_ms=7,
+               **dict.fromkeys(first.FLAGS, True), **dict.fromkeys(first.STAGES, 1))
+          for i, arm in enumerate("BABA") for other in (False, True) for n in (1, 2, 4)
+          for ret in (False, True) for j in range(n)]
+assert first.validate(starts) == ("first-pressure", "f"*40)
+for change in [dict(input=0), dict(paste=2), dict(up=1), dict(untouched=False), dict(field=False),
+               dict(visible=False), dict(entered=False), dict(exact=False), dict(acknowledged=False),
+               dict(beforeinput=0), dict(failed="TimeoutError"), dict(limit_bytes=0), dict(cold_ms=2),
+               dict(series_cpu_s=.5), dict(arm="B"), dict(index=2)]:
+    try:
+        first.validate(starts[:-1] + [dict(starts[-1], **change)])
+    except ValueError:
+        continue
+    raise AssertionError(f"accepted bad first input {change}")
+first.validate(starts[:-1] + [dict(starts[-1], ok=False, acknowledged=False, input=0, entered=False)])
+print("PASS missed, duplicated, misdirected and mistimed first actions rejected")

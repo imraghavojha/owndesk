@@ -8,6 +8,7 @@ from urllib.parse import quote
 
 from bench import environment, first_code, marker
 from browser import counters, pressure
+from first_report import LIMIT_MIB, correct
 from isolation import COLORS, open_probe
 from lab import HOME, RESULTS, elapsed, require, run_lab
 import meter
@@ -31,7 +32,7 @@ async def trial(lab, session, color, output, competing, row):
         await open_probe(lab, session, output, color)
     code = first_code("chrome", color, output, events=EVENTS, competing=competing)
     batch = time.monotonic()
-    row["probe_ms"] = elapsed(start)
+    row["probe_ms"] = round((batch - start)*1000, 3)
     success = False
     try:
         success = await lab.ask(session, code) == "ack"
@@ -59,15 +60,9 @@ log(json.dumps([[("chrome" in active and "[focused]" in active), *flags], stamps
     require(len(flags) == 13 and all(type(x) in (bool, int) for x in flags), "invalid observation")
     row.update(zip("window page field exact entered visible down up paste beforeinput input blur focus".split(), flags))
     row["untouched"] = not competing or output.read_bytes() == b""
-    row["ok"] = all(row[k] for k in ("untouched", "window", "page", "field", "exact", "visible",
-                                     "acknowledged")) and row["paste"] == row["input"] == 1
+    row["ok"] = correct(row)
     if not row["ok"]:
         lab.event("first-input-error", **{k: int(v) for k, v in row.items() if type(v) in (int, bool)})
-
-
-# Tight enough to exercise reclaim at cold start. Equally applied to A
-# and B. Each second number includes the competing GTK windows.
-LIMIT_MIB = {1: (440, 460), 2: (740, 790), 4: (1330, 1450)}
 
 
 async def series(lab, pool, threads, base):
