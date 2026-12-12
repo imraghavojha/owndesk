@@ -1,0 +1,53 @@
+{
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.write('34', interval=0.15)",
+      "pyautogui.press('*')",
+      "pyautogui.write('14', interval=0.15)",
+      "pyautogui.press('enter')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "form": {
+    "calls": [
+      "page.get_by_label('Customer').fill('Team 555')",
+      "page.get_by_label('Contact').fill('team555@example.invalid')",
+      "page.get_by_role('combobox',name='Delivery').select_option('Sea')",
+      "page.get_by_label('Memo').fill('Zürich 555 東京')",
+      "page.get_by_label('Confirm').check()"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox',name='Customer').fill('Team 282')",
+      "page.get_by_role('textbox',name='Contact').fill('team282@example.invalid')",
+      "page.get_by_role('combobox',name='Delivery').select_option('Sea')",
+      "page.get_by_role('textbox',name='Memo').fill('Zürich 282 東京')",
+      "page.get_by_role('checkbox',name='Confirm').check()",
+      "page.get_by_role('button',name='Submit order').click()",
+      "log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "paste_text('Revisión 182 — 東京\\nreplace me')",
+      "pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
