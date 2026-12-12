@@ -1,0 +1,20 @@
+{
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','home')\npyautogui.press('down')\npyautogui.hotkey('shift','end')\npaste_text('Zürich · λ · résumé\\nline 1 stock 278 units\\nline 2 stock 285 units\\nline 3 stock 509 units\\nline 4 stock 626 units\\nline 5 stock 846 units\\nline 6 stock 579 units\\nline 7 stock 603 units\\nline 8 stock 204 units\\nline 9 stock 100 units\\nline 10 stock 412 units')\npyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  }
+}
