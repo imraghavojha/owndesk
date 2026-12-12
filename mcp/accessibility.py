@@ -42,7 +42,7 @@ def prop(node, key, timeout=.12):
     return call(node, DBUS + ".Properties.Get", "ss", args, timeout=timeout)
 
 
-def children(node, limit, deadline=float("inf"), timeout=.12, *, table=False):
+def children(node, limit, deadline=float("inf"), timeout=.12):
     count = prop(node, "ChildCount", timeout)
     if not count:
         return [], False
@@ -50,24 +50,29 @@ def children(node, limit, deadline=float("inf"), timeout=.12, *, table=False):
         with suppress(dbus.DBusException):
             return call(node, "GetChildren", timeout=timeout), False
     # A spreadsheet may expose millions of cells. Never fetch the whole collection.
-    # A linear sample of a wide spreadsheet only sees row one. Spread
-    # the same read budget over a small rectangle of visible cells.
-    grid = False
-    if table and count > limit:
-        with suppress(dbus.DBusException):
-            grid = prop(node, "Table.NColumns") > limit and prop(node, "Table.NRows") >= 4
     found = []
     for index in range(min(count, limit)):
         if monotonic() >= deadline:
             break
         with suppress(dbus.DBusException):
-            if grid:
-                child = call(node, "Table.GetAccessibleAt", "ii", divmod(index, limit // 4), timeout=timeout)
-            else:
-                child = call(node, "GetChildAtIndex", "i", (index,), timeout=timeout)
+            child = call(node, "GetChildAtIndex", "i", (index,), timeout=timeout)
             if child[0]:
                 found.append(child)
     return found, len(found) < count
+
+
+def first_cells(node, deadline):
+    # Calc can expose billions of cells. Keep the original horizontal
+    # sample, then cover the first few entries under the headers too.
+    with suppress(dbus.DBusException):
+        if prop(node, "Table.NColumns") >= COLLECTION_LIMITS["table"]:
+            for row in range(1, min(4, prop(node, "Table.NRows"))):
+                for col in range(4):
+                    if monotonic() >= deadline:
+                        return
+                    child = call(node, "Table.GetAccessibleAt", "ii", (row, col))
+                    if child[0]:
+                        yield child
 
 
 def has(state, flag):
@@ -179,7 +184,9 @@ def tree(root, relative, origin, screen, max_lines):
             if len(rows) < max_lines:
                 # Sample large collections so nearby controls stay in the output.
                 limit = COLLECTION_LIMITS.get(role, 48)
-                descendants, truncated = children(node, limit, deadline, table=role == "table" and has(state, EDITABLE))
+                descendants, truncated = children(node, limit, deadline)
+                if truncated and role == "table" and has(state, EDITABLE) and monotonic() < deadline:
+                    descendants.extend(first_cells(node, deadline))
                 if truncated or (descendants and monotonic() >= deadline):
                     pending.append((None, depth, ""))
                 pending.extend((child, depth, ancestor_name) for child in
