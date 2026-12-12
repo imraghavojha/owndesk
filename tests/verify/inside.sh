@@ -27,7 +27,7 @@ case $1 in
         ;;
 esac
 select_release() {
-    local source=$1
+    local source=$1 file timer
     # Enabling a timer records the resolved path of that release in timers.target.wants.
     if systemctl --user is-active --quiet agent-desktop-reaper.timer; then
         systemctl --user disable --now agent-desktop-reaper.timer
@@ -35,10 +35,20 @@ select_release() {
     (cd "$source" && ./install.sh)
     release=$(realpath -e "$HOME/.local/lib/owndesk/current")
     [[ ${release##*/} == "$(git -C "$source" rev-parse --short HEAD)" && -e $release/.complete ]]
-    for file in bin/agent-desktop lib/session lib/apps.py mcp/{server,worker,accessibility}.py; do
-        cmp "$source/$file" "$release/$file"
+    git -C "$source" diff --quiet HEAD -- AGENTS.md bin lib config mcp systemd
+    git -C "$source" ls-files -z -- AGENTS.md bin lib config mcp systemd |
+    while IFS= read -r -d '' file; do
+        if [[ $file == systemd/*.service ]]; then
+            # The installer resolves the home specifier in these command paths.
+            sed "s|%h/.local/lib/owndesk/current|$HOME/.local/lib/owndesk/current|g" "$source/$file" |
+                cmp - "$release/$file"
+        else
+            cmp "$source/$file" "$release/$file"
+        fi
     done
     systemctl --user is-active agent-desktop-reaper.timer
+    timer=$(systemctl --user show -p FragmentPath --value agent-desktop-reaper.timer)
+    [[ $timer -ef $release/systemd/agent-desktop-reaper.timer ]]
 }
 
 measure() {
