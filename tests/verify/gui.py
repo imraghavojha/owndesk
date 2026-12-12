@@ -116,7 +116,7 @@ async def edit(driver, path, lines, recover):
 
 async def calc(driver, x, y):
     await driver.launch(("galculator",), "galculator")
-    await driver.send("\n".join([write(f"{x}*{y}"), key("enter")]))
+    await driver.send("\n".join([write(x), key("*"), write(y), key("enter")]))
     await driver.focus("galculator")
     await driver.key("ctrl", "c")
 
@@ -130,12 +130,33 @@ page.get_by_label('Receipt').press("Control+c")""")
     await driver.send("\n".join([write("order "), key("ctrl", "v"), key("ctrl", "s")]))
 
 
+async def pdf_button(driver):
+    # The packaged Calc toolbar on this Ubuntu image has a red PDF glyph next to Save.
+    # Only use the fixed-layout fallback after seeing the glyph in a requested frame.
+    deadline = time.monotonic() + 8
+    while True:
+        _, screen = await driver.send("view(0)", image=True)
+        icon = screen.convert("RGB").crop((149, 86, 175, 113))
+        red = sum(r > 145 and r - g > 65 and r - b > 65 for r, g, b in icon.getdata())
+        if red >= 4:
+            return 162, 99
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Calc toolbar not ready")
+        await asyncio.sleep(.12)
+
+
 async def office(driver, path, items):
     await driver.launch(("libreoffice", "--calc", str(path)), path.name)
     # Enter expressions, not precomputed totals. Tab between cells and Home after each row.
     rows = [["item", "qty", "rate", "cost"]]
     rows += [[item, qty, rate, f"=b{i}*c{i}"] for i, (item, qty, rate) in enumerate(items, 2)]
     rows += [["total", "", "", f"=sum(d2:d{len(items)+1})"]]
+    # Calc can map its window before the workbook has finished opening.
+    tree = await driver.send("log(ui(max_lines=250))")
+    driver.lab.event("calc-initial", **classify(tree))
+    if "Export Directly as PDF" not in tree:
+        await pdf_button(driver)
+    await driver.key("esc")
     await driver.key("ctrl", "home")
     for row in rows:
         await driver.focus(path.name)
@@ -157,9 +178,8 @@ async def office(driver, path, items):
     if export:
         await driver.send(f"pyautogui.click({export[1]}, {export[2]})")
     else:
-        await driver.key("shift", "esc")
-        await driver.send(write("export directly as pdf"))
-        await driver.key("enter")
+        x, y = await pdf_button(driver)
+        await driver.send(f"pyautogui.click({x}, {y})")
     await driver.focus("export", timeout=6)
     driver.lab.event("pdf-dialog")
     await driver.send("\n".join([key("ctrl", "a"), paste(str(path.with_suffix(".pdf"))), key("enter")]))
