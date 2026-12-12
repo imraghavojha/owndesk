@@ -5,6 +5,9 @@
   <property name="sessions" type="empty">
     <property name="Failsafe" type="empty">
       <property name="Count" type="int" value="4"/>
+      <!-- Start xfsettingsd in the same priority group as xfwm4. The panel
+           and desktop still wait for both clients to register with XFCE. -->
+      <property name="Client1_Priority" type="int" value="15"/>
       <property name="Client3_Command" type="array">
         <value type="string" value="xfdesktop"/>
       </property>
