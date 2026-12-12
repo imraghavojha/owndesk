@@ -5,7 +5,7 @@ set -euo pipefail
 id
 cat /proc/self/cgroup
 stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"
-SYSTEMD_LOG_LEVEL=debug systemctl --user show -p Version
+systemctl --user show -p Version
 printf 'SHA %s on %s, %s CPUs\n' "$2" "$(uname -r)" "$(nproc)"
 grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
@@ -16,7 +16,7 @@ case $1 in
         tests/run.sh
 
         ;;
-    installed)
+    installed|isolation)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         ./install.sh
@@ -26,8 +26,12 @@ case $1 in
             cmp "$file" "$release/$file"
         done
         systemctl --user is-active agent-desktop-reaper.timer
-        echo 'Running tests/e2e.sh against installed release'
-        python3 tests/verify/check.py tests/e2e.sh "$release"
+        if [[ $1 == installed ]]; then
+            echo 'Running tests/e2e.sh against installed release'
+            python3 tests/verify/check.py tests/e2e.sh "$release"
+        else
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$1.py" "$release"
+        fi
         ;;
     *) exit 2 ;;
 esac

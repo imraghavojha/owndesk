@@ -8,6 +8,8 @@ passed = skipped = 0
 with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                       text=True, errors="replace") as child:
     for line in child.stdout:
+        if re.fullmatch(r"(?:SAFE|PASS) [a-z0-9._-]+(?: [a-z_]+=[0-9.]+)+\n", line):
+            print(line.strip(), flush=True)
         if line.startswith("PASS "):
             passed += 1
             print(f"Installed check {passed} completed", flush=True)

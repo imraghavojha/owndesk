@@ -1,0 +1,189 @@
+"""Installed tests only. Helpers for a disposable VM with a real user manager."""
+import asyncio
+from collections import deque
+from contextlib import asynccontextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import traceback
+from uuid import uuid4
+
+from runtime import DATA, HOME, RUN, STATE, cgroup, ctl, properties, token, unit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from protocol import client, png
+
+RESULTS = HOME / "results"
+LOGIN = "owndesk-login"
+
+
+def require(condition, label):
+    if not condition:
+        raise AssertionError(label)
+
+
+def elapsed(t):
+    return round((time.monotonic() - t) * 1000, 3)
+
+
+async def until(predicate, timeout=10):
+    deadline = time.monotonic() + timeout
+    while not (value := predicate()):
+        if time.monotonic() >= deadline:
+            raise TimeoutError("state deadline")
+        await asyncio.sleep(.05)
+    return value
+
+
+def group_of(thread):
+    return cgroup(properties(unit(thread), "ControlGroup")["ControlGroup"])
+
+
+def is_active(thread):
+    return properties(unit(thread), "ActiveState")["ActiveState"] == "active"
+
+
+def runtime(thread):
+    return RUN / f"agent-desktop-{token(thread)}"
+
+
+def no_locks(thread):
+    for name in ("input", "batch", "client"):
+        path = STATE / token(thread) / (name + ".lock")
+        if path.exists():
+            with path.open("rb") as fd:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+class Lab:
+    def __init__(self, release):
+        require(__debug__ and os.getuid() != 0 and HOME == Path("/home/odverify")
+                and Path("/etc/os-release").read_text().find('VERSION_ID="24.04"') != -1
+                and (HOME / ".config/systemd/user/verify.service").is_file(), "disposable Ubuntu user required")
+        self.release = Path(release).resolve(strict=True)
+        current = HOME / ".local/lib/owndesk/current"
+        require(self.release == current.resolve() and (self.release / ".complete").is_file()
+                and Path(sys.executable).parent.samefile(self.release / "mcp/.venv/bin"), "wrong release")
+        self.cli = self.release / "bin/agent-desktop"
+        self.server = self.release / "mcp/server.py"
+        self.trace = deque(maxlen=100)
+        self.made = []
+        self.groups = {}
+        self.calls = 0
+        self.shots = 0
+        self.start = time.monotonic()
+        RESULTS.mkdir(mode=0o700, exist_ok=True)
+        require(not ctl("list-units", "--no-legend", "agent-desktop@*.service"), "busy VM")
+
+    def new(self, kind="check", *, login=False):
+        thread = LOGIN if login else f"odv-{kind}-{uuid4().hex[:12]}"
+        require(not any((p / token(thread)).exists() for p in (DATA, STATE)), "profile already exists")
+        self.made.append(thread)
+        return thread
+
+    def event(self, label, **values):
+        require(re.fullmatch("[a-z0-9._-]{1,50}", label) and
+                all(type(v) in (int, float, bool) for v in values.values()), "unsafe trace")
+        self.trace.append(dict(event=label, ms=elapsed(self.start), **values))
+        if not label.startswith("cli.") and label not in ("connect", "python"):
+            print("SAFE", label, *(f"{k}={v}" for k, v in self.trace[-1].items() if k != "event"), flush=True)
+
+    def command(self, thread, *args, status=0, timeout=90, **extra):
+        require(thread in self.made, "unknown desktop")
+        self.event("cli." + args[0].lstrip("_"), thread=self.made.index(thread))
+        env = dict(os.environ, AGENT_DESKTOP_ID=thread, **extra)
+        proc = subprocess.run([self.cli, *args], env=env, capture_output=True, text=True, timeout=timeout)
+        require(proc.returncode == status, f"CLI {args[0]} status {proc.returncode}, expected {status}")
+        return proc.stdout.strip()
+
+    @asynccontextmanager
+    async def connect(self, thread, **extra):
+        require(thread in self.made, "unknown desktop")
+        self.event("connect", thread=self.made.index(thread))
+        async with client(self.server, thread, **extra) as session:
+            require([t.name for t in (await session.list_tools()).tools] == ["python"], "MCP discovery")
+            yield session
+
+    async def ask(self, session, code, *, error=False, image=False):
+        self.calls += 1
+        self.event("python", call=self.calls)
+        async with asyncio.timeout(112):
+            reply = await session.call_tool("python", {"code": code})
+        require(bool(reply.isError) == error, "MCP result")
+        kinds = [b.type for b in reply.content]
+        require(kinds.count("image") == int(image) and not set(kinds) - {"text", "image"}, "unexpected output")
+        text = "".join(b.text for b in reply.content if b.type == "text").strip()
+        if image:
+            self.shots += 1
+            return text, png(next(b for b in reply.content if b.type == "image"))
+        return text
+
+    def observe(self, thread):
+        group = group_of(thread)
+        display = (runtime(thread) / "display").read_text().splitlines()[0]
+        self.groups[thread] = group, display
+        return group
+
+    def stopped(self, thread):
+        require(not runtime(thread).exists() and not is_active(thread), "desktop not stopped")
+        if thread in self.groups:
+            group, display = self.groups.pop(thread)
+            require(not group.exists(), "cgroup leak")
+            proc = subprocess.run(["python3", self.release / "lib/stop-clean.py", token(thread),
+                                   "--check", "--display", display], capture_output=True, timeout=6)
+            require(proc.returncode == 0 and not proc.stderr, "process leak")
+            n = display[1:]
+            require(not any(os.path.lexists(p) for p in (f"/tmp/.X{n}-lock", f"/tmp/.X11-unix/X{n}")),
+                    "display leak")
+        no_locks(thread)
+
+    def stop(self, thread):
+        if is_active(thread):
+            self.observe(thread)
+        self.command(thread, "stop")
+        self.stopped(thread)
+
+    def cleanup(self):
+        for thread in self.made:
+            if is_active(thread):
+                self.command(thread, "release")
+                self.stop(thread)
+        require(not ctl("list-units", "--no-legend", "agent-desktop@*.service",
+                        "agent-desktop-handoff@*.service"), "service leak")
+        for thread in self.made:
+            self.stopped(thread)
+
+    def save(self, name):
+        (RESULTS / f"{name}.json").write_text(json.dumps(list(self.trace)) + "\n")
+
+
+def run_lab(test, name):
+    lab = Lab(sys.argv[1])
+    try:
+        asyncio.run(test(lab))
+    except BaseException as exc:
+        lab.event("failure")
+        # Exception messages may contain code, URLs or page contents.
+        for inner in leaves(exc):
+            for frame in traceback.extract_tb(inner.__traceback__):
+                if Path(frame.filename).parent == Path(__file__).parent:
+                    print(f'File "{Path(frame.filename).name}", line {frame.lineno}, in {frame.name}')
+            print(type(inner).__name__ + ":")
+        raise SystemExit(1) from None
+    finally:
+        lab.save(name)
+        lab.cleanup()
+    print(f"PASS {name} calls={lab.calls} images={lab.shots}", flush=True)
+
+
+def leaves(exc):
+    if isinstance(exc, BaseExceptionGroup):
+        for sub in exc.exceptions:
+            yield from leaves(sub)
+    else:
+        yield exc

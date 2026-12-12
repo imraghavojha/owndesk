@@ -89,6 +89,9 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
     if chrome:
         profile = DATA / token(thread) / "chrome"
         browser = int((profile / "SingletonLock").readlink().name.rsplit("-", 1)[1])
-        assert browser in members and f"--user-data-dir={profile}" in commands[browser]
+        assert browser in members
+        # Chrome rewrites argv into a space-delimited process title on Linux.
+        command = " " + " ".join(commands[browser]) + " "
+        assert f" --user-data-dir={profile} " in command and " --remote-debugging-port=0 " in command
         assert Path(f"/proc/{browser}/exe").samefile("/opt/google/chrome/chrome")
     return display, bus

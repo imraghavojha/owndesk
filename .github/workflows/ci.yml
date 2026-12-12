@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed]
+        options: [installed, isolation]
         default: installed
         required: true
 permissions:
@@ -23,6 +23,10 @@ jobs:
       - run: tests/verify/ubuntu.sh fast
   installed:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/cloud/owndesk-verification')
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.suite) || '["installed","isolation"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -30,4 +34,4 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: tests/verify/ubuntu.sh installed
+      - run: tests/verify/ubuntu.sh ${{ matrix.suite }}
