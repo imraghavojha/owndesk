@@ -67,6 +67,31 @@ userctl() {
 }
 STUB
 
+# A private activation directory must preserve XDG precedence and exclude keyring aliases.
+(
+    export XDG_RUNTIME_DIR=$fixture/roots/run XDG_DATA_HOME=$fixture/roots/home XDG_DATA_DIRS=$fixture/roots/share
+    runtime=$fixture/activation
+    mkdir -p "$runtime" "$fixture/roots/"{run,home,share}/dbus-1/services
+    printf '[D-BUS Service]\nName=org.example.Files\n' > "$XDG_DATA_HOME/dbus-1/services/files.service"
+    printf '[D-BUS Service]\nName=org.example.Other\n' > "$XDG_DATA_DIRS/dbus-1/services/files.service"
+    printf '[D-BUS Service]\nName=org.example.Reader\n' > "$XDG_RUNTIME_DIR/dbus-1/services/reader.service"
+    for alias in org.freedesktop.secrets org.gnome.keyring org.gnome.keyring.SystemPrompter org.freedesktop.impl.portal.Secret; do
+        printf '[D-BUS Service]\n Name = %s \t\n' "$alias" > "$XDG_DATA_HOME/dbus-1/services/$alias.service"
+    done
+    printf 'Name=org.freedesktop.secrets\r\n' > "$XDG_DATA_HOME/dbus-1/services/alias.service"
+    source lib/common.sh
+    eval "$(sed -n '/^seed_session_bus() {/,/^}/p' lib/session)"
+    seed_session_bus
+    [[ $runtime/dbus-services/files.service -ef $XDG_DATA_HOME/dbus-1/services/files.service ]]
+    [[ $runtime/dbus-services/reader.service -ef $XDG_RUNTIME_DIR/dbus-1/services/reader.service ]]
+    for file in "$XDG_DATA_HOME"/dbus-1/services/*.service; do
+        if [[ ${file##*/} != files.service ]]; then
+            [[ ! -L $runtime/dbus-services/${file##*/} ]] || { echo 'Unexpected activatable alias'; exit 1; }
+        fi
+    done
+)
+echo 'PASS private bus file priority and denied service aliases'
+
 healthy=$(printf healthy | sha256sum)
 healthy=${healthy:0:12}
 cold=$(printf cold | sha256sum)
