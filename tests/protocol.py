@@ -567,7 +567,11 @@ def test_driver_options():
         def options():
             return tuple(os.environ.get(name) for name in keys)
         factory.return_value.start.side_effect = options
-        assert worker.start_playwright() == ("--max-semi-space-size=2", "1")
+        os.environ.pop("PLAYWRIGHT_NODEJS_PATH", None)
+        flags = "--max-semi-space-size=2 --require=" + json.dumps(str(worker.SERVER_DIR / "driver-cache.cjs"))
+        assert worker.start_playwright() == (flags, "1")
+        with patch.dict(os.environ, PLAYWRIGHT_NODEJS_PATH="/opt/external"):
+            assert worker.start_playwright() == ("--max-semi-space-size=2", "1")
         assert options() == (None, None)
         factory.return_value.start.side_effect = RuntimeError("failed to launch")
         try:

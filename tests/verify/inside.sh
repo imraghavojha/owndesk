@@ -91,6 +91,11 @@ measure() {
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
+    if [[ $plan == first || $plan == web || $plan == pressure ]]; then
+        cache="$HOME/.local/lib/owndesk/$(git rev-parse --short HEAD)/mcp/.venv/driver-cache"
+        [[ -d $cache ]]
+        du -sb "$cache" | awk '{print "CACHE bytes=" $1}'
+    fi
     (( failed == 0 )) || return 1
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
