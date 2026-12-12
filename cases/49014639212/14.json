@@ -1,0 +1,8 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  }
+}
