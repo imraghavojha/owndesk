@@ -1,0 +1,16 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.click(944,763)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
