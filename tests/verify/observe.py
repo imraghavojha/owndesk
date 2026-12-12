@@ -21,6 +21,7 @@ def read_process(pid):
     memory = {line.split()[0]: int(line.split()[1]) for line in (root / "smaps_rollup").read_text().splitlines()
               if line.startswith(("Pss:", "Pss_Anon:", "Pss_File:", "Pss_Shmem:", "SwapPss:"))}
     pss = memory.pop("Pss:")
+    memory["fds"] = len(os.listdir(root / "fd"))
     tasks = {}
     for task in (root / "task").iterdir():
         try:

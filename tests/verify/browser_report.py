@@ -71,6 +71,17 @@ def validate(rows):
         for c in r["checkpoints"]:
             require(c["ms"] >= period * c["step"] * 1000, "short session")
             check_snapshot(c["snapshot"], n)
+            if period and c["step"] and c["step"] % 24 == 0:
+                require(c["queries"] == n and c["before_query_peak"] > 0, "missing settings checks")
+                for role in ("front", "worker", "Xtigervnc", "xfce4-session", "xfdesktop", "xfwm4",
+                             "xfce4-panel", "xfsettingsd", "launcher", "session", "playwright"):
+                    require(c["before_query"][role] == n, "lost desktop process")
+        if period:
+            # Long-lived FDs must stabilize once all tabs and the first
+            # downloads are open. Worker and front are one-per-session.
+            for key in ("front", "worker", "playwright"):
+                values = [c["snapshot"]["breakdown"][key]["fds"] for c in r["checkpoints"]]
+                require(min(values) > 0 and max(values) <= values[0] + 2*n, "descriptor growth")
     return plan, revisions["B"]
 
 

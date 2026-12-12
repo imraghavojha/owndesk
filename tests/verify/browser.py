@@ -162,19 +162,24 @@ async def workload(lab, row, threads, url, records):
                 if step in {0, steps-1} or (period and step % 12 == 0):
                     for s in sessions:
                         await rendered(lab, s)
+                    point = dict(step=step, ms=elapsed(start))
+                    row["checkpoints"].append(point)
+                    if period and step and step % 24 == 0:
+                        # XFCE's configuration daemon exits on inactivity. Check
+                        # its real D-Bus reactivation and count it at the sample,
+                        # preserving the pre-query inventory and resource peak.
+                        before_query = meter.snapshot(threads, groups)
+                        point.update(before_query=before_query["processes"],
+                                     before_query_peak=before_query["slice_peak_bytes"])
+                        for t, s in zip(threads, sessions):
+                            verify_desktop(lab.release, t, chrome=True)
+                            await lab.ask(s, """assert '[focused]' in windows()
+assert subprocess.check_output(["xfconf-query","-c","xfwm4","-l"])""")
+                        point["queries"] = len(sessions)
                     check = meter.snapshot(threads, groups)
                     status = counters(pool)
-                    row["checkpoints"].append(dict(step=step, ms=elapsed(start), snapshot=check, memory=status))
-                    try:
-                        check_snapshot(check, n)
-                    except ValueError:
-                        for t, session in zip(threads, sessions):
-                            verify_desktop(lab.release, t, chrome=True)
-                            await lab.ask(session, """assert '[focused]' in windows()
-assert ui()
-assert subprocess.check_output(["xfconf-query","-c","xfwm4","-l"])""")
-                        row["after_probe"] = meter.snapshot(threads, groups)
-                        raise
+                    point.update(snapshot=check, memory=status)
+                    check_snapshot(check, n)
                     lab.event("browser", step=step, desktops=n, pss_kib=sum(check["pss_kib"].values()),
                               pressure=status["high"]-before["high"])
             row["trace"] = meter.interval(snap, check, meter.cpu()-cpu, time.monotonic()-start)
