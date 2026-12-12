@@ -1,0 +1,28 @@
+{
+  "unicode": {
+    "calls": [],
+    "done": true
+  },
+  "recovery": {
+    "calls": [],
+    "done": true
+  },
+  "multi": {
+    "calls": [],
+    "done": true
+  },
+  "office": {
+    "calls": [
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.press('enter')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
