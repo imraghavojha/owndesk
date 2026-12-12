@@ -601,7 +601,11 @@ def release_input():
 
 def main():
     if sys.argv[1:] == ["release"]:
-        return release_input()
+        # Cancellation can race the guard or its acknowledgement. The front
+        # still holds the batch lock, so recheck control before sending X events.
+        if desktop_command("_guard", timeout=3).returncode == 0:
+            release_input()
+        return
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
     with open(os.devnull, "rb") as no_input:
