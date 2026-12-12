@@ -62,4 +62,11 @@ for n, row in enumerate(expected):
 grade.visible(words, pixels, expected)
 grade.challenge_office(cells, words, pixels, items)
 grade.reject(grade.visible, words[:-1], pixels, expected)
+# Correct words and ink, but the total appears under "qty" instead of "cost".
+value, box = words[-1]
+misplaced = (box[0] - 300, box[1], box[2] - 300, box[3])
+wrong = pixels.copy()
+wrong.paste(pixels.crop(box), misplaced)
+wrong.paste("white", box)
+grade.reject(grade.visible, [*words[:-1], (value, misplaced)], wrong, expected)
 print("PASS GUI policy and independent grader controls")

@@ -102,14 +102,23 @@ def visible(words, pixels, expected):
         need(8 * len(word) <= sum(ink[:170]) <= .8 * sum(ink))
     for row in rows:
         row.sort(key=lambda item: item[1][0])
-        need(all(a[1][2] < b[1][0] for a, b in zip(row, row[1:])))
     # Calc can add a sheet name and page number. Only allow them outside the data.
-    text = [[word for word, _ in row] for row in rows]
-    if text[:1] == [["Sheet1"]]:
-        text.pop(0)
-    if text[-1:] == [["Page", "1"]]:
-        text.pop()
-    need(text == [[v for v in line if v] for line in expected])
+    if rows and [word for word, _ in rows[0]] == ["Sheet1"]:
+        rows.pop(0)
+    if rows and [word for word, _ in rows[-1]] == ["Page", "1"]:
+        rows.pop()
+    # Require a vertical gap between adjacent columns across the whole table.
+    # In particular the last row has two empty cells between label and amount.
+    need(len(rows) == len(expected))
+    columns = [[] for _ in expected[0]]
+    for row, line in zip(rows, expected):
+        filled = [(i, value) for i, value in enumerate(line) if value]
+        need(len(row) == len(filled))
+        for (word, box), (index, value) in zip(row, filled):
+            need(word == value)
+            columns[index].append(box)
+    for a, b in zip(columns, columns[1:]):
+        need(max(box[2] for box in a) < min(box[0] for box in b))
 
 
 def pdf(path, items):
