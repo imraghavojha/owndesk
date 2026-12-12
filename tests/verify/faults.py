@@ -249,6 +249,9 @@ async def xcrash(lab):
     # A real server crash leaves both the pathname socket and the X lock.
     # Requiring cleanup before the next allocation catches a stale display
     # even if a later desktop could recover it.
+    other = lab.new("survivor")
+    lab.command(other, "start")
+    sibling = verify_desktop(lab.release, other, worker=False)
     t = lab.new("xcrash")
     lab.command(t, "start")
     group = lab.observe(t)
@@ -271,6 +274,9 @@ async def xcrash(lab):
     if properties(unit(t), "ActiveState")["ActiveState"] == "failed":
         ctl("reset-failed", unit(t))
     lab.stopped(t)
+    require(verify_desktop(lab.release, other, worker=False) == sibling, "another display changed")
+    lab.command(other, "shot")
+    lab.stop(other)
 
 
 async def reaping(lab):

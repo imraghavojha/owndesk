@@ -90,6 +90,7 @@ reclaim_display() {
     pid=$(cat -- "$lock" 2>/dev/null) || return 0
     [[ $pid =~ ^[[:blank:]]*([1-9][0-9]{0,9})[[:blank:]]*$ ]] || return 0
     pid=${BASH_REMATCH[1]}
+    [[ -z ${2:-} || $2 == "$pid" ]] || return 0
     [[ ! -d /proc/$pid ]] || return 0
     if [[ -e $socket || -L $socket ]]; then
         [[ -S $socket && ! -L $socket && -O $socket ]] || return 0
@@ -142,6 +143,7 @@ start_session() {
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
+    printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
     seed_config
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
@@ -244,6 +246,18 @@ stop_session() {
 }
 
 stop_session_post() {
+    local display pid
+    # A crash can skip X's normal unlink. While the unit still owns the
+    # reservation, clean only a stale lock naming the server we started.
+    if [[ -s $runtime/display-reservation && -s $runtime/xpid ]]; then
+        read -r display < "$runtime/display-reservation"
+        read -r pid < "$runtime/xpid"
+        if [[ $display =~ ^:[2-9][0-9]$ && $pid =~ ^[1-9][0-9]*$ && -f /tmp/.X${display#:}-lock ]]; then
+            (
+                flock -x 9 && reclaim_display "${display#:}" "$pid"
+            ) 9>"$manager_runtime/agent-desktop-displays.lock" || log "Could not reclaim $display."
+        fi
+    fi
     touch -c -- "$data"
     unmount_document_portal || true
     exec python3 "$lib_dir/stop-clean.py" "$token"
