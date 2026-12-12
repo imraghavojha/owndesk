@@ -14,7 +14,6 @@ case $1 in
     fast)
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
-
         ;;
     installed|isolation|profiles)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
@@ -26,6 +25,16 @@ case $1 in
             cmp "$file" "$release/$file"
         done
         systemctl --user is-active agent-desktop-reaper.timer
+        summary() {
+            systemctl --user list-units --no-legend --plain 'agent-desktop@*.service' 'agent-desktop-handoff@*.service' |
+                awk '{print "unit", $2, $3, $4}' | sort | uniq -c
+            systemctl --user show -p Result -p ExecMainStatus -p ExecMainCode 'agent-desktop@*.service' |
+                sort | uniq -c
+            journalctl --user --since=-20min --no-pager -o cat |
+                grep -oE 'Failed with result .[a-z-]+.|Failed to start Persistent agent|Killing remaining desktop process|Leaving ambiguous desktop process|status=[0-9]+/[A-Z]+|timed out|Service hold-off|Core dumped|Out of memory' |
+                sort | uniq -c || :
+        }
+        trap summary ERR
         if [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             python3 tests/verify/check.py tests/e2e.sh "$release"

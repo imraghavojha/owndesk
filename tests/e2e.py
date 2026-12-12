@@ -42,7 +42,9 @@ def type_in_viewer(url):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel="chrome", headless=True)
+        # Use the same packaged Chrome as the X11 side. Keep the observer independent of GUI variables.
+        env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "XDG_RUNTIME_DIR") if k in os.environ}
+        browser = playwright.chromium.launch(channel="chrome", headless=True, env=env, chromium_sandbox=True)
         page = browser.new_page(viewport={"width": 1300, "height": 900})
         page.goto(url)
         canvas = page.locator("canvas").first

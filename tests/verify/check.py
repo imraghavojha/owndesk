@@ -4,10 +4,18 @@ import re
 import subprocess
 import sys
 
+diagnostics = ("EACCES", "Permission denied", "doesn't exist", "not found", "Missing X server",
+               "No usable sandbox", "TargetClosedError", "TimeoutError", "Target page", "ENOENT",
+               "SIGTRAP", "SIGSEGV", "SIGABRT", "SIGKILL", "SIGILL", "SIGSYS", "Cannot create",
+               "user data directory", "crashpad", "Failed to launch", "BrowserType.launch",
+               "executable", "Failed to move", "zygote", "Failed to connect to bus", "No space",
+               "Operation not permitted", "resource temporarily unavailable")
+detected = set()
 passed = skipped = 0
 with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                       text=True, errors="replace") as child:
     for line in child.stdout:
+        detected.update(tag for tag in diagnostics if tag.casefold() in line.casefold())
         if re.fullmatch(r"(?:SAFE|PASS) [a-z0-9._-]+(?: [a-z_]+=[0-9.]+)+\n", line):
             print(line.strip(), flush=True)
         if line.startswith("PASS "):
@@ -22,5 +30,6 @@ with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.ST
         elif match := re.match(r"[ |+]*([a-zA-Z]+(?:Error|Exception|Expired)):", line):
             print(match[1], flush=True)
 if child.returncode or skipped or not passed:
+    print("Diagnostic categories", sorted(detected))
     sys.exit(f"Installed suite failed (exit {child.returncode}, completed {passed}, skipped {skipped})")
 print(f"PASS installed suite, {passed} checks, no skips")
