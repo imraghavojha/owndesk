@@ -116,6 +116,10 @@ async def idle(lab, threads, groups):
     duration = time.monotonic() - start
     after = meter.snapshot(threads, groups)
     after["pre_idle_peak_bytes"] = before["slice_peak_bytes"]
+    # All direct processes started during this sample. Track their live thread
+    # costs and completed helpers separately from user.slice, including settling.
+    after["direct_pre_idle_cpu_s"] = meter.interval(
+        meter.Snapshot(host=before["host"]), before, 0, 0)["direct_cpu_s"]
     return after, meter.interval(before, after, end - cpu, duration)
 
 
@@ -135,6 +139,8 @@ async def queued(lab, retiring):
         result = dict(queue_ms=elapsed(start), free_to_ready_ms=elapsed(free), first_stop_ms=(free-begin)*1000)
         require(proc.returncode == 0 and is_active(thread), "no queued desktop")
         verify_desktop(lab.release, thread, worker=False)
+        since = properties(unit(thread), "InactiveExitTimestampMonotonic")["InactiveExitTimestampMonotonic"]
+        result["before_activation_ms"] = int(since)/1000 - start*1000
         lab.stop(thread)
         lab.stopped(retiring)
         return result
@@ -150,6 +156,7 @@ async def sample(lab, threads, mode, returning, row):
     row.update(count=count, mode=mode, returning=returning, disk_before=meter.disk(threads),
                host_before=meter.memory(), phase="start", starts=[])
     lab.event(mode, count=count, returning=int(returning))
+    row["slice_before"] = meter.slice_memory()
     meter.counters()  # sample boundary, reset this observer's slice peak
     started = time.monotonic()
     initial_cpu = meter.cpu()
@@ -215,6 +222,7 @@ async def sample(lab, threads, mode, returning, row):
         times.append(elapsed(start))
         lab.stopped(t)
     row.update(stop_ms=times, teardown_cpu_s=meter.cpu()-teardown_cpu, disk_after=meter.disk(threads),
+               slice_after=meter.slice_memory(),
                teardown_peak_bytes=meter.counters()["slice_peak_bytes"], host_after=meter.memory(), phase="done")
     lab.event("sample-ok", cold_ms=round(row["starts"][0]["cold_ms"]), stop_ms=round(times[-1]))
 

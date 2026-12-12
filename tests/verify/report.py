@@ -124,8 +124,14 @@ def values(row):
             peaks.append(snap.get("slice_peak_bytes"))
             if label != "post":
                 peaks.append(snap.get("pre_idle_peak_bytes"))
+    if "direct_pre_idle_cpu_s" in row["settled"]:
+        add("direct_pre_idle_cpu_s", row["settled"]["direct_pre_idle_cpu_s"])
     if all(peak is not None for peak in peaks):
         add("slice_peak_mib", max(peaks)/MIB)
+        if "slice_before" in row:
+            for key, value in row["slice_before"].items():
+                add("slice_before_" + key + "_mib", value/MIB)
+            add("slice_peak_growth_mib", (max(peaks)-row["slice_before"]["current"])/MIB)
     for service in row["service"]:
         add("service_peak_mib", service["peak_bytes"]/MIB)
         add("service_cpu_s", service["cpu_us"]/1e6)

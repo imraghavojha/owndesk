@@ -28,6 +28,12 @@ def memory():
             "some_us": int(psi[0].split("total=")[-1]), "full_us": int(psi[1].split("total=")[-1])}
 
 
+def slice_memory():
+    stat = fields(SLICE / "memory.stat")
+    return dict(current=int((SLICE / "memory.current").read_text()),
+                anon=stat["anon"], file=stat["file"], kernel=stat["kernel"])
+
+
 def cpu():
     # User slice includes short lived CLI helpers, the user manager and processes moving cgroups.
     # Exclude only this controller's own CPU, never MCP-side children.
