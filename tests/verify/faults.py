@@ -682,10 +682,35 @@ log(len(crashes))
     lab.stop(t)
 
 
+async def page_cleanup(lab):
+    """Keep references and callbacks usable when the viewer closes Chrome."""
+    t = lab.new("cleanup")
+    async with lab.connect(t) as session:
+        await lab.ask(session, """saved = browser()
+closed = []
+saved.on('close', lambda tab: closed.append(tab))
+assert 'chrome' in windows().splitlines()[0].lower()""")
+        verify_desktop(lab.release, t, chrome=True)
+        group = lab.observe(t)
+        link = DATA / token(t) / "chrome" / "SingletonLock"
+        pid = int(link.readlink().name.rsplit("-", 1)[-1])
+        require(pid in pids(group), "wrong Chrome")
+        await lab.ask(session, "pyautogui.hotkey('alt', 'f4')")
+        await until(lambda: state(pid) is None and not os.path.lexists(link), timeout=15)
+        # Cleanup after an external close is idempotent. Shutting down
+        # Playwright early loses either this call or the close callback.
+        require(await lab.ask(session, """saved.close()
+log(saved.is_closed(), closed == [saved])""") == "True True", "lost Page cleanup")
+        require(await lab.ask(session, "fresh = browser(); log(fresh is not saved and not fresh.is_closed())")
+                == "True", "reopen")
+        verify_desktop(lab.release, t, chrome=True)
+    lab.stop(t)
+
+
 async def test(lab):
     failures = []
     for scenario in (focus, worker_exit, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
-                     calc, calc_import, calc_saved, tabs):
+                     calc, calc_import, calc_saved, tabs, page_cleanup):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
