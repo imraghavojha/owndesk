@@ -1,0 +1,14 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.press('enter')",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [],
+    "done": true
+  }
+}
