@@ -245,22 +245,34 @@ async def test(lab):
     revision, arm, repeat, plan = sys.argv[2:6]
     require(len(os.sched_getaffinity(0)) == 2, "expected two CPUs")
     runner = environment()
+    async def record(threads, mode, returning, trial=None):
+        row = dict(revision=revision, arm=arm, repeat=int(repeat), settle_s=SETTLE, idle_s=IDLE,
+                   hz=meter.TICKS, cores=runner["cores"], runner=runner, plan=plan, success=False)
+        if trial:
+            row["trial"] = trial
+        try:
+            await sample(lab, threads, mode, returning, row)
+            row["success"] = True
+        except BaseException as exc:
+            from lab import leaves
+            row.update(failures=[type(f).__name__ for f in leaves(exc)], failed_at_ms=elapsed(lab.start))
+            raise
+        finally:
+            with (RESULTS / "metrics.jsonl").open("a") as log:
+                print(json.dumps(row, separators=(",", ":")), file=log)
+
+    if plan == "study":
+        from study import setting, trials
+        for name, mode in trials(arm, int(repeat)):
+            with setting(name):
+                await record([lab.new("perf")], mode, False, name)
+        return
+
     for n in [1, 2, 4] if plan == "compare" else [1]:
         for mode in ("bare", "idle", "native", "chrome"):
             threads = [lab.new("perf") for _ in range(n)]
             for returning in ([False, True] if mode != "bare" or plan == "compare" else [False]):
-                row = dict(revision=revision, arm=arm, repeat=int(repeat), settle_s=SETTLE, idle_s=IDLE,
-                           hz=meter.TICKS, cores=runner["cores"], runner=runner, plan=plan, success=False)
-                try:
-                    await sample(lab, threads, mode, returning, row)
-                    row["success"] = True
-                except BaseException as exc:
-                    from lab import leaves
-                    row.update(failures=[type(f).__name__ for f in leaves(exc)], failed_at_ms=elapsed(lab.start))
-                    raise
-                finally:
-                    with (RESULTS / "metrics.jsonl").open("a") as log:
-                        print(json.dumps(row, separators=(",", ":")), file=log)
+                await record(threads, mode, returning)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
     echo 'Refusing to use an existing account. Start on a fresh VM.' >&2
     exit 1
 fi
-case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile) ;; *) exit 2 ;; esac
+case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile|study) ;; *) exit 2 ;; esac
 order=${4:-original}
 [[ $order == original || $order == candidate ]]
 task=${2:-suite}
@@ -70,7 +70,7 @@ UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
 case ${1:-installed} in
-    baseline|pair|compare|profile)
+    baseline|pair|compare|profile|study)
         cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
         sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
         sudo /usr/bin/python3 -I "$checkout/tests/verify/observe.py" || result=$? ;;

@@ -55,7 +55,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile)
+    installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile|study)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         summary() {
@@ -69,7 +69,7 @@ case $1 in
         }
         trap summary ERR
         case $1 in
-            baseline|pair|compare|profile) measure "$1"; exit ;;
+            baseline|pair|compare|profile|study) measure "$1"; exit ;;
         esac
         select_release "$PWD"
         run_check() {
