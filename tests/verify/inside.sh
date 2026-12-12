@@ -2,7 +2,10 @@
 set -euo pipefail
 [[ $(id -un) == odverify && $HOME == /home/odverify && $(git rev-parse HEAD) == "$2" ]]
 [[ $(cat /proc/self/cgroup) == *"/user@$UID.service/"* && ! -e $HOME/.local/share/agent-desktop ]]
-systemctl --user show -p Version
+id
+cat /proc/self/cgroup
+stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"
+SYSTEMD_LOG_LEVEL=debug systemctl --user show -p Version
 printf 'SHA %s on %s, %s CPUs\n' "$2" "$(uname -r)" "$(nproc)"
 grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo

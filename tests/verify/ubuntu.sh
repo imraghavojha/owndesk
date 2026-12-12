@@ -47,7 +47,7 @@ case ${1:-installed} in fast|installed) ;; *) exit 2 ;; esac
 [Service]
 Type=oneshot
 WorkingDirectory=$home/src
-Environment=LANG=C.UTF-8
+Environment=LANG=C.UTF-8 PATH=/usr/bin:/bin HOME=$home XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
 ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision
 StandardOutput=append:$home/verify.log
 StandardError=inherit
