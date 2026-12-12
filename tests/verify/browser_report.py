@@ -11,7 +11,7 @@ import sys
 from report import DIRECT, ORIGINAL, require, stats, validate_snapshot
 
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
-PLANS = {"web": ((1, 2, 4), 4, 0), "pressure": ((2,), 16, 0), "endurance": ((2,), 97, 20)}
+PLANS = {"web": ((2,), 97, 0), "pressure": ((2,), 16, 0), "endurance": ((2,), 97, 20)}
 HIGH = 840 << 20
 
 
