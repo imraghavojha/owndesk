@@ -1,0 +1,40 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.press('esc')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [],
+    "done": true
+  },
+  "form": {
+    "calls": [
+      "page.get_by_role('button',name='Submit order').click()",
+      "log(page.locator('body').aria_snapshot())"
+    ],
+    "done": true
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox',name='Receipt').press('Control+a')",
+      "page.get_by_role('textbox',name='Receipt').press('Control+c')",
+      "log(launch('mousepad','@doc@'))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.write('Revisi', interval=0.015)"
+    ],
+    "done": false
+  }
+}
