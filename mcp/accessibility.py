@@ -19,6 +19,9 @@ def connect():
         None, GLib.VariantType.new("(s)"), Gio.DBusCallFlags.NONE, 200, None,
     ).unpack()
     os.environ["AT_SPI_BUS_ADDRESS"] = address
+    # The client reads a bounded subtree once. Don't request every
+    # accessible object in each application on a new connection.
+    os.environ["ATSPI_NO_CACHE"] = "1"
     Atspi.set_timeout(120, 120)
     Atspi.init()
     return Atspi.get_desktop(0)
