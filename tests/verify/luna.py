@@ -34,7 +34,7 @@ class Player:
         self.pending = asyncio.Queue()
         self.response = asyncio.Queue()
         self.row = dict(revision=sys.argv[2], arm=sys.argv[3], live=LIVE, task=task, seed=SEED,
-                        success=False, calls=0, actions=0, retries=0, errors=0, tool_ms=[], rounds=0)
+                        success=False, calls=0, actions=0, retries=0, errors=0, tool_ms=[], rounds=0, ui_timeouts=0, recovery_dialogs=0)
 
     async def drive(self, driver, task, path, fields, items, lines, x, y):
         saved = False
@@ -63,6 +63,8 @@ class Player:
                 text = "Tool error. Read the window and controls." if reply.isError else redact(
                     "".join(x.text for x in reply.content), path, driver)
                 row["errors"] += int(bool(reply.isError))
+                row["ui_timeouts"] += int("The accessibility tree timed out." in text)
+                row["recovery_dialogs"] += int("Document Recovery" in text)
                 if task in ("unicode", "recovery") and not saved:
                     saved = path.read_text().splitlines() == [lines[0], "replace me"]
                     if saved and task == "recovery":
@@ -72,6 +74,8 @@ class Player:
                 if reply.isError:
                     break
             if request["done"]:
+                row["ui_timeouts"] += int("The accessibility tree timed out." in text)
+                row["recovery_dialogs"] += int("Document Recovery" in text)
                 if task in ("unicode", "recovery") and not saved:
                     raise grade.Wrong("no draft")
                 return
@@ -80,7 +84,12 @@ class Player:
     async def run(self, lab, task):
         start = time.monotonic()
         try:
-            with fixtures.form() as site:
+            # A player can copy a receipt or type its visible value. Keep it
+            # the same for the exact-call replay in this VM only.
+            receipt = HOME / f"fixture-{task}"
+            with fixtures.form(None if LIVE else receipt.read_text()) as site:
+                if LIVE:
+                    receipt.write_text(site[2])
                 await case(lab, task, SEED, site, player=self)
             self.row["success"] = True
         except Exception as exc:

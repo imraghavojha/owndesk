@@ -8,9 +8,12 @@ from zipfile import ZipFile
 
 
 @contextmanager
-def form():
+def form(receipt=None):
     records = []
-    receipt = secrets.token_hex(6)
+    if receipt is None:
+        receipt = secrets.token_hex(6)
+    if len(receipt) != 12 or receipt != bytes.fromhex(receipt).hex():
+        raise ValueError("invalid synthetic receipt")
 
     class Handler(BaseHTTPRequestHandler):
         def page(self, html):
