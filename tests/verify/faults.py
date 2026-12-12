@@ -142,6 +142,39 @@ log(json.dumps([ms, value == expected, value == 'previous', restored,
     require(not failures, "incorrect or repeated browser paste")
 
 
+async def worker_exit(lab):
+    """Kill an idle worker after an input batch. Observe the same X server directly."""
+    from Xlib import X
+
+    t = lab.new("gesture")
+    async with lab.connect(t) as session:
+        await lab.ask(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        display, _ = verify_desktop(lab.release, t)
+        with patch.dict(os.environ, XAUTHORITY=str(runtime(t) / "Xauthority")):
+            observer = Display(display)
+        with closing(observer):
+            def held():
+                button = observer.screen().root.query_pointer().mask & X.Button1Mask
+                return any(observer.query_keymap()), bool(button)
+
+            require(held() == (True, True), "no interrupted gesture")
+            await lab.interrupt(t)
+            result = await lab.ask(session, "log('ready')")
+            key, button = held()
+            lab.event("agent-gesture", key=int(key), button=int(button))
+            require(held() == (False, False) and "reset" in result and result.endswith("ready"),
+                    "worker death left stuck input")
+            lab.command(t, "handoff", "synthetic")
+            try:
+                with viewer_input(observer) as active:
+                    await lab.interrupt(t)
+                    require("release" in await lab.ask(session, "log(1)", error=True), "lost takeover")
+                    require(active() == (True, True), "worker death released viewer input")
+            finally:
+                lab.command(t, "release")
+    lab.stop(t)
+
+
 async def viewer_timeout(lab):
     """A deadline that expires before the guard must leave takeover input alone."""
     t = lab.new("viewer")
@@ -625,7 +658,7 @@ log(len(crashes))
 
 async def test(lab):
     failures = []
-    for scenario in (focus, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
+    for scenario in (focus, worker_exit, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
                      calc, calc_import, calc_saved, tabs):
         lab.event(scenario.__name__)
         try:

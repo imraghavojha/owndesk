@@ -434,7 +434,15 @@ impl Server {
 
     fn lost(&mut self) {
         let started = self.current.as_ref().is_some_and(|r| r.started);
-        self.stop(started);
+        // An idle worker can die between a keyDown and the next batch.
+        // Only recover under our own batch lock. The recovery worker
+        // checks the original lease and human control again before X input.
+        let idle_lock = if self.current.is_none() {
+            self.lock("batch.lock", libc::LOCK_EX | libc::LOCK_NB).ok()
+        } else {
+            None
+        };
+        self.stop(self.current.is_some() || idle_lock.is_some());
         if let Some(active) = &mut self.current {
             if started {
                 self.notice = None;
