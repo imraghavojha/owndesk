@@ -40,7 +40,7 @@ async def test(lab):
                         # the default GTK probe from scratch on this display.
                         output = await lab.ask(session, f"""
 import json, os, re
-assert not {"LIBGL_ALWAYS_INDIRECT","GALLIUM_DRIVER","MESA_LOADER_DRIVER_OVERRIDE"} assert "LIBGL_ALWAYS_INDIRECT" not in os.environ os.environ.keys()
+assert not any(k in os.environ for k in ("LIBGL_ALWAYS_INDIRECT","GALLIUM_DRIVER","MESA_LOADER_DRIVER_OVERRIDE"))
 def visuals():
     text = subprocess.check_output(["xprop","-root","GDK_VISUALS"], text=True)
     return list(map(int,re.findall('[0-9]+',text.partition('=')[2])))
