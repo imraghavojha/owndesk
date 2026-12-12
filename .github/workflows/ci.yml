@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, tasks, faults, soak, extended, all, baseline, pair, compare, profile, study, web, pressure, endurance, first]
+        options: [installed, isolation, profiles, gui, tasks, faults, soak, extended, all, baseline, pair, compare, profile, study, web, pressure, endurance, first, apps]
         default: installed
         required: true
       order:
@@ -47,7 +47,7 @@ jobs:
             inputs.suite == 'extended' && '["extended","faults"]' ||
             format('["{0}"]', inputs.suite)) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (matrix.suite == 'compare' || matrix.suite == 'endurance') && 120 || matrix.suite == 'web' && 55 || matrix.suite == 'profile' && 30 || (matrix.suite == 'first' || matrix.suite == 'pair' || matrix.suite == 'study' || matrix.suite == 'extended' || matrix.suite == 'tasks') && 45 || 18 }}
+    timeout-minutes: ${{ (matrix.suite == 'compare' || matrix.suite == 'endurance') && 120 || matrix.suite == 'web' && 55 || matrix.suite == 'profile' && 30 || (matrix.suite == 'apps' || matrix.suite == 'first' || matrix.suite == 'pair' || matrix.suite == 'study' || matrix.suite == 'extended' || matrix.suite == 'tasks') && 45 || 18 }}
     steps:
       - uses: actions/checkout@v6
         with:
