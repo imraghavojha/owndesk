@@ -108,10 +108,33 @@ class Pool:
 
 def check(events, counts, driver=None):
     world = Pool()
+    generations = {}
     for event in events:
+        target = None if event.startswith("+") else int(event[0])
+        deadline = world.queue.get(target)
+        was = world.live.get(target)
+        disconnected = was and was.human and not was.listener
         old = {i: (d.generation, d.lease, d.busy, d.human) for i, d in world.live.items()}
         outcome = world.step(event)
         counts[outcome] += 1
+        if outcome == "new":
+            fresh = world.live[target]
+            if target in generations:
+                assert fresh.generation > generations[target], "restarted the previous generation"
+                assert not (fresh.human or fresh.busy or fresh.listener), "inherited old control"
+                counts["restarted"] += 1
+            generations[target] = fresh.generation
+        if outcome == "taken" and disconnected:
+            assert world.live[target].listener, "reattachment did not restore the listener"
+            counts["reattached"] += 1
+        if event.endswith("poll") and deadline is not None:
+            if world.now >= deadline:
+                assert outcome == "expired" and target not in world.queue, "expired caller was admitted"
+            elif outcome in ("new", "reuse"):
+                assert target not in world.queue, "duplicate queue admission"
+                counts["admitted"] += 1
+            else:
+                assert outcome == "queued" and world.queue[target] == deadline, "lost wait deadline"
         assert len(world.live) <= 2, "over capacity"
         assert all(not (d.human and d.busy) and (d.human or not d.listener)
                    for d in world.live.values()), "simultaneous control"
@@ -210,7 +233,8 @@ def main():
     if args.fault:
         p.error("planted fault survived this replay")
     if args.count >= 100_000 and not args.events:
-        for outcome in ("evicted", "rejected", "blocked", "queued", "expired", "cleaned", "timeout", "released"):
+        for outcome in ("evicted", "rejected", "blocked", "queued", "expired", "cleaned", "timeout", "released",
+                        "admitted", "restarted", "reattached"):
             assert counts[outcome] > 0, outcome
     print(f"PASS {'CLI differential' if args.cli else 'simulation'} sequences={args.count} "
           f"first_seed={args.seed} {dict(sorted(counts.items()))}", flush=True)

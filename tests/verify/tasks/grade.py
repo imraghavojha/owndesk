@@ -52,9 +52,14 @@ def sheet(path):
         cells = []
         for item in row.findall(table + "table-cell"):
             number = item.get(office + "value")
+            # Quantities, rates and computed amounts must be real spreadsheet numbers.
+            if number is not None:
+                need(item.get(office + "value-type") == "float")
             value = number if number is not None else "".join(item.itertext())
             # Keep reference syntax intact. Punctuation inside a number is significant.
             formula = item.get(table + "formula", "").upper()
+            if formula or value.isdecimal():
+                need(number is not None)
             cell = Cell(value, formula)
             cells.extend([cell] * min(8, int(item.get(table + "number-columns-repeated", "1"))))
         while cells and cells[-1] == Cell("", ""):
@@ -79,7 +84,7 @@ def cells(rows, items):
     for n, row in enumerate(rows[1:-1], 2):
         need(row[-1].formula == f"OF:=[.B{n}]*[.C{n}]")
     need(rows[-1][-1].formula == f"OF:=SUM([.D2:.D{len(items)+1}])")
-    need(not any(c.formula for row in rows for c in row[:-1]))
+    need(not rows[0][-1].formula and not any(c.formula for row in rows for c in row[:-1]))
 
 
 def visible(words, pixels, expected):
@@ -93,7 +98,8 @@ def visible(words, pixels, expected):
             rows.append([])
         rows[-1].append((word, (left, top, right, bottom)))
         ink = pixels.crop((left, top, right, bottom)).histogram()
-        need(sum(ink[:170]) >= 8 * len(word))
+        # A hidden text layer can also sit under a filled rectangle.
+        need(8 * len(word) <= sum(ink[:170]) <= .8 * sum(ink))
     for row in rows:
         row.sort(key=lambda item: item[1][0])
         need(all(a[1][2] < b[1][0] for a, b in zip(row, row[1:])))
@@ -139,6 +145,12 @@ def challenge_office(rows, words, pixels, items):
     wrong[-1] = rows[-1]
     wrong[1][-1] = Cell(rows[1][-1].value, "OF:=[.B2]*[.C3]")
     reject(cells, wrong, items)
+    wrong = [r.copy() for r in rows]
+    wrong[0][-1] = Cell("cost", 'OF:="amount"')
+    reject(cells, wrong, items)
     expected = expected_sheet(items)
     reject(visible, words, Image.new("L", pixels.size, "white"), expected)
+    blocked = pixels.copy()
+    blocked.paste(0, next(rect for w, rect in words if w == "total"))
+    reject(visible, words, blocked, expected)
     reject(visible, [(("981" if w == "total" else w), rect) for w, rect in words], pixels, expected)
