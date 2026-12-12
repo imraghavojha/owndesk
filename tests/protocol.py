@@ -282,7 +282,23 @@ log('sampled')""")
         block, = await call(session, "log('value' in globals())")
         assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
         assert held() == (False, False), "interrupted gesture survived worker death"
+
+        # Another batch owns the display. Losing this idle worker must
+        # not send releases into an unrelated gesture.
         block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+        with open(client_lock.with_name("batch.lock"), "rb") as other, viewer_input(observer) as active:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            os.kill(pid, signal.SIGKILL)
+            for _ in range(100):
+                if gone(pid):
+                    break
+                await asyncio.sleep(.01)
+            await session.send_ping()
+            assert gone(pid) and active() == (True, True)
+        block, = await call(session, "import os; log(os.getpid())")
+        assert "variables were reset" in block.text
+        block, = await call(session, "log(os.getpid())")
         pid = int(block.text)
     for _ in range(100):
         if gone(pid):
