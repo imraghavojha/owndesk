@@ -18,8 +18,9 @@ def read_process(pid):
     stat = (root / "stat").read_bytes().rsplit(b") ", 1)[1].split()
     if stat[0] in (b"Z", b"X"):
         return None
-    pss = next(int(line.split()[1]) for line in (root / "smaps_rollup").read_text().splitlines()
-               if line.startswith("Pss:"))
+    memory = {line.split()[0]: int(line.split()[1]) for line in (root / "smaps_rollup").read_text().splitlines()
+              if line.startswith(("Pss:", "Pss_Anon:", "Pss_File:", "Pss_Shmem:", "SwapPss:"))}
+    pss = memory.pop("Pss:")
     tasks = {}
     for task in (root / "task").iterdir():
         try:
@@ -29,7 +30,7 @@ def read_process(pid):
         except (FileNotFoundError, ProcessLookupError):
             continue
     # schedstat covers live threads. cutime/cstime adds CPU of waited-for helpers.
-    return [int(stat[1]), int(stat[19]), pss, int(stat[13]) + int(stat[14]), tasks]
+    return [int(stat[1]), int(stat[19]), pss, int(stat[13]) + int(stat[14]), tasks, memory]
 
 
 def snapshot(group):
@@ -46,7 +47,7 @@ def snapshot(group):
                     rows[pid] = row
             except (FileNotFoundError, ProcessLookupError):
                 counts["vanished"] += 1
-            except (PermissionError, StopIteration):
+            except (PermissionError, KeyError):
                 counts["unreadable"] += 1
     return {"rows": rows, **counts}
 

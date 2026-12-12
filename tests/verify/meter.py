@@ -2,6 +2,7 @@
 from collections import Counter
 import json
 import os
+import re
 from pathlib import Path
 import socket
 import time
@@ -83,6 +84,17 @@ def role(pid, args):
     return "other"
 
 
+def chrome_kind(args):
+    # Some Linux processes flatten their argv into one space-delimited title.
+    if args and "crashpad" in args[0].split(" ", 1)[0]:
+        return "crashpad"
+    match = re.search(r"(?:^| )--type=([a-z-]+)(?: |$)", " ".join(args))
+    if not match:
+        return "browser"
+    kind = match[1]
+    return kind if kind in ("gpu-process", "renderer", "utility", "zygote") else "other"
+
+
 class Snapshot(dict):
     """Serialize aggregates only. Retain process identities in memory for accurate deltas."""
     def __init__(self, **values):
@@ -110,10 +122,13 @@ def snapshot(threads, groups):
         listener = groups[i].parent / f"agent-desktop-handoff@{token(thread)}.service"
         if listener.exists():
             where.update({pid: i for pid in pids(listener)})
-    roles = {}
+    roles, chrome = {}, {}
     for pid in rows:
         try:
-            roles[pid] = role(pid, argv(pid))
+            args = argv(pid)
+            roles[pid] = role(pid, args)
+            if roles[pid] == "chrome":
+                chrome[pid] = chrome_kind(args)
         except (FileNotFoundError, ProcessLookupError):
             continue
     for pid, kind in roles.items():
@@ -123,10 +138,10 @@ def snapshot(threads, groups):
             where[parent] = where[pid]
     totals = [Counter() for _ in threads]
     by_role, counts = Counter(), Counter()
-    result = Snapshot(pss_kib=by_role, processes=counts, desktops=totals, host=memory(),
+    result = Snapshot(breakdown={}, pss_kib=by_role, processes=counts, desktops=totals, host=memory(),
                       vanished=saved.get("vanished", 0), slice_peak_bytes=saved["slice_peak_bytes"])
     for pid, kind in roles.items():
-        _, born, pss, child_ticks, tasks = rows[pid]
+        _, born, pss, child_ticks, tasks, portions = rows[pid]
         if pid in where:
             totals[where[pid]][kind] += pss
         else:
@@ -136,6 +151,10 @@ def snapshot(threads, groups):
             if pid in harness:
                 continue
             kind = "shared"
+        label = "chrome." + chrome[pid] if kind == "chrome" else kind
+        detail = result["breakdown"].setdefault(label, Counter())
+        detail.update(portions)
+        detail.update(count=1, kib=pss)
         by_role[kind] += pss
         counts[kind] += 1
         for tid, (created, ns, dispatches) in tasks.items():

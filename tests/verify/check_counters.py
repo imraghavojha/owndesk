@@ -26,11 +26,16 @@ assert diff["direct_cpu_s"] == 2/TICKS + .0000005
 assert diff["app_cpu_s"] == .0015 and diff["cpu_s"] == .08
 assert diff["schedules"] == {"worker": 3, "chrome": 1}
 assert diff["exited_threads"] == 1 and diff["host_change"] == {"some_us": 1}
+assert meter.chrome_kind(["/opt/google/chrome/chrome --type=renderer --foo"]) == "renderer"
+assert meter.chrome_kind(["chrome", "--type=gpu-process"]) == "gpu-process"
+assert meter.chrome_kind(["chrome", "--type=unknown"]) == "other"
+assert meter.chrome_kind(["chrome_crashpad_handler"]) == "crashpad"
+assert meter.chrome_kind(["chrome", "--user-data-dir=/tmp/profile"]) == "browser"
 print("PASS synthetic scheduling and CPU counter deltas")
 
 # A detached browser helper in the controller cgroup must not be discounted
 # as test overhead. The real controller's own Python interpreter is excluded.
-data = dict(rows={"7": [1, 2, 4096, 0, {}]}, slice_peak_bytes=4096)
+data = dict(rows={"7": [1, 2, 4096, 0, {}, {}]}, slice_peak_bytes=4096)
 with (patch.object(meter, "counters", return_value=data),
       patch.object(meter, "pids", return_value={7}),
       patch.object(meter, "memory", return_value={}),
