@@ -197,6 +197,9 @@ async def sample(lab, threads, mode, returning, row):
             post = meter.snapshot(threads, groups)
             row["post"] = post
             row["trace"] = meter.interval(snap, post, trace_cpu, seconds)
+        if mode == "chrome" and row["plan"] == "study":
+            from study import forms
+            row["forms"] = await forms(lab, sessions[0], threads, groups, post)
         if mode == "native" and count == 1:
             row["phase"] = "handoff"
             start = time.monotonic()
