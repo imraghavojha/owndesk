@@ -428,6 +428,26 @@ def test_chrome_deadline():
         assert endpoint.call_count == 2
 
 
+def test_driver_options():
+    import worker
+
+    with patch.dict(os.environ), patch("playwright.sync_api.sync_playwright") as factory:
+        os.environ.pop("NODE_OPTIONS", None)
+        factory.return_value.start.side_effect = lambda: os.environ["NODE_OPTIONS"]
+        assert worker.start_playwright() == "--max-semi-space-size=2" and "NODE_OPTIONS" not in os.environ
+        factory.return_value.start.side_effect = RuntimeError("failed to launch")
+        try:
+            worker.start_playwright()
+        except RuntimeError:
+            assert "NODE_OPTIONS" not in os.environ
+        else:
+            raise AssertionError("failed driver start hidden")
+        factory.return_value.start.side_effect = lambda: os.environ["NODE_OPTIONS"]
+        for configured in ("", "--max-semi-space-size=8"):
+            os.environ["NODE_OPTIONS"] = configured
+            assert worker.start_playwright() == os.environ["NODE_OPTIONS"] == configured
+
+
 def test_output_cap():
     import worker
 
@@ -662,6 +682,7 @@ if __name__ == "__main__":
         asyncio.run(protocol(Path(work)))
         test_preferences(Path(work))
         test_chrome_deadline()
+        test_driver_options()
         test_output_cap()
         test_launch_wait()
         test_window_match()

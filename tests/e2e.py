@@ -70,7 +70,9 @@ async def initialize(session, index):
     html = f"<title>{token}</title><body style='background:{color}'><input autofocus><br><textarea></textarea>"
     code = f"""import os, subprocess
 from pathlib import Path
+options = os.environ.get("NODE_OPTIONS")
 page = browser()
+assert os.environ.get("NODE_OPTIONS") == options
 page.goto({'data:text/html,' + html!r})
 page.bring_to_front()
 assert {token!r} in windows().splitlines()[0]
@@ -99,7 +101,7 @@ async def run(work):
     assert executable and Path(executable[1]).samefile(release / "bin/agent-desktop"), "Select the installed units first."
     assert not any(p.exists() for p in profiles + states)
     try:
-        async with client(server, ids[1]) as b:
+        async with client(server, ids[1], NODE_OPTIONS="--max-semi-space-size=4") as b:
             async with client(server, ids[0]) as a:
                 for session in (a, b):
                     assert [t.name for t in (await session.list_tools()).tools] == ["python"]

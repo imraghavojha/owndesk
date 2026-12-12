@@ -15,7 +15,7 @@ TRIALS = {
     "plugin-scan": {"PYDANTIC_DISABLE_PLUGINS": "__all__"},
     "node-small": {"NODE_OPTIONS": "--max-semi-space-size=1"},
     "node-medium": {"NODE_OPTIONS": "--max-semi-space-size=4"},
-    "node-nursery": {"NODE_OPTIONS": "--max-semi-space-size=2"},
+    "node-default": {"NODE_OPTIONS": ""},
 }
 
 

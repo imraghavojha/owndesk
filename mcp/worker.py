@@ -135,9 +135,23 @@ def chrome_endpoint():
         time.sleep(0.05)
 
 
+def start_playwright():
+    from playwright.sync_api import sync_playwright
+
+    # Playwright inherits the worker environment when it spawns its Node driver.
+    # Keep a smaller young generation local to that spawn. Respect caller options.
+    if "NODE_OPTIONS" in os.environ:
+        return sync_playwright().start()
+    os.environ["NODE_OPTIONS"] = "--max-semi-space-size=2"
+    try:
+        return sync_playwright().start()
+    finally:
+        os.environ.pop("NODE_OPTIONS", None)
+
+
 def browser():
     global playwright, chrome, page
-    from playwright.sync_api import Error, TimeoutError, sync_playwright
+    from playwright.sync_api import Error, TimeoutError
 
     for attempt in range(2):
         try:
@@ -145,7 +159,7 @@ def browser():
                 page = None
                 endpoint, ready = chrome_endpoint()
                 if playwright is None:
-                    playwright = sync_playwright().start()
+                    playwright = start_playwright()
                 if (remaining := ready - time.monotonic()) > 0:
                     time.sleep(remaining)
                 chrome = playwright.chromium.connect_over_cdp(
