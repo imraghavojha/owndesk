@@ -91,7 +91,7 @@ case $1 in
         }
         if [[ $1 == extended ]]; then
             python3 tests/verify/model.py --count 100000
-            python3 tests/verify/model.py --cli --count 20 --mutations
+            python3 tests/verify/model.py --cli --count 200 --mutations
             tests/e2e.sh "$release"
             run_check isolation
             run_check soak

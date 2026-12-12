@@ -232,7 +232,7 @@ def main():
             raise
     if args.fault:
         p.error("planted fault survived this replay")
-    if args.count >= 100_000 and not args.events:
+    if not args.events and (args.count >= 100_000 or (args.cli and args.seed == 0 and args.count >= 200)):
         for outcome in ("evicted", "rejected", "blocked", "queued", "expired", "cleaned", "timeout", "released",
                         "admitted", "restarted", "reattached"):
             assert counts[outcome] > 0, outcome

@@ -86,7 +86,7 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
             commands[pid] = argv(pid)
         except (FileNotFoundError, ProcessLookupError):
             continue
-    for app in ("Xtigervnc", "xfce4-session", "xfwm4", "xfce4-panel", "xfdesktop", "dbus-daemon"):
+    for app in ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfce4-panel", "xfdesktop", "dbus-daemon"):
         assert any(a and Path(a[0]).name == app and Path(f"/proc/{pid}/exe").samefile(f"/usr/bin/{app}")
                    for pid, a in commands.items()), f"wrong or missing {app} in service"
     for script in ("lib/session", "lib/apps.py", *(("mcp/worker.py",) if worker else ())):

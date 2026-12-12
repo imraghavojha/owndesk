@@ -41,7 +41,8 @@ def snapshot(mode, *, handoff=False, omit=None):
     processes = dict(dict.fromkeys(roles, 1), shared=1, dbus=3)
     if "chrome" in roles:
         processes["chrome"] = 10
-    return dict(desktops=[desktop], pss_kib=dict(desktop, shared=100), processes=processes)
+    return dict(desktops=[desktop], pss_kib=dict(desktop, shared=100), processes=processes,
+                slice_peak_bytes=1024000, pre_idle_peak_bytes=1024000)
 
 
 # Missing helpers or unassigned PSS must never look like a smaller footprint.
@@ -71,7 +72,8 @@ for i, arm in enumerate("BABA"):
                        success=True, phase="done", count=1, mode=mode, returning=returning,
                        cores=[0, 1], hz=100, idle_s=8, settle_s=6, runner=runner, idle=interval_reading,
                        starts=[dict(cold_ms=1000, activation_ms=500)], stop_ms=[1],
-                       service=[dict(events=dict(oom_kill=0))], settled=snapshot(mode),
+                       service=[dict(events=dict(oom_kill=0), peak_bytes=1024000)], settled=snapshot(mode),
+                       teardown_peak_bytes=1024000,
                        start_cpu_s=.5, teardown_cpu_s=.1)
             if mode != "bare":
                 row.update(timings=dict(warm_ms=[1]*6, view_ms=[2], windows_ms=[1], ui_ms=[1]),
@@ -85,6 +87,7 @@ with TemporaryDirectory() as folder:
     for example in (rows, rows[:-1], rows+[rows[0]], rows[:-1]+[dict(rows[-1], cores=[1, 2])],
                     rows[:-1]+[dict(rows[-1], post=snapshot("chrome", omit="launcher"))],
                     rows[:-1]+[dict(rows[-1], idle=dict(interval_reading, seconds=1))],
+                    rows[:-1]+[dict(rows[-1], teardown_peak_bytes=None)],
                     rows[:-1]+[dict(rows[-1], trace=dict(interval_reading, cpu_s=-.01))],
                     rows[:-1]+[dict(rows[-1], success=False, phase="trace", failures=["TimeoutError"])]):
         path.write_text("".join(json.dumps(row)+"\n" for row in example))

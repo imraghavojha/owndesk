@@ -88,9 +88,14 @@ def read_run(path):
         require(len(row["starts"]) == len(row["stop_ms"]) == len(row["settled"]["desktops"])
                 == len(row["service"]) == n, "wrong desktop count")
         require(all(not s["events"]["oom_kill"] for s in row["service"]), "OOM kill")
+        require(all(s["peak_bytes"] > 0 for s in row["service"]), "missing service peak")
+        require((row.get("teardown_peak_bytes") or 0) > 0, "unsupported slice peak reset")
         for label in ("settled", "post", "handoff"):
             if label in row:
                 validate_snapshot(row[label], n, mode, handoff=label == "handoff")
+                require((row[label].get("slice_peak_bytes") or 0) > 0, "missing slice peak")
+                if label != "post":
+                    require((row[label].get("pre_idle_peak_bytes") or 0) > 0, "missing startup peak")
         require(row["idle"]["seconds"] >= row["idle_s"], "short idle observation")
         require(all(t["cold_ms"] >= t["activation_ms"] > 0 for t in row["starts"]), "implausible start")
         require(all(t > 0 for t in row["stop_ms"]), "missing stop")
@@ -230,8 +235,6 @@ def main():
     if args.metric:
         require(set(args.metric) <= {k[-1] for k in data}, "unsupported or unknown metric")
     print(f"{len(args.runs)} complete {plan} runs, A={ORIGINAL}, B={revision}, 0 failed samples", file=sys.stderr)
-    if not any(k[-1] == "slice_peak_mib" for k in data):
-        print("UNSUPPORTED user-slice peak reset. Only per-unit peaks available.", file=sys.stderr)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     if args.csv:
         writer.writerow(["candidate", "count", "mode", "profile", "metric", "arm",
