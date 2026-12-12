@@ -46,7 +46,12 @@ userctl() {
             echo fixture > "$runtime/Xauthority"
             echo "$serial" > "$file" ;;
         show)
-            if [[ $* == *'-p Job'* ]]; then
+            if [[ $* == *'-p Id '* ]]; then
+                printf 'Id=%s\\n' "$unit"
+                userctl show -p ActiveState -p Job "$unit"
+                printf '\\nId=%s\\n' "$handoff_unit"
+                userctl show -p ActiveState -p Job "$handoff_unit"
+            elif [[ $* == *'-p Job'* ]]; then
                 printf 'ActiveState=%s\\nJob=\\nInvocationID=fixed\\n' "$status"
             elif [[ $* == *'-p InvocationID'* ]]; then echo fixed
             else echo "$status"; fi ;;

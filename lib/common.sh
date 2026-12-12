@@ -48,21 +48,21 @@ require_profile_path() {
 }
 
 handoff_active() {
-    local active_state
-    active_state=$(userctl show -p ActiveState --value "$handoff_unit") || {
-        log "ERROR Cannot query the handoff unit $handoff_unit."
-        exit 2
-    }
+    local active_state=${1:-}
+    if (( $# == 0 )); then
+        active_state=$(userctl show -p ActiveState --value "$handoff_unit") || active_state=''
+    fi
     case $active_state in
         active|activating|reloading|deactivating) return 0 ;;
-        *) return 1 ;;
+        inactive|failed) return 1 ;;
+        *) log "ERROR Cannot query the handoff unit $handoff_unit."; exit 2 ;;
     esac
 }
 
 # A lost viewer still belongs to the human until the matching lease is released.
 handoff_pending() {
     local id lease
-    if handoff_active; then return 0; fi
+    if handoff_active "$@"; then return 0; fi
     [[ -e $runtime/last-handoff ]] || return 1
     id=$(<"$runtime/last-handoff")
     lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
@@ -71,7 +71,7 @@ handoff_pending() {
 }
 
 require_agent_control() {
-    if handoff_pending; then
+    if handoff_pending "$@"; then
         log 'Human takeover requires explicit release.'
         exit 3
     fi

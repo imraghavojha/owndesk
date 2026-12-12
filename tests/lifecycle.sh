@@ -37,7 +37,13 @@ userctl() {
                 while [[ $(<"$file") == activating ]]; do sleep 0.1; done
             fi ;;
         show)
-            if [[ $* == *'-p Job'* ]]; then
+            if [[ $* == *'-p Id '* ]]; then
+                printf 'Id=%s\n' "$unit"
+                userctl show -p ActiveState -p Job "$unit"
+                [[ ! -e $fixture/no-listener ]] || return 0
+                printf '\nId=%s\n' "$handoff_unit"
+                userctl show -p ActiveState -p Job "$handoff_unit"
+            elif [[ $* == *'-p Job'* ]]; then
                 echo "ActiveState=$status"
                 if [[ $* == *'-p InvocationID'* ]]; then echo InvocationID=fixture; fi
                 if [[ $status == activating || $status == deactivating || -e $file.stop || -e $fixture/queued ]]; then echo Job=42; else echo Job=; fi
@@ -160,6 +166,9 @@ for phase in active activating deactivating reloading ""; do
     fi
 done
 rm "$listener"
+touch "$fixture/no-listener"
+if AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null; then exit 1; fi
+rm "$fixture/no-listener"
 AGENT_DESKTOP_ID=healthy "$cli" _guard
 echo 'PASS active and ambiguous takeover state blocks worker input after a release'
 # A stop job can already be queued while ActiveState is still active.

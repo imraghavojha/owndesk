@@ -277,8 +277,10 @@ join_desktop_cgroup() {
 }
 
 require_current_desktop() {
-    local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-} properties
-    properties=$(userctl show -p ActiveState -p Job "$unit") || die "Cannot query $unit."
+    local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-} properties=${1:-}
+    if (( $# == 0 )); then
+        properties=$(userctl show -p ActiveState -p Job "$unit") || die "Cannot query $unit."
+    fi
     # Only a pending job needs the second call that distinguishes stop from start.
     if [[ $'\n'$properties$'\n' != *$'\nActiveState=active\n'* ]] ||
         { [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] && desktop_stopping; } || ! load_display; then
@@ -359,12 +361,22 @@ case $verb in
         lock_desktops -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
             die 'The worker must supply the private desktop lease.'
-        if ! (require_current_desktop && [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]); then
+        # We hold both input and allocation locks. Fetch both units in one
+        # systemctl invocation and check their identities before using the states.
+        properties=$(userctl show -p Id -p ActiveState -p Job "$unit" "$handoff_unit") ||
+            die 'Could not query desktop and takeover state.'
+        desktop=${properties%%$'\n\n'*}
+        listener=${properties#*$'\n\n'}
+        [[ $desktop != "$listener" && $'\n'$desktop$'\n' == *$'\nId='"$unit"$'\n'* &&
+           $'\n'$listener$'\n' == *$'\nId='"$handoff_unit"$'\n'* ]] ||
+            die 'Missing desktop or takeover state.'
+        if ! (require_current_desktop "$desktop" && [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-}" ]]); then
             log 'The private desktop lease or display changed.'
             exit 4
         fi
         unlock_desktops
-        require_agent_control
+        listener=${listener#*ActiveState=}
+        require_agent_control "${listener%%$'\n'*}"
         if [[ $# == 1 ]]; then
             [[ $1 == "$PPID" ]] || die 'Only the calling desktop worker can join the cgroup.'
             join_desktop_cgroup "$1"
