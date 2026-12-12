@@ -42,8 +42,9 @@ def prop(node, key, timeout=.12):
     return call(node, DBUS + ".Properties.Get", "ss", args, timeout=timeout)
 
 
-def children(node, limit, deadline=float("inf"), timeout=.12):
-    count = prop(node, "ChildCount", timeout)
+def children(node, limit, deadline=float("inf"), timeout=.12, count=None):
+    if count is None:
+        count = prop(node, "ChildCount", timeout)
     if not count:
         return [], False
     if count <= limit:
@@ -160,7 +161,11 @@ def tree(root, relative, origin, screen, max_lines):
             if rows and not has(state, SHOWING):
                 continue
             role = call(node, "GetRoleName")
-            name = prop(node, "Name") or ""
+            # GetAll provides both the name and child count in one trip.
+            props = {}
+            with suppress(dbus.DBusException):
+                props = call(node, DBUS + ".Properties.GetAll", "s", (AX + "Accessible",))
+            name = (props["Name"] if "Name" in props else prop(node, "Name")) or ""
             repeated_label = role in {"label", "image", "icon"} and name == ancestor_name
             if not repeated_label and (not rows or name or role not in CONTAINERS):
                 line, point, window_origin = describe(node, state, role, name, coord_type, offset, screen)
@@ -170,7 +175,7 @@ def tree(root, relative, origin, screen, max_lines):
             if len(rows) < max_lines:
                 # Sample large collections so nearby controls stay in the output.
                 limit = COLLECTION_LIMITS.get(role, 48)
-                descendants, truncated = children(node, limit, deadline)
+                descendants, truncated = children(node, limit, deadline, count=props.get("ChildCount"))
                 if truncated or (descendants and monotonic() >= deadline):
                     pending.append((None, depth, ""))
                 pending.extend((child, depth, ancestor_name) for child in
