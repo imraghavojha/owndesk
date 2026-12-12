@@ -171,10 +171,19 @@ async def stale(lab):
     peer = f"/tmp/.X11-unix/X{number}"
     with subprocess.Popen(["true"]) as dead:
         dead.wait()
-    with lock.open("x") as file, socket.socket(socket.AF_UNIX) as orphan:
+    with lock.open("x") as file:
         file.write(f"{dead.pid:10d}\n")
         file.flush()
-        orphan.bind(peer)
+        with socket.socket(socket.AF_UNIX) as owner:
+            owner.bind(peer)
+            before = os.stat(peer)
+            other = lab.new("occupied")
+            require(not lab.command(other, "start").startswith(f"DISPLAY={display} "),
+                    "reused a bound display before listen")
+            owner.listen()
+            require(os.path.samestat(before, os.stat(peer)), "replaced a bound display")
+            lab.stop(other)
+        # Closing the server above leaves the pair behind like a crash.
         desc = lab.command(t, "start")
         require(desc.startswith(f"DISPLAY={display} "), "stale reservation")
         require(not os.path.samestat(os.fstat(file.fileno()), lock.stat()), "stale X lock survived")

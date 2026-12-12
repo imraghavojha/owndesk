@@ -24,6 +24,7 @@ login_id=$(bash -c 'source lib/common.sh; echo "$login_desktop_id"')
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" AGENTS.md
 tests/lifecycle.sh
+python3 -IB tests/display-clean.py
 "$venv/bin/python" -B tests/wire.py
 "$venv/bin/python" -B tests/verify/check_counters.py
 "$venv/bin/python" -B tests/verify/check_grading.py
