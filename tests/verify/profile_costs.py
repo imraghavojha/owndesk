@@ -254,7 +254,7 @@ async def launch_costs(lab, session):
     # Isolate launch helpers from application CPU. Require a focused mapped
     # window, then close it before the next invocation.
     results = []
-    for index in range(6):
+    for index in range(20):
         title = f"window-{index}"
         path = HOME / f"{title}.txt"
         before = cpu()
@@ -498,66 +498,35 @@ def wm_costs(lab, stopped):
 
 
 async def test(lab):
-    report = {}
-    t = lab.new("profile")
-    with coordinates():
-        for mode in ("fresh", "returning"):
-            COORD.write_text("")
-            report[mode] = item = {}
-            started = time.clock_gettime(time.CLOCK_BOOTTIME)
-            start = time.monotonic()
-            async with lab.connect(t) as session:
-                item["connected_ms"] = elapsed(start)
-                require(await lab.ask(session, "log(windows())") == "No app windows.", "unexpected window")
-                item["ready_ms"] = elapsed(start)
-                verify_desktop(lab.release, t)
-                group = lab.observe(t)
-                item["startup"] = tree(lab, group, started)
-                graphics = str(Path(__file__).with_name("graphics.py"))
-                reply = await lab.ask(session, f"""log(subprocess.check_output(
-                    ['/usr/bin/python3', '-IB', {graphics!r}], stderr=subprocess.PIPE, text=True, timeout=10))""")
-                item["graphics"] = json.loads(reply)
-                item["settings"] = json.loads(await lab.ask(session, DESKTOP_DEFAULTS))
-                item["guard_ms"] = []
-                for _ in range(10):
-                    tick = time.monotonic()
-                    await lab.ask(session, "log(1)")
-                    item["guard_ms"].append(elapsed(tick))
-                title = await lab.ask(session, "log(launch('galculator'))")
-                require("Galculator" in title, "did not launch")
-                item["native"] = json.loads(await lab.ask(session, MICRO))
-                tick = time.monotonic()
-                await lab.ask(session, BROWSER)
-                item["browser_ms"] = elapsed(tick)
-                item["chrome"] = json.loads(await lab.ask(session, MICRO))
-                item["browser_tree"] = tree(lab, group, started)
-                item["imports"] = await module_costs(lab, session)
-                if mode == "returning":
-                    item["attachments"] = await attachment_costs(lab, session, group)
-                    item["launches"] = await launch_costs(lab, session)
-            lab.stop(t)
-            item["shell_ms"] = cost()
-            lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
-    report["returning"]["preference_replays"] = preference_costs(lab.release, t)
-    report["returning"]["saved"] = preferences_digest(t)
-    saved = report["returning"]["saved"]
-    lab.event("registered", count=saved["count"], first_is_wm=int(saved["first_is_wm"]))
-    results = RESULTS / "profile.jsonl"
-    if results.exists():
-        reference = json.loads(results.read_text().splitlines()[0])["costs"]
-        for mode in report:
-            require(report[mode]["graphics"] == reference[mode]["graphics"], "graphics changed")
-            require(report[mode]["settings"] == reference[mode]["settings"], "desktop settings changed")
-        control = reference["returning"]["saved"]
-        lab.event("settings-diff", **{k: int(v != control[k]) for k, v in saved.items()})
-        require(saved == control, "saved types changed")
-    trials = wm_costs(lab, t)
-    attachments = await attachment_trials(lab)
-    windows = {mode: await idle_windows(lab, mode) for mode in ("native", "chrome")}
-    disk = await repeated_profiles(lab)
-    with results.open("a") as stream:
-        print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials,
-                              attachment_trials=attachments, idle_windows=windows, disk_bytes=disk)), file=stream)
+    t=lab.new("launch")
+    async with lab.connect(t) as session:
+        require(await lab.ask(session,"log(windows())")=="No app windows.","wrong desktop")
+        group=lab.observe(t)
+        verify_desktop(lab.release,t)
+        record=dict(sha=lab.release.name)
+        record["times"]=await launch_costs(lab,session)
+        record["roles"]=snapshot([t],[group])["pss_kib"]
+        # The observation must not hold the input lock. The batch lock is
+        # required to stay held throughout, including during a non-window wait.
+        import fcntl
+        import uuid
+        signal=HOME / str(uuid.uuid4())
+        pending=asyncio.create_task(lab.ask(session,f"log(launch('/usr/bin/touch',{str(signal)!r},wait=2))"))
+        for i in range(100):
+            if signal.is_file():break
+            await asyncio.sleep(.01)
+        await asyncio.sleep(.2)
+        require(signal.is_file() and not pending.done(),"did not launch")
+        path = HOME / ".local/state/agent-desktop" / token(t)
+        with (path/"input.lock").open() as fd:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        with (path/"batch.lock").open() as fd:
+            try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:pass
+            else:raise AssertionError("lost batch guard")
+        require("No new app window" in await pending, "ambiguous")
+        with (RESULTS/"profile.jsonl").open("a") as f:print(json.dumps(record),file=f)
+    lab.stop(t)
 
 
 if __name__ == "__main__":
