@@ -17,7 +17,8 @@ import xml.etree.ElementTree as ET
 from bench import action, first, idle, sample, wait_for_color
 from isolation import COLORS, PROBE
 from lab import HOME, RESULTS, elapsed, require, run_lab
-from meter import TICKS, cpu, role, service
+from meter import TICKS, cpu, interval, role, service, snapshot
+from report import validate_snapshot
 from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
 
 COORD = HOME / "coordinates"
@@ -295,6 +296,27 @@ assert all(os.environ.get(k) == v for k, v in {settings!r}.items())""")
     return results
 
 
+async def second_minute(threads, groups, mode):
+    """One continuous minute with no input, polling or memory walks in the measured interval."""
+    def reaper():
+        key = "LastTriggerUSecMonotonic"
+        return properties("agent-desktop-reaper.timer", key)[key]
+
+    trigger = reaper()
+    before = snapshot(threads, groups)
+    start = time.monotonic()
+    initial = cpu()
+    await asyncio.sleep(60)
+    spent = cpu() - initial
+    duration = time.monotonic() - start
+    after = snapshot(threads, groups)
+    require(spent >= 0 and duration >= 60, "invalid long idle interval")
+    for reading in (before, after):
+        validate_snapshot(reading, len(threads), mode)
+    return dict(interval(before, after, spent, duration), reaper_fired=trigger != reaper(),
+                start_kib=before["pss_kib"], end_kib=after["pss_kib"])
+
+
 async def idle_windows(lab, mode):
     """Check whether staggered app ages affect measured idle CPU. Keep every display setting."""
     threads = [lab.new("age") for _ in range(4)]
@@ -324,8 +346,17 @@ async def idle_windows(lab, mode):
         times = await asyncio.gather(*(
             action(lab, session, "pyautogui.press('x')" + wait_for_color(color, False), "ack")
             for session, color in zip(sessions, COLORS)))
+        last_input = time.monotonic()
+        initial = cpu()
         synchronized = await observe()
         settled = await observe()
+        # Short windows can land on different Chrome background tasks. Include
+        # the full first minute, then independently observe the following one.
+        await asyncio.sleep(max(0, last_input + 60 - time.monotonic()))
+        first_cpu = cpu() - initial
+        duration = time.monotonic() - last_input
+        require(first_cpu >= 0 and duration >= 60, "invalid first minute")
+        minute = await second_minute(threads, groups, mode)
         for session, path in zip(sessions, files):
             text = (await lab.ask(session, "log(p.locator('input').input_value())")
                     if mode == "chrome" else path.read_text())
@@ -334,7 +365,10 @@ async def idle_windows(lab, mode):
         lab.stop(thread)
     windows = dict(sequential=sequential, later=later, synchronized=synchronized, settled=settled)
     lab.event("idle-" + mode, **{name: round(v["cpu_s"]*1000, 3) for name, v in windows.items()})
-    return dict(ready_ms=ready, input_ms=times, **windows)
+    lab.event("minutes-" + mode, first_ms=round(first_cpu*1000, 3), second_ms=round(minute["cpu_s"]*1000, 3),
+              reaper=int(minute["reaper_fired"]))
+    return dict(ready_ms=ready, input_ms=times, **windows, first_minute_cpu_s=first_cpu,
+                first_minute_s=duration, second_minute=minute)
 
 
 def stopped_blocks(threads):
