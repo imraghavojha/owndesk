@@ -1,0 +1,8 @@
+{
+  "office": {
+    "calls": [
+      "paste_text('item\\tqty\\trate\\tcost\\nkit1\\t5\\t19\\t=B2*C2\\nkit2\\t3\\t49\\t=B3*C3\\nkit3\\t5\\t29\\t=B4*C4\\nkit4\\t9\\t48\\t=B5*C5\\nkit5\\t2\\t21\\t=B6*C6\\nkit6\\t2\\t41\\t=B7*C7\\nkit7\\t8\\t36\\t=B8*C8\\nkit8\\t9\\t13\\t=B9*C9\\ntotal\\t\\t\\t=SUM(D2:D9)')"
+    ],
+    "done": false
+  }
+}
