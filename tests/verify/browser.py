@@ -2,6 +2,7 @@
 import asyncio
 from contextlib import AsyncExitStack, contextmanager
 import json
+import os
 import sys
 import time
 
@@ -151,6 +152,8 @@ async def workload(lab, row, threads, url, records):
         for t in threads:
             verify_desktop(lab.release, t, chrome=True)
         pool = groups[0].parent
+        require(meter.DRIVER.parent == pool, "pressure must include the MCP fronts")
+        row["harness_pss_kib"] = meter.counters()["rows"][str(os.getpid())][2]
         before = counters(pool)
         row.update(before=before, high=HIGH if plan == "pressure" else None)
         with pressure(pool, row["high"]):

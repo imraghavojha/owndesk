@@ -86,6 +86,15 @@ measure() {
                 "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan" || failed=1
             continue
         fi
+        if [[ $plan == pressure ]]; then
+            # Apply the same budget to both MCP fronts as well as the desktop
+            # cgroups. Only the synthetic client joins them, never the compiler.
+            python3 tests/verify/check.py systemd-run --user --quiet --collect --wait --pipe \
+                --slice=agent-desktops.slice --working-directory="$PWD" --setenv=PATH=/usr/bin:/bin --setenv=LANG=C.UTF-8 \
+                "$release/mcp/.venv/bin/python" -B tests/verify/browser.py "$release" \
+                "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan" || failed=1
+            continue
+        fi
         local driver=bench
         case $plan in web|pressure|endurance) driver=browser ;; esac
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
