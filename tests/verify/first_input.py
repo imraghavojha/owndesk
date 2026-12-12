@@ -10,6 +10,7 @@ from bench import environment, first_code, marker
 from browser import counters, pressure
 from isolation import COLORS, open_probe
 from lab import HOME, RESULTS, elapsed, require, run_lab
+import meter
 from runtime import cgroup, ctl, properties, verify_desktop
 
 
@@ -29,7 +30,8 @@ async def trial(lab, session, color, output, competing, row):
     if competing:
         await open_probe(lab, session, output, color)
     code = first_code("chrome", color, output, events=EVENTS, competing=competing)
-    row["launch_ms"] = elapsed(start)
+    batch = time.monotonic()
+    row["probe_ms"] = elapsed(start)
     success = False
     try:
         success = await lab.ask(session, code) == "ack"
@@ -46,9 +48,14 @@ flags = p.evaluate('''expected => {
   return [document.hasFocus(), document.activeElement === e, e?.value === expected,
           e?.value.length > 0, document.visibilityState === "visible", ...window.observed]
 }''', expected)
-log(json.dumps([("chrome" in active and "[focused]" in active), *flags]))
+log(json.dumps([[("chrome" in active and "[focused]" in active), *flags], stamps]))
 """)
-    flags = json.loads(reply)
+    flags, stamps = json.loads(reply)
+    require(len(stamps) == 5 and batch <= stamps[0] and stamps == sorted(stamps), "incomplete timings")
+    stages = ("attach_ms", "browser_ms", "navigation_ms", "focus_ms", "paste_ms")
+    for key, a, b in zip(stages, [batch, *stamps], stamps):
+        row[key] = round((b - a)*1000, 3)
+    row["visible_ms"] = round(row["cold_ms"] - (stamps[-1] - start)*1000, 3)
     require(len(flags) == 13 and all(type(x) in (bool, int) for x in flags), "invalid observation")
     row.update(zip("window page field exact entered visible down up paste beforeinput input blur focus".split(), flags))
     row["untouched"] = not competing or output.read_bytes() == b""
@@ -71,15 +78,17 @@ async def series(lab, pool, threads, base):
     with pressure(pool, high), (RESULTS / "first.jsonl").open("a") as log:
         async with AsyncExitStack() as stack:
             sessions = [await stack.enter_async_context(lab.connect(t, AGENT_DESKTOP_MAX=str(n))) for t in threads]
+            start = meter.cpu()
             answers = await asyncio.gather(*(
                 trial(lab, s, color, HOME / (t + ".txt"), competing, row)
                 for t, color, s, row in zip(threads, COLORS, sessions, rows)), return_exceptions=True)
+            series_cpu = meter.cpu() - start
             after = counters(pool)
             delta = {k: after[k] - before[k] for k in ("high", "some_us", "oom", "oom_kill")}
             for row, error in zip(rows, answers):
                 if error is not None:
                     row.update(ok=False, failed=type(error).__name__)
-                print(json.dumps(dict(row, pressure=delta)), file=log, flush=True)
+                print(json.dumps(dict(row, pressure=delta, series_cpu_s=series_cpu)), file=log, flush=True)
                 failures += int(not row["ok"])
             require(not delta["oom"] and not delta["oom_kill"], "OOM")
             if high is not None:

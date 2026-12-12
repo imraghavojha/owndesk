@@ -50,13 +50,16 @@ def first_code(mode, color, output, *, events="", competing=False):
     if mode == "idle":
         return "log(windows())"
     if mode == "native":
-        code = f"w = launch('/usr/bin/python3', {PROBE!r}, {str(output)!r}, {color!r})\nassert '[focused]' in w"
+        code = [f"w = launch('/usr/bin/python3', {PROBE!r}, {str(output)!r}, {color!r})\nassert '[focused]' in w"]
     else:
-        code = f"p = browser()\np.goto({web(color) + events!r})"
-        if not competing:
-            code += "\np.bring_to_front()"
-        code += "\np.locator('input').focus()"
-    return code + f"\npaste_text({marker(color)!r})" + wait_for_color(color, True)
+        focus = "" if competing else "p.bring_to_front()\n"
+        code = ["p = browser()", f"p.goto({web(color) + events!r})", focus + "p.locator('input').focus()"]
+    code.extend([f"paste_text({marker(color)!r})", wait_for_color(color, True)])
+    if events:
+        # In the concurrent startup probe only, record local timestamps.
+        # The caller reads them in the same follow-up as the trusted events.
+        return "stamps = [time.monotonic()]\n" + "\nstamps.append(time.monotonic())\n".join(code)
+    return "\n".join(code)
 
 
 async def first(lab, stack, thread, mode, cap, color, output):
