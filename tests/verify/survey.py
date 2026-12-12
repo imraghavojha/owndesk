@@ -17,12 +17,13 @@ from tasks import catalog
 DEFAULTS = "--disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints,"
 FLAGS = {
     "control": [],
-    "auto": [],
-    "v8-small": ["--js-flags=--max-semi-space-size=2"],
-    "v8-saver": ["--js-flags=--memory-saver-mode"],
-    "raster": ["--num-raster-threads=1"],
-    "memory-coordinator": ["--enable-features=MemorySaverMemoryCoordinatorPolicy,MemorySaverModeRenderTuning"],
-    "v8-reclaim": ["--js-flags=--memory-reducer-for-small-heaps --gc-memory-reducer-start-delay-ms=1500 --memory-reducer-delay-ms=1500"]
+    "small-cache": [DEFAULTS + "PartitionAllocLargeThreadCacheSize"],
+    "sort": ["--enable-features=PartitionAllocSortActiveSlotSpans"],
+    "reclaim": ["--enable-features=PartitionAllocMemoryReclaimer:interval/2s"],
+    "adaptive": ["--enable-features=PartitionAllocAdaptiveMemoryReclaimInterval"],
+    "reducer6": ["--js-flags=--gc-memory-reducer-start-delay-ms=6000"],
+    "reducer10": ["--js-flags=--gc-memory-reducer-start-delay-ms=10000"],
+    "v8-limit": ["--js-flags=--memory-reducer-limit-based"],
 }
 DRIVER = {
     "driver-no-jit": "--jitless",
@@ -114,6 +115,8 @@ async def one(lab, setting, row):
             post = meter.snapshot([t], [group])
             row["trace"] = meter.interval(row["tabs"], post, end-cpu, seconds)
             row["post"] = post
+            await asyncio.sleep(22)
+            row["rested"] = meter.snapshot([t], [group])
             row["service"] = meter.service(group)
             require(not row["service"]["events"]["oom_kill"], "OOM")
             row["phase"] = "component"
@@ -162,6 +165,14 @@ async def test(lab):
         finally:
             with (RESULTS/"browser.jsonl").open("a") as output:
                 print(json.dumps(row, separators=(",", ":")), file=output)
+    # Look up switch/feature names after all measurements. A command line
+    # alone does not establish feature support or a measurable effect.
+    import mmap
+    with open("/opt/google/chrome/chrome","rb") as binary, mmap.mmap(binary.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        names = [b"PartitionAllocLargeThreadCacheSize",b"PartitionAllocSortActiveSlotSpans",
+                 b"PartitionAllocMemoryReclaimer",b"PartitionAllocAdaptiveMemoryReclaimInterval",
+                 b"gc-memory-reducer-start-delay-ms",b"memory-reducer-limit-based"]
+        lab.event("available", **{f"item{i}":int(data.find(k) >= 0) for i,k in enumerate(names)})
     require(not failures, "failed survey")
 
 
