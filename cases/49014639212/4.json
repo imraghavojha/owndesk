@@ -1,0 +1,29 @@
+{
+  "form": {
+    "calls": [],
+    "done": true
+  },
+  "calculator": {
+    "calls": [],
+    "done": true
+  },
+  "multi": {
+    "calls": [
+      "pyautogui.write('order ')\npyautogui.hotkey('ctrl','v')\npyautogui.hotkey('ctrl','s')"
+    ],
+    "done": true
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  }
+}
