@@ -17,9 +17,12 @@ from tasks import catalog
 DEFAULTS = "--disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints,"
 FLAGS = {
     "control": [],
-    "no-components": ["--disable-component-extensions-with-background-pages"],
-    "no-default-apps": ["--disable-default-apps"],
-    "component-floor": ["--disable-default-apps","--disable-component-extensions-with-background-pages"],
+    "auto": [],
+    "v8-small": ["--js-flags=--max-semi-space-size=2"],
+    "v8-saver": ["--js-flags=--memory-saver-mode"],
+    "raster": ["--num-raster-threads=1"],
+    "memory-coordinator": ["--enable-features=MemorySaverMemoryCoordinatorPolicy,MemorySaverModeRenderTuning"],
+    "v8-reclaim": ["--js-flags=--memory-reducer-for-small-heaps --gc-memory-reducer-start-delay-ms=1500 --memory-reducer-delay-ms=1500"]
 }
 DRIVER = {
     "driver-no-jit": "--jitless",
@@ -71,7 +74,7 @@ def trial(setting):
 
 async def one(lab, setting, row):
     t = lab.new("web")
-    args = [*FLAGS.get(setting, []), "about:blank"]
+    args = [*(["--force-renderer-accessibility"] if row["arm"]=="B" and setting!="auto" else []),*FLAGS.get(setting, []), "about:blank"]
     row["phase"] = "spawn"
     cpu = meter.cpu()
     start = time.monotonic()
@@ -114,8 +117,23 @@ async def one(lab, setting, row):
             row["service"] = meter.service(group)
             require(not row["service"]["events"]["oom_kill"], "OOM")
             row["phase"] = "component"
+            probe=Path(__file__).with_name("ax_read.py")
+            row["accessibility"] = []
+            await lab.ask(session,"notes.bring_to_front();notes.get_by_label('Instructions').focus()")
+            for attempt in range(2):
+                data=await lab.ask(session,f"""
+import json
+u=ui(max_lines=250)
+a=json.loads(subprocess.check_output(['/usr/bin/python3','-BI',{str(probe)!r},{str(lab.release)!r}],timeout=9))
+a.update(lines=len(u.splitlines()), prompt='Instructions' in u, button='Save draft' in u, address='Address and search' in u)
+log(json.dumps(a))
+""")
+                row["accessibility"].append(json.loads(data))
+                await asyncio.sleep(.5)
+            row["after_read"]=meter.snapshot([t],[group])
             from content import verify
             await verify(lab,session,row,url)
+            require(all(x["notes"] and x["save"] for x in row["accessibility"]), "missing form controls")
             row["phase"] = "stop"
         lab.stop(t)
     lab.event(setting, solo=sum(row["solo"]["pss_kib"].values()), full=sum(post["pss_kib"].values()))
