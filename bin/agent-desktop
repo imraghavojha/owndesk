@@ -5,7 +5,7 @@ umask 077
 cli_path=$(realpath -- "${BASH_SOURCE[0]}")
 # shellcheck source=../lib/common.sh
 source "${cli_path%/*/*}/lib/common.sh"
-source "$lib_dir/handoff.sh"
+
 usage() {
     cat <<'HELP'
 Usage: agent-desktop VERB [ARGS]
@@ -274,8 +274,8 @@ print_env() {
 }
 
 join_desktop_cgroup() {
-    local pid=$1 cgroup=${2#*ControlGroup=}
-    cgroup=${cgroup%%$'\n'*}
+    local pid=${1:-$BASHPID} cgroup
+    cgroup=$(userctl show -p ControlGroup --value "$unit") || die "Cannot query the cgroup for $unit."
     [[ $cgroup == /*/"$unit" ]] || die "No live cgroup for $unit."
     { printf '%s\n' "$pid" > "/sys/fs/cgroup$cgroup/cgroup.procs"; } 2>/dev/null ||
         die "Cannot join the cgroup for $unit. Run the client or CLI inside the systemd user manager’s delegated cgroup."
@@ -301,6 +301,7 @@ require_current_desktop() {
 
 verb=${1:---help}
 case $verb in
+    handoff|handoffs|login|release|wait-release) source "$lib_dir/handoff.sh" ;;
     --help|-h|help) usage; exit 0 ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
     _service-start|_service-stop|_service-stop-post|_reap)
@@ -368,7 +369,7 @@ case $verb in
             die 'The worker must supply the private desktop lease.'
         # We hold both input and allocation locks. Fetch both units in one
         # systemctl invocation and check their identities before using the states.
-        properties=$(userctl show -p Id -p ActiveState -p Job -p ControlGroup "$unit" "$handoff_unit") ||
+        properties=$(userctl show -p Id -p ActiveState -p Job "$unit" "$handoff_unit") ||
             die 'Could not query desktop and takeover state.'
         desktop=${properties%%$'\n\n'*}
         listener=${properties#*$'\n\n'}
@@ -384,7 +385,7 @@ case $verb in
         require_agent_control "${listener%%$'\n'*}"
         if [[ $# == 1 ]]; then
             [[ $1 == "$PPID" ]] || die 'Only the calling desktop worker can join the cgroup.'
-            join_desktop_cgroup "$1" "$desktop"
+            join_desktop_cgroup "$1"
         fi
         exit 0
         ;;
