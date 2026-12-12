@@ -1,0 +1,41 @@
+{
+  "office": {
+    "calls": [
+      "paste_text('item\\tqty\\trate\\tcost\\nkit1\\t5\\t19\\t=B2*C2\\nkit2\\t3\\t49\\t=B3*C3\\nkit3\\t5\\t29\\t=B4*C4\\nkit4\\t9\\t48\\t=B5*C5\\nkit5\\t2\\t21\\t=B6*C6\\nkit6\\t2\\t41\\t=B7*C7\\nkit7\\t8\\t36\\t=B8*C8\\nkit8\\t9\\t13\\t=B9*C9\\ntotal\\t\\t\\t=SUM(D2:D9)')"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.write('32', interval=0.15); pyautogui.press('*'); pyautogui.write('19', interval=0.15); pyautogui.press('enter'); log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "form": {
+    "calls": [],
+    "done": true
+  },
+  "unicode": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox',name='Receipt').click()",
+      "page.get_by_role('textbox',name='Receipt').press('Control+a')",
+      "page.get_by_role('textbox',name='Receipt').press('Control+c')",
+      "log(launch('mousepad','@doc@'))",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "paste_text('Revisión 462 — 東京\\nreplace me')",
+      "pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  }
+}
