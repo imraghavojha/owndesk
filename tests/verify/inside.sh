@@ -54,7 +54,9 @@ measure() {
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/bench.py \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
-    if [[ $plan == agents ]]; then
+    if [[ $plan == compare || $plan == pair ]]; then
+        python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
+    elif [[ $plan == agents ]]; then
         "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py --report "$HOME/results/agents.jsonl"
     fi
 }

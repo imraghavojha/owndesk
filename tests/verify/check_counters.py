@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from meter import Snapshot, TICKS, interval
-from report import MODES, ORIGINAL, read_run, stats
+from report import DISPLAY, MODES, ORIGINAL, read_run, stats, validate_snapshot
 
 a = Snapshot(host={"some_us": 5})
 b = Snapshot(host={"some_us": 6})
@@ -25,6 +25,21 @@ assert diff["app_cpu_s"] == .0015 and diff["cpu_s"] == .08
 assert diff["schedules"] == {"worker": 3, "chrome": 1}
 assert diff["exited_threads"] == 1 and diff["host_change"] == {"some_us": 1}
 print("PASS synthetic scheduling and CPU counter deltas")
+
+# Missing helpers or unassigned PSS must never look like a smaller footprint.
+desktop = dict.fromkeys((*DISPLAY, "front", "worker", "playwright", "chrome"), 100)
+info = dict(desktops=[desktop], pss_kib=dict(desktop, shared=100),
+            processes=dict(dict.fromkeys(desktop, 1), chrome=10))
+validate_snapshot(info, 1, "chrome")
+for broken in [dict(info, processes=dict(info["processes"], worker=0)),
+               dict(info, processes=dict(info["processes"], chrome=1)),
+               dict(info, desktops=[dict(desktop, chrome=0)]),
+               dict(info, pss_kib=dict(info["pss_kib"], front=1))]:
+    try:
+        validate_snapshot(broken, 1, "chrome")
+    except ValueError:
+        continue
+    raise AssertionError("incomplete process accounting accepted")
 
 # Never publish an unmatched run, or silently discard a failed attempt.
 assert stats(range(1, 21))[:3] == (20, 10.5, 19)

@@ -1,6 +1,6 @@
 """Summarize complete, matched runs. Keep each raw run separate until its pairing is verified."""
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict
 import csv
 import gzip
 import json
@@ -12,6 +12,7 @@ import sys
 
 ORIGINAL = "7235f46117b46d11222d0162d95fe602c10c90d2"
 DIRECT = {"front", "worker", "launcher", "session", "clipboard"}
+DISPLAY = ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfdesktop", "xfce4-panel")
 MODES = ("bare", "idle", "native", "chrome")
 MIB = 1024 * 1024
 
@@ -23,6 +24,26 @@ def require(value, reason):
 
 def condition(row):
     return row["count"], row["mode"], row["returning"]
+
+
+def validate_snapshot(snapshot, n, mode):
+    """A successful sample must actually account for the assigned process trees."""
+    pieces = Counter()
+    for desktop in snapshot["desktops"]:
+        require(all(desktop.get(k, 0) > 0 for k in DISPLAY), "incomplete display")
+        require(all((desktop.get(k, 0) > 0) == (mode != "bare") for k in ("front", "worker")), "MCP missing")
+        require((desktop.get("chrome", 0) > 0) == (mode == "chrome"), "unexpected browser state")
+        require((desktop.get("native", 0) > 0) == (mode == "native"), "unexpected native state")
+        pieces.update(desktop)
+    roles = snapshot["pss_kib"]
+    pieces.update(shared=roles["shared"])
+    require(pieces == Counter(roles) and all(v > 0 for v in roles.values()), "PSS mismatch")
+    processes = snapshot["processes"]
+    require(all(processes.get(k, 0) == n for k in DISPLAY), "wrong desktop processes")
+    expected = n if mode != "bare" else 0
+    require(processes.get("worker", 0) == processes.get("front", 0) == expected, "MCP process count")
+    if mode == "chrome":
+        require(processes.get("chrome", 0) >= n*2 and processes.get("playwright", 0) >= n, "browser children")
 
 
 def read_run(path):
@@ -61,6 +82,17 @@ def read_run(path):
         require(len(row["starts"]) == len(row["stop_ms"]) == len(row["settled"]["desktops"])
                 == len(row["service"]) == n, "wrong desktop count")
         require(all(not s["events"]["oom_kill"] for s in row["service"]), "OOM kill")
+        if plan == "compare":
+            for label in ("settled", "post", "handoff"):
+                if label in row:
+                    validate_snapshot(row[label], n, mode)
+            require(row["idle"]["seconds"] >= row["idle_s"], "short idle observation")
+            require(all(t["cold_ms"] >= t["activation_ms"] > 0 for t in row["starts"]), "implausible start")
+            require(all(t > 0 for t in row["stop_ms"]), "missing stop")
+            if mode != "bare":
+                require("trace" in row and "post" in row, "incomplete warm trace")
+                for read in (["view_ms"] if mode == "idle" else ["windows_ms", "ui_ms", "view_ms"]):
+                    require(len(row["timings"][read]) == n, "missing read")
         if mode != "bare":
             require(len(row["timings"]["warm_ms"]) == n*6, "wrong trace length")
         if mode == "native" and n in (1, 2):
@@ -85,11 +117,15 @@ def values(row):
         own = sum(pss.get(k, 0) for k in DIRECT)
         add(prefix + "whole_mib", total/1024)
         add(prefix + "direct_mib", own/1024)
+        add(prefix + "display_mib", sum(pss.get(k, 0) for k in DISPLAY)/1024)
+        add(prefix + "stack_mib", (total-sum(pss.get(k, 0) for k in ("shared", "native", "chrome")))/1024)
         add(prefix + "processes", sum(process.values()))
         add(prefix + "direct_processes", sum(process.get(k, 0) for k in DIRECT))
-        for k in ("front", "worker", "session", "launcher", "shared", "Xtigervnc", "xfce4-session",
-                  "chrome", "playwright", "native", "handoff", "Thunar", "a11y", "xfdesktop", "xfce4-panel"):
+        for k in (*DISPLAY, "front", "worker", "session", "launcher", "shared", "clipboard", "dbus", "xfconfd",
+                  "chrome", "playwright", "native", "handoff", "Thunar", "a11y"):
             add(prefix + k + "_mib", pss.get(k, 0)/1024)
+        for k in ("front", "worker", "shared", "playwright", "launcher", "native"):
+            add(prefix + k + "_processes", process.get(k, 0))
         add(prefix + "browser_processes", process.get("chrome", 0))
         for d in snapshot["desktops"]:
             add(prefix + "per_desktop_mib", sum(d.values())/1024)
@@ -137,6 +173,7 @@ def values(row):
         add("service_cpu_s", service["cpu_us"]/1e6)
         add("memory_high_events", service["events"]["high"])
     add("host_available_mib", row["settled"]["host"]["available_kib"]/1024)
+    add("host_swap_growth_mib", (row["host_before"]["swap_free_kib"]-row["host_after"]["swap_free_kib"])/1024)
     for k in ("some_us", "full_us"):
         add("host_psi_" + k, row["host_after"][k]-row["host_before"][k])
     for k in ("running", "after"):
