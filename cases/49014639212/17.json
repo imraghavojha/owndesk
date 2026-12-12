@@ -1,0 +1,10 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.press('esc')",
+      "pyautogui.click(110,96)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
