@@ -44,8 +44,11 @@ class DesktopApps(socketserver.UnixStreamServer):
             return self.stop_recording()
         raise ValueError(f"Unknown application request {action}")
 
-    def service_actions(self):
+    def service_actions(self, *_signal):
         self.apps = [app for app in self.apps if app.poll() is None]
+        # Keep its exit status for stop_recording to validate the file later.
+        if self.recording:
+            self.recording[0].poll()
 
     def start_recording(self):
         if self.recording:
@@ -243,7 +246,10 @@ def main():
         if operation == "serve":
             runtime, state, size = args
             with DesktopApps(Path(runtime), Path(state), size) as server:
-                server.serve_forever()
+                # Reap apps on exit. The normal post-request pass also covers
+                # a child that exits before dispatch has appended its Popen.
+                signal.signal(signal.SIGCHLD, server.service_actions)
+                server.serve_forever(poll_interval=None)
         elif operation == "open":
             runtime, wait, app, *arguments = args
             before = {row[0] for row in app_windows()} if wait != "accept" else set()

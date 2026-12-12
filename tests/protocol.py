@@ -450,6 +450,15 @@ def test_launch(tmp):
                     break
                 time.sleep(.01)
             assert (tmp / "launched").exists()
+            # A child that exits between requests is reaped even if the socket stays idle.
+            delayed = open_app("/usr/bin/sleep", "0.15")
+            assert delayed.returncode == 0
+            children = [Path(f"/proc/{int(result.stdout)}") for result in (accepted, delayed)]
+            for _ in range(150):
+                if not any(p.exists() for p in children):
+                    break
+                time.sleep(.01)
+            assert not any(p.exists() for p in children)
             assert open_app("/missing/owndesk-app").returncode != 0
             assert b"unavailable" in open_app("missing-owndesk.desktop").stderr
         finally:
