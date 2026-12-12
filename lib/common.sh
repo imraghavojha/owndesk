@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 
-lib_dir=$(realpath -- "${BASH_SOURCE[0]}")
-lib_dir=${lib_dir%/*}
+# The CLI and Chrome wrapper have already resolved their entry point symlinks.
+lib_dir=${BASH_SOURCE[0]%/*}
+[[ $lib_dir == /* ]] || lib_dir=$(realpath -- "$lib_dir")
 log() { printf '%s\n' "$*" >&2; }
 
 die() {
