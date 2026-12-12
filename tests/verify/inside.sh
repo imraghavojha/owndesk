@@ -56,6 +56,8 @@ measure() {
     done
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
+    elif [[ $plan == study ]]; then
+        python3 -B tests/verify/study.py "$HOME/results/metrics.jsonl"
     elif [[ $plan == agents ]]; then
         "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py --report "$HOME/results/agents.jsonl"
     fi
