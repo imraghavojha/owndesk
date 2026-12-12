@@ -6,7 +6,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 export fixture
 mkdir "$fixture/bin" "$fixture/lib" "$fixture/units"
 cp bin/agent-desktop "$fixture/bin/"
-cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py} "$fixture/lib/"
+cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py,wait-slot.py} "$fixture/lib/"
 # Redirect all three desktop roots and manager calls away from live services.
 cat >> "$fixture/lib/common.sh" <<'STUB'
 manager_runtime=$fixture

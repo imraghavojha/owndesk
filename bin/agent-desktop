@@ -202,7 +202,8 @@ lock_desktop_slot() {
             log "Waiting for a desktop slot. Running desktops: $holders"
             next_notice=$((SECONDS + 60))
         fi
-        sleep "$((remaining < 5 ? remaining : 5))"
+        GIO_USE_VFS=local /usr/bin/python3 -IB "$lib_dir/wait-slot.py" \
+            "$manager_runtime" "$((remaining < 5 ? remaining : 5))" "${occupied[@]}"
     done
 }
 
