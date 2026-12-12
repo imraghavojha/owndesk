@@ -619,6 +619,25 @@ def test_output_cap():
 
     text = worker.run_code("import sys; sys.stdout.write('h' * 30_000 + 'm' * 60_000 + 't' * 10_000)")["text"]
     assert text == "h" * 30_000 + "\n[60000 characters omitted]\n" + "t" * 10_000, len(text)
+    # A page dump can contain non-BMP characters, invalid bytes and CRLF
+    # across decoder boundaries. Limit the worker's peak, even on one long line.
+    import tracemalloc
+    chunk = "東" * 8191 + "🌎\r\n�"
+    code = """import sys
+for _ in range(256):
+    sys.stdout.buffer.write(('東'*8191+'🌎\\r\\n').encode() + b'\\xff')
+"""
+    tracemalloc.start()
+    try:
+        response = worker.run_code(code)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    sample = chunk * 4
+    expected = sample[:30000] + f"\n[{256*len(chunk)-40000} characters omitted]\n" + sample[-10000:]
+    assert not response["error"] and response["text"] == expected
+    assert peak < 2 << 20, f"capturing a bounded reply used {peak} bytes"
+
     import importlib
     with patch.dict(os.environ):
         os.environ.pop("OWNDESK_CALL_SECONDS", None)
