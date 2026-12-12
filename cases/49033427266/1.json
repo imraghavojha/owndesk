@@ -1,0 +1,44 @@
+{
+  "form": {
+    "calls": [
+      "page = browser(); page.goto('@url@'); log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "office": {
+    "calls": [
+      "log(launch('libreoffice','--calc','@doc@'))",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "log(launch('galculator'))",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "log(launch('mousepad','@doc@'))",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(launch('mousepad','@doc@'))\npaste_text('Revisión 286 — 東京\\nreplace me')\npyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page = browser()",
+      "page.goto('@url@')",
+      "log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  }
+}
