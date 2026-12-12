@@ -1,0 +1,10 @@
+{
+  "office": {
+    "calls": [
+      "log(launch('libreoffice','--calc','@doc@'))",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
