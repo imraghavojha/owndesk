@@ -310,6 +310,7 @@ log('sampled')""")
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         block, = await call(session, """import sys
 log(windows(), 'tkinter' in sys.modules, 'PIL.Image' in sys.modules)
+finders = sys.meta_path[:]
 def color():
     return pyautogui.pixel(13, 17)
 """)
@@ -324,6 +325,10 @@ log(color())
 assert input_module is pyautogui and input_module.PAUSE == 0.0123
 assert input_module.screenshot is screenshot is pyscreeze.screenshot
 assert color() == screenshot().getpixel((13, 17)) == pyscreeze.pixel(13, 17)
+assert sys.meta_path == finders
+import mouseinfo
+assert pyautogui.mouseinfo is mouseinfo
+assert callable(mouseinfo.MouseInfoWindow) and mouseinfo.position() == pyautogui.position()
 log(windows())""")
         assert block.text == "No app windows.\n"
 

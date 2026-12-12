@@ -499,9 +499,17 @@ def input_modules():
     # Window lists and Playwright don't need Tk, MouseInfo or Pillow. Defer
     # the actual modules, including explicit imports and writable attributes.
     from importlib import util
-    from importlib.machinery import SourceFileLoader
+    from importlib.machinery import PathFinder, SourceFileLoader
 
     class Input(SourceFileLoader):
+        def find_spec(self, name, path, target=None):
+            # PyAutoGUI imports MouseInfo for one optional dialog. Install its
+            # ordinary lazy loader at import time, before it opens a second
+            # display connection or searches PATH for screenshot utilities.
+            if name == "mouseinfo" and (spec := PathFinder.find_spec(name, path)):
+                spec.loader = util.LazyLoader(Input(name, spec.origin))
+                return spec
+
         def exec_module(self, module):
             global bound_client
             # PyAutoGUI constructs a persistent X connection at import. Bind
@@ -510,14 +518,19 @@ def input_modules():
             saved = {key: os.environ.get(key) for key in keys}
             try:
                 os.environ.update(keys)
+                if self.name == "pyautogui":
+                    sys.meta_path.insert(0, self)
                 super().exec_module(module)
             finally:
+                if self in sys.meta_path:
+                    sys.meta_path.remove(self)
                 for key, value in saved.items():
                     if value is None:
                         os.environ.pop(key, None)
                     else:
                         os.environ[key] = value
-            module.screenshot, module.pixel = grab, pixel
+            if self.name != "mouseinfo":
+                module.screenshot, module.pixel = grab, pixel
             if self.name == "pyautogui":
                 if bound_client is not None:
                     bound_client.close()
