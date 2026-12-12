@@ -164,7 +164,9 @@ start_session() {
     xfce4-session --version >/dev/null
     GTK_MODULES=gail:atk-bridge xfce4-session &
     session_pid=$!
-    python3 "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
+    # The socket server only needs the standard library. Desktop entry lookup
+    # with Gio runs on the request side.
+    python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
     for ((attempt=0; attempt<150; attempt++)); do
         kill -0 "$session_pid" "$apps_pid" 2>/dev/null || die 'XFCE or the application launcher exited.'
