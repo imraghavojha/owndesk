@@ -1,0 +1,38 @@
+{
+  "form": {
+    "calls": [
+      "page.get_by_role('textbox',name='Customer').fill('Team 562'); page.get_by_role('textbox',name='Contact').fill('team562@example.invalid'); page.get_by_role('combobox',name='Delivery').select_option('Sea'); page.get_by_role('textbox',name='Memo').fill('Zürich 562 東京'); page.get_by_role('checkbox',name='Confirm').check(); log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.write('22')\npyautogui.press('*')\npyautogui.write('13')\npyautogui.press('enter')\nlog(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "paste_text('Revisión 230 — 東京\\nreplace me')\npyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox', name='Customer').fill('Team 248')\npage.get_by_role('textbox', name='Contact').fill('team248@example.invalid')\npage.get_by_role('combobox', name='Delivery').select_option('Sea')\npage.get_by_role('textbox', name='Memo').fill('Zürich 248 東京')\npage.get_by_role('checkbox', name='Confirm').check()\npage.get_by_role('button', name='Submit order').click()\nlog(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "office": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
