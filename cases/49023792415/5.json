@@ -1,0 +1,26 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox',name='Receipt').press('Control+a'); page.get_by_role('textbox',name='Receipt').press('Control+c'); log(launch('mousepad','@doc@'))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','end')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [],
+    "done": true
+  }
+}
