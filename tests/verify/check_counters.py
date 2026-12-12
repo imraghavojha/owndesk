@@ -177,7 +177,7 @@ with TemporaryDirectory() as d:
 print("PASS incomplete, skipped and unsupported installed checks are rejected")
 
 # A pressured sample must account for swap, real reclaim and every order.
-from browser_report import HIGH, measures, validate
+from browser_report import HIGH, LIMITS, measures, validate
 
 
 def browser_pool():
@@ -211,6 +211,28 @@ def pressured(i, arm):
 
 rows = [pressured(i, arm) for i, arm in enumerate("ABAB")]
 assert validate(rows) == ("pressure", "a"*40)
+for plan in ("reclaim", "budget"):
+    case = deepcopy(rows)
+    for row in case:
+        row.update(plan=plan, high=LIMITS[plan])
+        for phase in (row["after"], *(p["memory"] for p in row["checkpoints"])):
+            phase.update(limit=LIMITS[plan], swap_max=0)
+        for snap in (row["settled"], row["retained"], *(p["snapshot"] for p in row["checkpoints"])):
+            snap["fronts_in_pool"] = 2 if plan == "budget" else 0
+    assert validate(case) == (plan, "a"*40)
+    for change in (lambda x: x["after"].update(limit=None),
+                   lambda x: x["checkpoints"][0]["memory"].update(swap=128),
+                   lambda x: x["after"].update(swap_max=None),
+                   lambda x: x["settled"].update(fronts_in_pool=1)):
+        bad = deepcopy(case)
+        change(bad[0])
+        try:
+            validate(bad)
+        except ValueError:
+            continue
+        raise AssertionError("unverified memory limit or process placement")
+print("PASS no-swap thresholds and actual MCP placement required")
+
 sample = deepcopy(rows[0])
 sample.update(host_before=dict(some_us=0, full_us=0), host_after=dict(some_us=1, full_us=0),
               disk_after={}, disk_before={})

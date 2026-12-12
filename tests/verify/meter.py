@@ -84,6 +84,7 @@ def snapshot(threads, groups):
     for i, thread in enumerate(threads):
         units[groups[i].parent / f"agent-desktop-handoff@{token(thread)}.service"] = i
     where, roles, chrome, harness = {}, {}, {}, set()
+    fronts_in_pool = 0
     for pid, (path, kind, subtype) in identities.items():
         member = Path(path)
         if member.is_relative_to(DRIVER):
@@ -92,6 +93,8 @@ def snapshot(threads, groups):
             if member.is_relative_to(unit):
                 where[pid] = i
                 break
+        if kind == "front" and groups and member.is_relative_to(groups[0].parent):
+            fronts_in_pool += 1
         roles[pid] = kind
         if kind == "chrome":
             chrome[pid] = subtype
@@ -102,7 +105,7 @@ def snapshot(threads, groups):
             where[parent] = where[pid]
     totals = [Counter() for _ in threads]
     by_role, counts = Counter(), Counter()
-    result = Snapshot(breakdown={}, pss_kib=by_role, processes=counts, desktops=totals, host=memory(),
+    result = Snapshot(fronts_in_pool=fronts_in_pool, breakdown={}, pss_kib=by_role, processes=counts, desktops=totals, host=memory(),
                       vanished=saved.get("vanished", 0), slice_peak_bytes=saved["slice_peak_bytes"])
     for pid, kind in roles.items():
         _, born, pss, child_ticks, tasks, portions = rows[pid]
