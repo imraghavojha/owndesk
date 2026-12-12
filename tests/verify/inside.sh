@@ -14,6 +14,18 @@ printf 'SHA %s on %s, %s CPUs\n' "$2" "$(uname -r)" "$(nproc)"
 grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
+case $1 in
+    baseline|pair|compare|profile|study|agents|isolation|gui|soak)
+        slice=/sys/fs/cgroup/user.slice/user-$UID.slice
+        read -r quota period < "$slice/cpu.max"
+        if [[ $quota == max ]] || (( quota != 2 * period )); then
+            echo 'Missing two-core quota'
+            exit 1
+        fi
+        python3 -IS -c 'import os, sys; sys.exit(len(os.sched_getaffinity(0)) != 2)'
+        cat "$slice/"{cpu.max,cpuset.cpus.effective}
+        ;;
+esac
 select_release() {
     local source=$1
     # Enabling a timer records the resolved path of that release in timers.target.wants.
@@ -32,7 +44,6 @@ select_release() {
 measure() {
     local plan=$1 src label round
     git worktree add --detach "$HOME/original" "$base"
-    cat "/sys/fs/cgroup/user.slice/user-$UID.slice/"{cpu.max,cpuset.cpus.effective}
     local order=(A B A B)
     if [[ $first == candidate ]]; then order=(B A B A); fi
     if [[ $plan == profile ]]; then order=(A B); fi

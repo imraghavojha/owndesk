@@ -66,12 +66,13 @@ def read_run(path):
         raise ValueError(f"{len(bad)} failed samples in {len(rows)} rows")
     plan = rows[0].get("plan", "pair")
     require(plan in ("pair", "compare"), "need a paired run")
-    wanted = {(n, mode, returning) for n in ([1, 2, 4] if plan == "compare" else [1])
+    wanted = [(n, mode, returning) for n in ([1, 2, 4] if plan == "compare" else [1])
               for mode in MODES for returning in (False, True)
-              if not (plan == "pair" and mode == "bare" and returning)}
+              if not (plan == "pair" and mode == "bare" and returning)]
+    require([(r["repeat"], condition(r)) for r in rows] == [(i, k) for i in range(4) for k in wanted],
+            f"incomplete or reordered run with {len(rows)} rows")
     revisions = {}
     arms = {}
-    seen = set()
     for row in rows:
         signature = ("cores", "hz", "idle_s", "settle_s", "runner", "plan")
         require(all(row.get(key) == rows[0].get(key) for key in signature), "runner or limits changed")
@@ -79,12 +80,10 @@ def read_run(path):
                 "wrong CPU count or observation windows")
         runner = row["runner"]
         require(runner["cores"] == row["cores"] and runner["quota"] == 2 * runner["period"] > 0, "CPU limit")
-        n, mode, _ = key = condition(row)
+        n, mode, _ = condition(row)
         arm, index, sha = row["arm"], row["repeat"], row["revision"]
         require(arm in ("A", "B") and re.fullmatch("[a-f0-9]{40}", sha), "invalid revision")
         require(revisions.setdefault(arm, sha) == sha and arms.setdefault(index, arm) == arm, "mixed releases")
-        require(key in wanted and (index, key) not in seen, "unexpected or duplicate condition")
-        seen.add((index, key))
         require(len(row["starts"]) == len(row["stop_ms"]) == len(row["settled"]["desktops"])
                 == len(row["service"]) == n, "wrong desktop count")
         require(all(not s["events"]["oom_kill"] for s in row["service"]), "OOM kill")
@@ -116,9 +115,8 @@ def read_run(path):
             if label in row:
                 part = row[label]
                 require(part["cpu_s"] >= 0 and part["direct_cpu_s"] >= 0 and part["seconds"] > 0, "bad CPU window")
-    require(seen == {(i, k) for i in range(4) for k in wanted}, f"incomplete run with {len(rows)} rows")
     require(revisions.get("A") == ORIGINAL and revisions.get("B") != ORIGINAL, "wrong control")
-    require("".join(arms[i] for i in range(4)) in ("ABAB", "BABA", "ABBA"), "missing pairs")
+    require("".join(arms[i] for i in range(4)) in ("ABAB", "BABA"), "expected alternating releases")
     return rows, revisions["B"], plan
 
 

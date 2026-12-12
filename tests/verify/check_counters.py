@@ -84,7 +84,12 @@ for i, arm in enumerate("BABA"):
             rows.append(row)
 with TemporaryDirectory() as folder:
     path = Path(folder) / "metrics.jsonl"
-    for example in (rows, rows[:-1], rows+[rows[0]], rows[:-1]+[dict(rows[-1], cores=[1, 2])],
+    swapped = rows.copy()
+    swapped[-1], swapped[-2] = swapped[-2], swapped[-1]
+    adjacent = [dict(r, arm="ABBA"[r["repeat"]],
+                     revision=ORIGINAL if "ABBA"[r["repeat"]] == "A" else "f"*40) for r in rows]
+    for example in (rows, swapped, adjacent, rows[:-1], rows+[rows[0]], rows[:-1]+[dict(rows[-1], cores=[1, 2])],
+                    [dict(r, runner=dict(runner, quota=400000)) for r in rows],
                     rows[:-1]+[dict(rows[-1], post=snapshot("chrome", omit="launcher"))],
                     rows[:-1]+[dict(rows[-1], idle=dict(interval_reading, seconds=1))],
                     rows[:-1]+[dict(rows[-1], teardown_peak_bytes=None)],
