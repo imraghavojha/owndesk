@@ -83,35 +83,6 @@ seed_chrome_launchers() {
     done
 }
 
-reclaim_display() {
-    local lock=/tmp/.X$1-lock socket=/tmp/.X11-unix/X$1 pid
-    # Called under the allocation lock. Leave foreign and ambiguous files alone.
-    [[ -f $lock && ! -L $lock && -O $lock ]] || return 0
-    pid=$(cat -- "$lock" 2>/dev/null) || return 0
-    [[ $pid =~ ^[[:blank:]]*([1-9][0-9]{0,9})[[:blank:]]*$ ]] || return 0
-    pid=${BASH_REMATCH[1]}
-    [[ -z ${2:-} || $2 == "$pid" ]] || return 0
-    if [[ -n ${2:-} && -d /proc/$pid ]]; then
-        if [[ -r /proc/$pid/stat ]]; then
-            read -r _ _ mode _ < "/proc/$pid/stat" || mode=X
-            if [[ $mode == Z ]]; then
-                echo 4 > "$state/probe"
-            else
-                echo 5 > "$state/probe"
-            fi
-        else
-            echo 6 > "$state/probe"
-        fi
-    fi
-    [[ ! -d /proc/$pid ]] || return 0
-    if [[ -n ${2:-} ]]; then echo 3 > "$state/probe"; fi
-    if [[ -e $socket || -L $socket ]]; then
-        [[ -S $socket && ! -L $socket && -O $socket ]] || return 0
-        rm -- "$socket"
-    fi
-    rm -- "$lock"
-}
-
 start_session() {
     local number server_pid session_pid apps_pid attempt allocation display
     local -A reserved=()
@@ -136,7 +107,9 @@ start_session() {
     done
     for ((number=20; number<=99; number++)); do
         [[ ! ${reserved[$number]+set} ]] || continue
-        reclaim_display "$number"
+        if [[ -f /tmp/.X$number-lock ]]; then
+            python3 -IS "$lib_dir/stop-clean.py" "$token" --reclaim ":$number"
+        fi
         [[ ! -e /tmp/.X$number-lock && ! -L /tmp/.X$number-lock &&
            ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] && break
     done
@@ -259,21 +232,6 @@ stop_session() {
 }
 
 stop_session_post() {
-    local display pid
-    echo 0 > "$state/probe"
-    # A crash can skip X's normal unlink. While the unit still owns the
-    # reservation, clean only a stale lock naming the server we started.
-    if [[ -s $runtime/display-reservation && -s $runtime/xpid ]]; then
-        read -r display < "$runtime/display-reservation"
-        read -r pid < "$runtime/xpid"
-        echo 1 > "$state/probe"
-        if [[ $display =~ ^:[2-9][0-9]$ && $pid =~ ^[1-9][0-9]*$ && -f /tmp/.X${display#:}-lock ]]; then
-            (
-                echo 2 > "$state/probe"
-                flock -x 9 && reclaim_display "${display#:}" "$pid"
-            ) 9>"$manager_runtime/agent-desktop-displays.lock" || log "Could not reclaim $display."
-        fi
-    fi
     touch -c -- "$data"
     unmount_document_portal || true
     exec python3 "$lib_dir/stop-clean.py" "$token"
