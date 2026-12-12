@@ -1,0 +1,11 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','a')",
+      "pyautogui.write('@pdf@', interval=0.015)",
+      "pyautogui.click(1076,733)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
