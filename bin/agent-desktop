@@ -218,6 +218,7 @@ start_desktop() {
     fi
     if ! userctl is-active --quiet "$unit"; then
         local properties failure="Could not start the desktop. See journalctl --user -u $unit."
+        require_profile_path
         userctl start --no-block "$unit" || die "$failure"
         unlock_desktops
         while :; do

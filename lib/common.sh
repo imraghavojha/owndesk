@@ -39,6 +39,14 @@ select_desktop() {
     handoff_unit=agent-desktop-handoff@$token.service
 }
 
+# SingletonLock and SingletonSocket are normally links. Only reject links along
+# the path where OwnDesk writes the per-thread Chrome preferences.
+require_profile_path() {
+    [[ ! -L $data && ! -L $data/chrome && ! -L $data/chrome/Default &&
+        ! -L $data/chrome/Default/Preferences ]] ||
+        die 'Refusing a linked desktop or Chrome profile. Keep one independent profile per desktop.'
+}
+
 handoff_active() {
     local active_state
     active_state=$(userctl show -p ActiveState --value "$handoff_unit") || {

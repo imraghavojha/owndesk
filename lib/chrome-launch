@@ -3,6 +3,7 @@ set -euo pipefail
 
 source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/common.sh"
 select_desktop "${AGENT_DESKTOP_TOKEN:-}"
+require_profile_path
 
 # Shells using `agent-desktop env` may live outside the desktop cgroup.
 if [[ $(</proc/self/cgroup) != *"/$unit" ]]; then

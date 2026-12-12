@@ -520,6 +520,18 @@ seed "$seeded" 2>/dev/null
 [[ $linked == 0 ]]
 echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
 
+# An alias at the destination can otherwise redirect startup writes into a sibling profile.
+for relative in chrome chrome/Default chrome/Default/Preferences; do
+    link=$fixture/data/$seeded/$relative
+    mkdir -p -- "${link%/*}"
+    ln -s "$fixture/data/$login/$relative" "$link"
+    status=0
+    error=$(AGENT_DESKTOP_ID=new "$cli" start 2>&1) || status=$?
+    [[ $status == 1 && $error == *'Refusing a linked desktop'* && -L $link ]]
+    unlink "$link"
+done
+echo 'PASS startup rejects linked profile destinations before service activation'
+
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do
     read -r -a args <<< "$invalid"
     status=0

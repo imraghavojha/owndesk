@@ -336,6 +336,7 @@ seed_chrome_profile() (
 case $1 in
     _service-start)
         select_desktop "$2"
+        require_profile_path
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
         seed_chrome_launchers
         seed_dialog_defaults
