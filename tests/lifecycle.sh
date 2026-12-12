@@ -501,6 +501,23 @@ mkfifo "$source_profile/Default/blocked"
 [[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 rm -- "$source_profile/Default/blocked"
+# Aliasing the entire login directory must not turn an independent profile into the seed.
+mv -- "$source_profile" "$source_profile.original"
+ln -s -- "$source_profile.original" "$source_profile"
+seed "$seeded"
+linked=0
+if [[ -e $target ]]; then
+    echo 'Followed a linked login directory'
+    mv -- "$target" "$fixture/unexpected-copy"
+    linked=1
+fi
+unlink "$source_profile"
+mv -- "$source_profile.original" "$source_profile"
+# An inactive unit alone is insufficient when a Chrome owner is still alive.
+ln -sfnT -- "$(hostname)-$$" "$source_profile/SingletonLock"
+seed "$seeded" 2>/dev/null
+[[ ! -e $target ]] || { echo 'Seeded a locked local profile'; exit 1; }
+[[ $linked == 0 ]]
 echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
 
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do
