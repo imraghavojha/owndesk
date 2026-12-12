@@ -110,7 +110,7 @@ defaults = target.with_name("defaults")
 defaults.write_text("theme=Private & Blue\nframe_opacity=95\nshow_dock_shadow=true\n"
                     "use_compositing=true\nworkspace_count=4\nextra=ignored\n")
 template = Path("config/xfce/xfwm4.xml")
-seed(template, target, defaults)
+seed(template, target, defaults, ["config/session-config"])
 assert {p.get("name"): (p.get("type"), p.get("value")) for p in ET.parse(target).findall("property/property")} == {
     "theme": ("string", "Private & Blue"), "frame_opacity": ("int", "95"), "show_dock_shadow": ("bool", "true"),
     "use_compositing": ("bool", "false"), "workspace_count": ("int", "1"),
@@ -121,6 +121,14 @@ try:
 except FileExistsError:
     pass
 assert target.read_text() == "existing preferences"
+source = target.parent / "xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"
+source.parent.mkdir(parents=True)
+source.write_text('<channel><property name="general"><property name="theme" type="string" value="local"/>'
+                  '</property></channel>')
+copy = target.with_name("new.xml")
+seed(template, copy, defaults, ["config/session-config", target.parent])
+names = {p.get("name") for p in ET.parse(copy).findall("property/property")}
+assert "theme" not in names and "frame_opacity" in names
 WM_FIXTURE
 echo 'PASS only selected installed window settings are seeded into a new profile'
 

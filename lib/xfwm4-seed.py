@@ -14,27 +14,31 @@ TYPES = {
 }
 
 
-def seed(template, target, defaults):
-    general_file = ET.parse(template)
-    general = general_file.find("property[@name='general']")
+def seed(template, target, defaults, roots=()):
+    tree = ET.parse(template)
+    general = tree.find("property[@name='general']")
+    # Both the session defaults and distributor settings precede xfwm4's
+    # built-in values. Leave every property already supplied by either alone.
+    supplied = {p.get("name") for p in general}
+    for root in roots:
+        channel = Path(root) / "xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"
+        if channel.is_file():
+            supplied.update(p.get("name") for p in ET.parse(channel).findall("property[@name='general']/property"))
     for line in defaults.read_text().splitlines():
         name, _, value = line.partition("=")
         for kind, names in TYPES.items():
-            if name in names and value:
+            if name in names and name not in supplied and value:
                 ET.SubElement(general, "property", name=name, type=kind, value=value)
+                supplied.add(name)
     # Publish once, without replacing a user's settings.
     with NamedTemporaryFile(dir=target.parent) as staged:
-        general_file.write(staged, encoding="UTF-8", xml_declaration=True)
+        tree.write(staged, encoding="UTF-8", xml_declaration=True)
         staged.flush()
         os.link(staged.name, target)
 
 
 if __name__ == "__main__":
-    # A local rc file or a distributor channel overrides the shipped defaults.
-    # In either case leave the ordinary template and let xfwm4 do the merging.
-    target = Path(sys.argv[1])
-    channel = "xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"
-    roots = os.environ["XDG_CONFIG_DIRS"].split(":")
-    if (not (Path(os.environ["XDG_CONFIG_HOME"]) / "xfce4/xfwm4/xfwm4rc").exists()
-            and not any((Path(root) / channel).exists() for root in roots)):
-        seed(Path(__file__).resolve().parents[1] / "config/xfce/xfwm4.xml", target, Path("/usr/share/xfwm4/defaults"))
+    # Let xfwm4 handle any existing local rc file.
+    if not (Path(os.environ["XDG_CONFIG_HOME"]) / "xfce4/xfwm4/xfwm4rc").exists():
+        seed(Path(__file__).resolve().parents[1] / "config/xfce/xfwm4.xml", Path(sys.argv[1]),
+             Path("/usr/share/xfwm4/defaults"), os.environ["XDG_CONFIG_DIRS"].split(":"))
