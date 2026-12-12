@@ -39,16 +39,20 @@ async def office(lab, row):
         group = lab.observe(t)
         pid = office_pid(group)
         require(pid, "no calc")
-        if row["mask"]&1:
-            tree=await d.send("log(ui(max_lines=250))")
-            require('table cell "A1"' in tree, "blank sheet")
+        await asyncio.sleep(2)
+        limit=[0,1,25,250][row['mask']%4]
+        row["limit"]=limit
+        if limit:
+            tree=await d.send(f"log(ui(max_lines={limit}))")
+            row["a1"]='table cell "A1"' in tree
+            row["lines"]=len(tree.splitlines())
         else:
-            await asyncio.sleep(1)
+            await asyncio.sleep(.8)
         row["phase"] = "paste"
         await d.send(paste(contents))
         row["phase"]="dialog"
         await d.focus("text import",timeout=6)
-        if row["mask"]&2:
+        if False:
             tree=await d.send("log(ui(max_lines=250))")
             ok=re.search(r'push button "OK".*?\((\d+), (\d+)\)',tree)
             require(ok and '"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree,"dialog")
@@ -85,11 +89,12 @@ async def office(lab, row):
             if not snap["alive"]:break
             if step==1 and snap["matched"] and snap["focused"]:
                 await d.key("ctrl","s")
-            if step==1 and row["mask"]&4:
+            if step == (4 if row["mask"]&4 else 1):
+                snap["before_read"]=path.stat().st_size>2500
                 tree=await d.send("log(ui(max_lines=250))")
                 snap["timeout"]="timed out" in tree
                 snap["sheet"]='table cell "A1"' in tree
-            if snap["recovery"] or path.stat().st_size>2500:break
+            if snap["recovery"] or step>=9:break
         log=(runtime(t)/"apps.log").read_text(errors="replace")
         row["symptoms"]=[key for key in ("SIGSEGV","Segmentation fault","Fatal exception","Signal 11","Signal 6",
                                            "assertion","VCL","Atk","atk","Gtk","clipboard","Aborted","libreoffice")
