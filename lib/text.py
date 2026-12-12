@@ -119,36 +119,44 @@ def restore_clipboard(entries):
         raise
 
 
-def watch_insert(text):
-    from dbus.mainloop.glib import DBusGMainLoop
+def watch_chrome_insert(text, pid):
+    """Keep the selection stable while Blink runs the page's paste handlers."""
     import dbus
+    from dbus.mainloop.glib import DBusGMainLoop
     from gi.repository import GLib
 
     loop = GLib.MainLoop()
-    complete = 0
 
-    def changed(detail, start, count, data, *more):
-        nonlocal complete
-        complete=1
-        if detail.startswith("insert"):
-            complete=2
-            if count == len(text):
-                complete = 4 if data == text else 3
+    def changed(detail, start, count, value, *args, sender):
+        if detail.startswith("insert") and value == text:
+            try:
+                owner = bus.call_blocking("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                          "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                                          "s", (sender,), timeout=.2)
+            except dbus.DBusException:
+                return
+            if owner == pid:
                 loop.quit()
 
-    address = dbus.SessionBus().call_blocking(
-        "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "", (), timeout=.2)
-    bus = dbus.bus.BusConnection(address, mainloop=DBusGMainLoop())
-    bus.add_signal_receiver(changed, signal_name="TextChanged", dbus_interface="org.a11y.atspi.Event.Object")
+    try:
+        address = dbus.SessionBus().call_blocking(
+            "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "", (), timeout=.3)
+        bus = dbus.bus.BusConnection(address, mainloop=DBusGMainLoop())
+        bus.add_signal_receiver(changed, signal_name="TextChanged", sender_keyword="sender",
+                                dbus_interface="org.a11y.atspi.Event.Object")
+        bus.call_blocking("org.a11y.atspi.Registry", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry",
+                          "RegisterEvent", "sass", ("Object:TextChanged", [], ""), timeout=.5)
+    except dbus.DBusException:
+        # No event will arrive. Keep the same bound as for a transformed field.
+        pass
 
-    registry="org.a11y.atspi.Registry"
-    bus.call_blocking(registry,"/org/a11y/atspi/registry",registry,"RegisterEvent","sass",("Object:TextChanged",[], ""),timeout=.5)
-    def finish():
-        GLib.timeout_add(1500, loop.quit)
+    def wait():
+        # An input may transform the value, mask it, or cancel the paste.
+        # Never repeat the chord. The subscription ends with this helper.
+        GLib.timeout_add(2500, loop.quit)
         loop.run()
-        bus.close()
-        return complete
-    return finish
+
+    return wait
 
 
 def wait_for_paste(temporary, wait):
@@ -172,18 +180,20 @@ def wait_for_paste(temporary, wait):
             match = re.search(rb"Waiting for selection request number (\d+)", line)
             if match and int(match[1]) > 1:
                 if wait:
-                    from pathlib import Path
-                    (Path.home() / "inserted").write_text(str(int(wait())))
-                    return
+                    return wait()
                 received = True
     raise RuntimeError("The focused window did not finish requesting the paste.")
 
 
 def paste(text):
     window = subprocess.check_output(["xdotool", "getactivewindow"]).strip()
-    wm_class = subprocess.check_output(["xprop", "-id", window, "WM_CLASS"]).decode(errors="replace")
-    classes = {name.lower() for name in re.findall(r'"([^"]+)"', wm_class)}
+    props = subprocess.check_output(["xprop", "-id", window, "WM_CLASS", "_NET_WM_PID"]).decode(errors="replace")
+    classes = {name.lower() for name in re.findall(r'"([^"]+)"', props)}
     chord = "Ctrl+Shift+v" if classes & TERMINALS else "Ctrl+v"
+    wait = None
+    if classes & {"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"}:
+        if match := re.search(r"_NET_WM_PID.*?= (\d+)", props):
+            wait = watch_chrome_insert(text, int(match[1]))
     previous = clipboard_owner()
     saved = save_clipboard() if previous else []
     if clipboard_owner() != previous:
@@ -201,7 +211,6 @@ def paste(text):
                 time.sleep(0.01)
             else:
                 raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
-            wait = watch_insert(text) if classes & {"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} else None
             # A slow clipboard owner can let another app take focus during selection negotiation.
             if subprocess.check_output(["xdotool", "getactivewindow"]).strip() != window:
                 raise RuntimeError("The focused window changed. Check the foreground before retrying the paste.")
