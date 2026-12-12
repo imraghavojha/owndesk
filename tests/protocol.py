@@ -86,7 +86,7 @@ async def protocol(tmp):
     # A patterned background, so a screenshot taken at the wrong place differs.
     subprocess.run(["xsetroot", "-mod", "16", "16"], check=True)
 
-    for name in ("server.py", "worker.py"):
+    for name in ("server.py", "worker.py", "owndesk-mcp"):
         (tmp / "mcp").mkdir(exist_ok=True)
         shutil.copy(ROOT / "mcp" / name, tmp / "mcp" / name)
     server = tmp / "mcp/server.py"
@@ -470,46 +470,42 @@ def test_chrome_deadline():
         assert endpoint.call_count == 2
 
 
-def test_fragmented_replies():
-    # Acknowledgment and reply can share a read, or either line can span
-    # multiple pipe reads. Only a complete acknowledgment rules out retry.
-    sys.path.insert(0, str(ROOT / "mcp"))
-    import server
-
+async def test_fragmented_replies(tmp):
+    # Exercise the compiled reader through real pipes, including coalesced
+    # records, a truncated acknowledgment, and a split multibyte character.
+    worker = tmp / "mcp/worker.py"
+    worker.write_text(r'''
+import json, sys, os, time
+if sys.argv[1:]:
+    sys.exit(0)
+for cmd in sys.stdin:
+    code = json.loads(cmd)["code"]
     ack = b'{"started":true}\n'
-    message = {"text": "l'été\n東京", "images": ["a" * 67000], "error": False}
-    frame = json.dumps(message, ensure_ascii=False).encode() + b"\n"
-    for chunks, expected in [
-        ([ack + frame], (True, message)),
-        ([ack[:3], ack[3:] + frame[:17], frame[17:-1], b"\n"], (True, message)),
-        ([b'{"stale":true}\n'], (False, {"stale": True})),
-        ([ack[:-1], b""], (False, None)),
-        ([ack + frame[:-1], b""], (True, None)),
-    ]:
-        with (patch.object(server, "worker") as worker,
-              patch.object(server.select, "select", return_value=([1], [], [])),
-              patch.object(server.os, "read", side_effect=chunks)):
-            assert server.exchange("pass", time.monotonic()+2) == expected
-            worker.stdin.write.assert_called_once()
-
-    # Cross the large-reply boundary inside a pipe read. No global setting
-    # should change on small reads or when an operator supplied a tuning.
-    large = dict(message, text="東京😀", images=["z" * server.LARGE_REPLY])
-    raw = json.dumps(large).encode() + b"\n"
-    for env, calls in (({}, 1), ({"MALLOC_MMAP_THRESHOLD_": "65536"}, 0),
-                       ({"GLIBC_TUNABLES": "glibc.malloc.arena_max=2"}, 0)):
-        server.limit_frame_heap.cache_clear()
-        pieces = [ack + raw[:42], raw[42:-33], raw[-33:]]
-        with (patch.dict(os.environ, env, clear=True), patch("ctypes.CDLL") as libc,
-              patch.object(server, "worker"),
-              patch.object(server.select, "select", return_value=([1], [], [])),
-              patch.object(server.os, "read", side_effect=[ack + frame] + pieces * 2)):
-            assert server.exchange("read", time.monotonic()+2) == (True, message)
-            libc.assert_not_called()
-            for _ in range(2):
-                assert server.exchange("view", time.monotonic()+2) == (True, large)
-            assert libc.return_value.mallopt.call_count == calls
-    server.limit_frame_heap.cache_clear()
+    msg = dict(text="l'été\n東京", images=["a"*1100000], error=False)
+    frame = json.dumps(msg,ensure_ascii=False).encode()+b"\n"
+    if code == "coalesced":
+        os.write(1, ack+frame)
+    elif code == "split":
+        for part in (ack[:3],ack[3:]+frame[:17],frame[17:-1],b"\n"):
+            os.write(1,part)
+            time.sleep(.01)
+    elif code == "lost-ack":
+        os.write(1,ack[:-1])
+        sys.exit(1)
+    elif code == "lost-frame":
+        os.write(1,ack+frame[:-1])
+        sys.exit(1)
+    elif code == "stale":
+        os.write(1,b'{"stale":true}\n')
+        sys.exit(1)
+''')
+    async with client(tmp/"mcp/server.py", "protocol-test", HOME=str(tmp)) as session:
+        for code in ("coalesced","split","coalesced"):
+            block, img = await call(session, code)
+            assert block.text == "l'été\n東京" and img.data=="a"*1100000
+        for code in ("lost-ack", "stale","lost-frame"):
+            block, = await call(session,code,error=True)
+            assert ("exited during" if code=="lost-frame" else "changed again") in block.text
 
 
 def test_reply_lifetime():
@@ -812,7 +808,7 @@ if __name__ == "__main__":
         asyncio.run(protocol(Path(work)))
         test_preferences(Path(work))
         test_chrome_deadline()
-        test_fragmented_replies()
+        asyncio.run(test_fragmented_replies(Path(work)))
         test_reply_lifetime()
         test_driver_options()
         test_output_cap()

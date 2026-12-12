@@ -1,0 +1,520 @@
+//! Trial of a single native stdio supervisor. Only the Python process in
+//! the desktop's process group executes code. One owner serializes all state.
+use serde_json::{json, Value as Json};
+use signal_hook::iterator::Signals;
+use std::collections::VecDeque;
+use std::env;
+use std::ffi::OsString;
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::io::AsRawFd;
+use std::os::unix::process::CommandExt;
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const PROTOCOL: [&str; 4] = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+const RESTARTED: &str = "The desktop was restarted. Open apps and Python variables were reset.";
+const RESET: &str = "The Python worker stopped. Python variables were reset.";
+const EXITED: &str = "The Python worker exited during the call. Python variables were reset. Check windows() before retrying.";
+
+enum Event {
+    Command(Option<Json>),
+    Shutdown,
+    Environment(u64, io::Result<Output>),
+    Reply(u64, Option<Json>),
+}
+
+struct Request {
+    id: Json,
+    code: String,
+    deadline: Instant,
+}
+
+struct Active {
+    call: Request,
+    _batch: File,
+    started: bool,
+    retried: bool,
+}
+
+struct Server {
+    root: PathBuf,
+    python: PathBuf,
+    state: PathBuf,
+    invalid: String,
+    limit: Duration,
+    client: Option<File>,
+    negotiated: bool,
+    ready: bool,
+    queue: VecDeque<Request>,
+    current: Option<Active>,
+    agent: Option<Child>,
+    launcher: Option<u32>,
+    lease: Option<OsString>,
+    environment: Vec<(OsString, OsString)>,
+    notice: Option<&'static str>,
+    epoch: u64,
+    events: SyncSender<Event>,
+}
+
+fn write(id: Json, mut response: Json) {
+    response["jsonrpc"] = json!("2.0");
+    response["id"] = id;
+    let mut stdout = io::stdout().lock();
+    let _ = serde_json::to_writer(&mut stdout, &response);
+    let _ = stdout.write_all(b"\n");
+    let _ = stdout.flush();
+}
+
+fn reject(id: Json, code: i32, message: &str) {
+    write(id, json!({"error":{"code":code,"message":message}}));
+}
+
+fn response(id: Json, value: Json) {
+    let mut body = Json::Null;
+    body["result"] = value;
+    write(id, body);
+}
+
+fn error(id: Json, text: &str) {
+    response(
+        id,
+        json!({"content":[{"type":"text", "text":text}], "isError":true}),
+    );
+}
+
+fn kill_group(pid: u32) {
+    // Only processes spawned by this front in a fresh process group.
+    unsafe {
+        libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+}
+
+impl Server {
+    fn lock(&self, name: &str, operation: i32) -> io::Result<File> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(self.state.join(name))?;
+        if unsafe { libc::flock(file.as_raw_fd(), operation) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(file)
+    }
+
+    fn command(&mut self, message: Json) {
+        let method = message["method"].as_str();
+        if method.is_none() || message["jsonrpc"] != "2.0" {
+            return reject(Json::Null, -32600, "Invalid request");
+        }
+        let params = &message["params"];
+        let Some(id) = message.get("id").cloned() else {
+            if method == Some("notifications/initialized") {
+                self.ready = self.negotiated;
+            } else if method == Some("notifications/cancelled") {
+                let target = &params["requestId"];
+                if self.current.as_ref().is_some_and(|r| r.call.id == *target) {
+                    self.stop(true);
+                    self.current.take();
+                } else if let Some(i) = self.queue.iter().position(|r| r.id == *target) {
+                    self.queue.remove(i);
+                } else {
+                    return;
+                }
+                reject(target.clone(), -32800, "Request cancelled");
+            }
+            return;
+        };
+        if !id.is_string() && !id.is_i64() && !id.is_u64() {
+            return reject(Json::Null, -32600, "Invalid request id");
+        }
+        if self.current.as_ref().is_some_and(|r| r.call.id == id)
+            || self.queue.iter().any(|r| r.id == id)
+        {
+            return reject(id, -32600, "Duplicate request id");
+        }
+        if message.get("params").is_some_and(|p| !p.is_object()) {
+            return reject(id, -32602, "Invalid request parameters");
+        }
+        match method.unwrap() {
+            "ping" => response(id, json!({})),
+            "initialize" if !self.negotiated => {
+                let requested = params["protocolVersion"].as_str();
+                if requested.is_none()
+                    || !params["clientInfo"].is_object()
+                    || !params["capabilities"].is_object()
+                {
+                    return reject(id, -32602, "Invalid initialization");
+                }
+                self.negotiated = true;
+                response(
+                    id,
+                    json!({
+                        "protocolVersion":requested.filter(|v| PROTOCOL.contains(v)).unwrap_or(PROTOCOL[3]),
+                        "capabilities":{"tools":{"listChanged":false},"experimental":{}},
+                        "serverInfo":{"name":"pyautogui","version":"1.0.0"}
+                    }),
+                );
+            }
+            _ if !self.ready => reject(id, -32600, "Initialize the MCP session first"),
+            "tools/list" => {
+                let tool: Json = serde_json::from_str(include_str!("tool.json")).unwrap();
+                response(id, json!({"tools":[tool]}));
+            }
+            "tools/call" => {
+                let args = &params["arguments"];
+                if params["name"] != "python" {
+                    error(
+                        id,
+                        &format!("Unknown tool: {}", params["name"].as_str().unwrap_or("")),
+                    );
+                } else if args.as_object().map(|obj| obj.len()) != Some(1)
+                    || !args["code"].is_string()
+                {
+                    error(
+                        id,
+                        "Input validation error: expected exactly one string argument 'code'.",
+                    );
+                } else {
+                    self.queue.push_back(Request {
+                        id,
+                        code: args["code"].as_str().unwrap().into(),
+                        deadline: Instant::now() + self.limit,
+                    });
+                }
+            }
+            _ => reject(id, -32601, "Method not found"),
+        }
+    }
+
+    fn begin(&mut self, call: Request) {
+        if !self.invalid.is_empty() {
+            return error(call.id, &self.invalid);
+        }
+        if Instant::now() >= call.deadline {
+            return error(
+                call.id,
+                "An earlier call was still running, so this one did not start. Retry the call.",
+            );
+        }
+        let batch = DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&self.state)
+            .and_then(|_| self.lock("batch.lock", libc::LOCK_EX | libc::LOCK_NB));
+        match batch {
+            Err(_) => error(
+                call.id,
+                "The desktop is busy. Retry after the current batch or takeover.",
+            ),
+            Ok(batch) => {
+                self.current = Some(Active {
+                    call,
+                    _batch: batch,
+                    started: false,
+                    retried: false,
+                });
+                self.submit();
+            }
+        }
+    }
+
+    fn fail(&mut self, reason: &str) {
+        error(self.current.take().unwrap().call.id, reason);
+    }
+
+    fn submit(&mut self) {
+        if let Some(worker) = &mut self.agent {
+            let mut frame =
+                serde_json::to_vec(&json!({"code":self.current.as_ref().unwrap().call.code}))
+                    .unwrap();
+            frame.push(b'\n');
+            if worker.stdin.as_mut().unwrap().write_all(&frame).is_err() {
+                self.lost();
+            }
+            return;
+        }
+        let cmd = Command::new(self.root.join("../bin/agent-desktop"))
+            .arg("_env")
+            .env_remove("AGENT_DESKTOP_ID")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn();
+        match cmd {
+            Ok(child) => {
+                self.launcher = Some(child.id());
+                self.epoch += 1;
+                let epoch = self.epoch;
+                let sender = self.events.clone();
+                thread::spawn(move || {
+                    let _ = sender.send(Event::Environment(epoch, child.wait_with_output()));
+                });
+            }
+            Err(e) => self.fail(&e.to_string()),
+        }
+    }
+
+    fn python(&self) -> Command {
+        let mut cmd = Command::new(&self.python);
+        cmd.env_clear()
+            .envs(self.environment.iter().map(|(k, v)| (k, v)))
+            .arg("-Bu")
+            .arg(self.root.join("worker.py"))
+            .process_group(0);
+        cmd
+    }
+
+    fn launch(&mut self, result: io::Result<Output>) -> io::Result<()> {
+        self.launcher = None;
+        let out = result?;
+        if !out.status.success() {
+            return Err(io::Error::other(
+                String::from_utf8_lossy(&out.stderr).trim(),
+            ));
+        }
+        if self.client.is_none() {
+            self.client = Some(self.lock("client.lock", libc::LOCK_SH)?);
+        }
+        self.environment.clear();
+        let mut lease = None;
+        for pair in out.stdout.split(|&c| c == 0) {
+            let Some(i) = pair.iter().position(|&c| c == b'=') else {
+                continue;
+            };
+            let k = OsString::from_vec(pair[..i].to_vec());
+            if k == "_" || k == "PWD" || k == "OLDPWD" || k == "SHLVL" {
+                continue;
+            }
+            let v = OsString::from_vec(pair[i + 1..].to_vec());
+            if k == "AGENT_DESKTOP_LEASE_ID" {
+                lease = Some(v.clone())
+            }
+            self.environment.push((k, v));
+        }
+        if lease.is_none() {
+            return Err(io::Error::other("Missing desktop lease"));
+        }
+        let mut worker = self
+            .python()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        if self.lease.is_some() && lease != self.lease {
+            self.notice = Some(RESTARTED)
+        }
+        self.lease = lease;
+        let stdout = worker.stdout.take().unwrap();
+        self.agent = Some(worker);
+        let sender = self.events.clone();
+        let epoch = self.epoch;
+        thread::spawn(move || {
+            let mut answers = BufReader::new(stdout);
+            let mut buf = Vec::new();
+            while let Ok(1..) = answers.read_until(b'\n', &mut buf) {
+                if buf.last() != Some(&b'\n') {
+                    break;
+                }
+                let Ok(reply) = serde_json::from_slice(&buf) else {
+                    break;
+                };
+                if sender.send(Event::Reply(epoch, Some(reply))).is_err() {
+                    return;
+                }
+                buf.clear();
+                if buf.capacity() > 65536 {
+                    buf = Vec::new()
+                }
+            }
+            let _ = sender.send(Event::Reply(epoch, None));
+        });
+        self.submit();
+        Ok(())
+    }
+
+    fn stop(&mut self, recover: bool) {
+        self.epoch += 1;
+        if let Some(pid) = self.launcher.take() {
+            kill_group(pid);
+        }
+        if let Some(mut worker) = self.agent.take() {
+            kill_group(worker.id());
+            let _ = worker.wait();
+            self.notice = Some(RESET);
+            if recover {
+                if let Ok(mut child) = self
+                    .python()
+                    .arg("release")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                {
+                    let limit = Instant::now() + Duration::from_secs(5);
+                    while let Ok(None) = child.try_wait() {
+                        if Instant::now() >= limit {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                }
+            }
+        }
+    }
+
+    fn lost(&mut self) {
+        let started = self.current.as_ref().is_some_and(|r| r.started);
+        self.stop(started);
+        if let Some(active) = &mut self.current {
+            if started {
+                self.notice = None;
+                self.fail(EXITED);
+            } else if active.retried {
+                self.fail("The private desktop changed again while attaching. Retry the call.");
+            } else {
+                active.retried = true;
+                self.submit();
+            }
+        }
+    }
+
+    fn reply(&mut self, mut msg: Json) {
+        if msg["stale"] == true {
+            return self.lost();
+        }
+        if msg["started"] == true {
+            self.current.as_mut().unwrap().started = true;
+            return;
+        }
+        let mut text = msg["text"].as_str().unwrap_or("").to_string();
+        if let Some(notice) = self.notice.take() {
+            text = format!("{notice}\n{text}");
+        }
+        let mut content = Vec::new();
+        if !text.is_empty() {
+            content.push(json!({"type":"text","text":text}));
+        }
+        if let Some(images) = msg["images"].as_array_mut() {
+            for image in images {
+                let mut block = json!({"type":"image","mimeType":"image/png"});
+                block["data"] = image.take();
+                content.push(block);
+            }
+        }
+        let mut body = json!({"isError":msg["error"]});
+        body["content"] = Json::Array(content);
+        response(self.current.take().unwrap().call.id, body);
+    }
+
+    fn timeout(&mut self) {
+        let attaching = self.launcher.is_some();
+        self.stop(true);
+        self.notice = None;
+        let secs = self.limit.as_secs_f64();
+        if attaching {
+            self.fail(&format!(
+                "The desktop did not start within {secs} s. Retry the call."
+            ));
+        } else {
+            self.fail(&format!("The call ran longer than {secs} s and was stopped. Python variables were reset. The desktop and its apps are still running. Split long waits across calls."));
+        }
+    }
+}
+
+fn main() -> io::Result<()> {
+    let (send, recv) = sync_channel(128);
+    let argv: Vec<OsString> = env::args_os().collect();
+    let secs: f64 = argv[3].to_str().unwrap().parse().unwrap();
+    let mut server = Server {
+        root: PathBuf::from(&argv[0]).parent().unwrap().into(),
+        python: argv[1].clone().into(),
+        state: argv[2].clone().into(),
+        invalid: argv[4].to_string_lossy().into_owned(),
+        limit: Duration::from_secs_f64(secs.min(86400. * 365.)),
+        client: None,
+        negotiated: false,
+        ready: false,
+        queue: VecDeque::new(),
+        current: None,
+        agent: None,
+        launcher: None,
+        environment: vec![],
+        lease: None,
+        notice: None,
+        epoch: 0,
+        events: send.clone(),
+    };
+    if server.state.is_dir() {
+        server.client = server.lock("client.lock", libc::LOCK_SH).ok();
+    }
+    let mut signals = Signals::new([libc::SIGTERM, libc::SIGINT])?;
+    let shutdown = send.clone();
+    thread::spawn(move || {
+        if signals.forever().next().is_some() {
+            let _ = shutdown.send(Event::Shutdown);
+        }
+    });
+    thread::spawn(move || {
+        for line in io::stdin().lock().split(b'\n') {
+            let Ok(bytes) = line else { break };
+            if send
+                .send(Event::Command(serde_json::from_slice(&bytes).ok()))
+                .is_err()
+            {
+                return;
+            }
+        }
+        let _ = send.send(Event::Shutdown);
+    });
+    loop {
+        while server.current.is_none() {
+            let Some(call) = server.queue.pop_front() else {
+                break;
+            };
+            server.begin(call);
+        }
+        let event = if let Some(r) = &server.current {
+            let wait = r.call.deadline.saturating_duration_since(Instant::now());
+            if wait.is_zero() {
+                server.timeout();
+                continue;
+            }
+            recv.recv_timeout(wait)
+        } else {
+            recv.recv().map_err(|_| RecvTimeoutError::Disconnected)
+        };
+        match event {
+            Err(RecvTimeoutError::Timeout) => server.timeout(),
+            Ok(Event::Environment(epoch, result)) if epoch == server.epoch => {
+                if let Err(e) = server.launch(result) {
+                    server.fail(&e.to_string())
+                }
+            }
+            Ok(Event::Reply(epoch, reply)) if epoch == server.epoch => {
+                if let Some(line) = reply {
+                    server.reply(line)
+                } else {
+                    server.lost()
+                }
+            }
+            Ok(Event::Command(Some(request))) => server.command(request),
+            Ok(Event::Command(None)) => reject(Json::Null, -32700, "Parse error"),
+            Ok(Event::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
+            _ => (),
+        }
+    }
+    server.stop(server.current.is_some());
+    Ok(())
+}
