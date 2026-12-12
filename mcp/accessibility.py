@@ -5,10 +5,16 @@ import json
 import sys
 from time import monotonic
 
-import gi
+import dbus
 
-gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi, Gio, GLib
+# Wire values from AtspiCoordType and AtspiStateType (atspi-constants.h).
+# GetState returns 32-bit words, least significant word first.
+SCREEN, WINDOW = 0, 1
+ACTIVE, EDITABLE, SENSITIVE, SHOWING = 1, 7, 24, 25
+DETAIL_STATES = {
+    ACTIVE: "active", 12: "focused", EDITABLE: "editable", 4: "checked",
+    23: "selected", 10: "expanded", 5: "collapsed", 16: "modal",
+}
 
 DBUS = "org.freedesktop.DBus"
 AX = "org.a11y.atspi."
@@ -17,46 +23,39 @@ REGISTRY = (AX + "Registry", ROOT)
 
 
 def connect():
-    session = Gio.bus_get_sync(Gio.BusType.SESSION)
-    address, = session.call_sync(
-        "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress",
-        None, GLib.VariantType.new("(s)"), Gio.DBusCallFlags.NONE, 200, None,
-    ).unpack()
-    flags = Gio.DBusConnectionFlags
-    return Gio.DBusConnection.new_for_address_sync(
-        address, flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION, None, None,
-    )
+    session = dbus.SessionBus()
+    address = session.call_blocking("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus",
+                                    "GetAddress", "", (), timeout=.2)
+    return dbus.bus.BusConnection(address)
 
 
-def call(node, method, args=None, timeout=120):
+def call(node, method, signature="", args=(), *, timeout=.12):
     interface, _, name = method.rpartition(".")
     if not interface.startswith(DBUS):
         interface = AX + (interface or "Accessible")
-    value, = bus.call_sync(*node, interface, name, args, None,
-                           Gio.DBusCallFlags.NO_AUTO_START, timeout, None).unpack()
-    return value
+    return bus.call_blocking(*node, interface, name, signature, args, timeout=timeout)
 
 
-def prop(node, key, timeout=120):
+def prop(node, key, timeout=.12):
     interface, _, name = key.rpartition(".")
-    args = GLib.Variant("(ss)", (AX + (interface or "Accessible"), name))
-    return call(node, DBUS + ".Properties.Get", args, timeout)
+    args = (AX + (interface or "Accessible"), name)
+    return call(node, DBUS + ".Properties.Get", "ss", args, timeout=timeout)
 
 
-def children(node, limit, deadline=float("inf"), timeout=120):
+def children(node, limit, deadline=float("inf"), timeout=.12):
     count = prop(node, "ChildCount", timeout)
     if not count:
         return [], False
     if count <= limit:
-        with suppress(GLib.Error):
+        with suppress(dbus.DBusException):
             return call(node, "GetChildren", timeout=timeout), False
     # A spreadsheet may expose millions of cells. Never fetch the whole collection.
     found = []
     for index in range(min(count, limit)):
         if monotonic() >= deadline:
             break
-        with suppress(GLib.Error):
-            child = call(node, "GetChildAtIndex", GLib.Variant("(i)", (index,)), timeout)
+        with suppress(dbus.DBusException):
+            child = call(node, "GetChildAtIndex", "i", (index,), timeout=timeout)
             if child[0]:
                 found.append(child)
     return found, len(found) < count
@@ -68,35 +67,35 @@ def has(state, flag):
 
 
 def extents(node, coord_type):
-    return call(node, "Component.GetExtents", GLib.Variant("(u)", (coord_type,)))
+    return call(node, "Component.GetExtents", "u", (coord_type,))
 
 
 def find_window(pid, title, focused, origin):
     # Ask only the matching application. On Ubuntu 24.04, loading every
     # application's AT-SPI cache can crash Calc on a later read after import.
     for app in call(REGISTRY, "GetChildren")[:100]:
-        with suppress(GLib.Error):
-            args = GLib.Variant("(s)", (app[0],))
-            if call((DBUS, "/org/freedesktop/DBus"), DBUS + ".GetConnectionUnixProcessID", args) != pid:
+        with suppress(dbus.DBusException):
+            args = (app[0],)
+            if call((DBUS, "/org/freedesktop/DBus"), DBUS + ".GetConnectionUnixProcessID", "s", args) != pid:
                 continue
             # X11 can map a file chooser while GTK is still busy opening it.
-            gtk = (prop(app, "Application.ToolkitName", 2000) or "").casefold() == "gtk"
+            gtk = (prop(app, "Application.ToolkitName", 2) or "").casefold() == "gtk"
             relative = gtk and (prop(app, "Application.Version") or "").startswith("4.")
-            nodes, _ = children(app, 100, timeout=2000)
-            windows = [node for node in nodes if has(call(node, "GetState"), Atspi.StateType.SHOWING)]
+            nodes, _ = children(app, 100, timeout=2)
+            windows = [node for node in nodes if has(call(node, "GetState"), SHOWING)]
             titled = [node for node in windows if prop(node, "Name") == title]
             if len(titled) == 1:
                 return titled[0], relative
             candidates = titled or windows
             if focused:
-                active = [node for node in candidates if has(call(node, "GetState"), Atspi.StateType.ACTIVE)]
+                active = [node for node in candidates if has(call(node, "GetState"), ACTIVE)]
                 if len(active) == 1:
                     return active[0], relative
             if not relative:
                 matches = []
                 for node in candidates:
-                    with suppress(GLib.Error):
-                        if extents(node, Atspi.CoordType.SCREEN)[:2] == origin:
+                    with suppress(dbus.DBusException):
+                        if extents(node, SCREEN)[:2] == origin:
                             matches.append(node)
                 if len(matches) == 1:
                     return matches[0], relative
@@ -104,35 +103,30 @@ def find_window(pid, title, focused, origin):
     return None, False
 
 
-DETAIL_STATES = (
-    Atspi.StateType.ACTIVE, Atspi.StateType.FOCUSED, Atspi.StateType.EDITABLE,
-    Atspi.StateType.CHECKED, Atspi.StateType.SELECTED, Atspi.StateType.EXPANDED,
-    Atspi.StateType.COLLAPSED, Atspi.StateType.MODAL,
-)
 CONTAINERS = {"animation", "filler", "icon", "image", "label", "panel", "scroll pane",
               "section", "separator", "split pane", "table cell", "unknown", "viewport"}
 COLLECTION_LIMITS = {"list": 8, "list box": 8, "table": 24, "tree table": 24}
 
 
 def describe(node, state, role, name, coord_type, offset, screen):
-    flags = [flag.value_nick for flag in DETAIL_STATES if has(state, flag)]
-    if not has(state, Atspi.StateType.SENSITIVE) and not has(state, Atspi.StateType.EDITABLE):
+    flags = [name for flag, name in DETAIL_STATES.items() if has(state, flag)]
+    if not has(state, SENSITIVE) and not has(state, EDITABLE):
         flags.append("insensitive")
     point = window_origin = None
-    with suppress(GLib.Error):
+    with suppress(dbus.DBusException):
         left, top, width, height = extents(node, coord_type)
         x = offset[0] + left + width // 2
         y = offset[1] + top + height // 2
         if width > 0 and height > 0 and 0 <= x < screen[0] and 0 <= y < screen[1]:
             point = (x, y)
-            if coord_type == Atspi.CoordType.SCREEN:
-                lx, ly, _, _ = extents(node, Atspi.CoordType.WINDOW)
+            if coord_type == SCREEN:
+                lx, ly, _, _ = extents(node, WINDOW)
                 window_origin = (left - lx, top - ly)
     value = ""
     if role in {"text", "table cell", "paragraph", "heading"}:
-        with suppress(GLib.Error):
+        with suppress(dbus.DBusException):
             length = min(prop(node, "Text.CharacterCount"), 100)
-            value = call(node, "Text.GetText", GLib.Variant("(ii)", (0, length))) or ""
+            value = call(node, "Text.GetText", "ii", (0, length)) or ""
     content = json.dumps(name[:160], ensure_ascii=False) if name else '""'
     if value and value != name:
         content += f" value={json.dumps(value, ensure_ascii=False)}"
@@ -141,7 +135,7 @@ def describe(node, state, role, name, coord_type, offset, screen):
 
 
 def tree(root, relative, origin, screen, max_lines):
-    coord_type = Atspi.CoordType.WINDOW if relative else Atspi.CoordType.SCREEN
+    coord_type = WINDOW if relative else SCREEN
     offset = origin if relative else (0, 0)
     rows = []
     pending = [(root, 0, "")]
@@ -153,9 +147,9 @@ def tree(root, relative, origin, screen, max_lines):
         if node is None:
             rows.append(("  " * depth + "… (children truncated)", None, None))
             continue
-        with suppress(GLib.Error):
+        with suppress(dbus.DBusException):
             state = call(node, "GetState")
-            if rows and not has(state, Atspi.StateType.SHOWING):
+            if rows and not has(state, SHOWING):
                 continue
             role = call(node, "GetRoleName")
             name = prop(node, "Name") or ""
