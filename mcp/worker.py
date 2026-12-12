@@ -57,7 +57,7 @@ def display(img):
         img = png(img)
     if not isinstance(img, bytes) or not img.startswith(b"\x89PNG\r\n\x1a\n"):
         raise TypeError("display() expects a PIL image or PNG bytes")
-    images.append(b64encode(img).decode("ascii"))
+    images.append(b64encode(img))
 
 
 def launch(*argv, wait=15):
@@ -600,7 +600,15 @@ def main():
     os.dup2(2, 1)
 
     def send(message):
+        # Base64 cannot contain newlines. Avoid escaping and decoding an
+        # entire screenshot as JSON on both sides of this private pipe.
+        frames = message.get("images", ())
+        if frames:
+            message["images"] = len(frames)
         replies.write(json.dumps(message).encode() + b"\n")
+        for frame in frames:
+            replies.write(frame)
+            replies.write(b"\n")
         replies.flush()
 
     try:

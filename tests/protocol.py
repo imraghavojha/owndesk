@@ -478,9 +478,15 @@ def test_fragmented_replies():
 
     ack = b'{"started":true}\n'
     message = {"text": "l'été\n東京", "images": ["a" * 67000], "error": False}
-    frame = json.dumps(message, ensure_ascii=False).encode() + b"\n"
+    def encoded(data):
+        return (json.dumps(dict(data, images=len(data["images"])), ensure_ascii=False).encode() + b"\n"
+                + b"".join(image.encode()+b"\n" for image in data["images"]))
+
+    frame = encoded(message)
+    multiple = dict(message, images=["YQ==", "Yg=="])
     for chunks, expected in [
         ([ack + frame], (True, message)),
+        ([ack+encoded(multiple)[:-3], b"==", b"\n"], (True, multiple)),
         ([ack[:3], ack[3:] + frame[:17], frame[17:-1], b"\n"], (True, message)),
         ([b'{"stale":true}\n'], (False, {"stale": True})),
         ([ack[:-1], b""], (False, None)),
@@ -495,7 +501,7 @@ def test_fragmented_replies():
     # Cross the large-reply boundary inside a pipe read. No global setting
     # should change on small reads or when an operator supplied a tuning.
     large = dict(message, text="東京😀", images=["z" * server.LARGE_REPLY])
-    raw = json.dumps(large).encode() + b"\n"
+    raw = encoded(large)
     for env, calls in (({}, 1), ({"MALLOC_MMAP_THRESHOLD_": "65536"}, 0),
                        ({"GLIBC_TUNABLES": "glibc.malloc.arena_max=2"}, 0)):
         server.limit_frame_heap.cache_clear()
@@ -525,7 +531,7 @@ def scripted(code, send):
     global previous
     if code == 'observe':
         return {'held': previous() is not None}
-    reply = Reply(images=['image'])
+    reply = Reply(images=[b'image'])
     previous = weakref.ref(reply)
     return reply
 worker.run_batch = scripted
@@ -533,8 +539,9 @@ worker.main()
 """
     output = subprocess.check_output([sys.executable, "-IB", "-c", code, ROOT / "mcp"],
                                      input=b'{"code":"image"}\n{"code":"observe"}\n', timeout=5)
-    image, observation = map(json.loads, output.splitlines())
-    assert image == {"images": ["image"]} and observation == {"held": False}, "retained worker reply"
+    header, img, observation = output.splitlines()
+    assert json.loads(header) == {"images": 1} and img == b"image"
+    assert json.loads(observation) == {"held": False}, "retained worker reply"
 
 
 def test_driver_options():

@@ -190,6 +190,7 @@ def exchange(code, deadline):
     fd = worker.stdout.fileno()
     buffer = bytearray()
     started = False
+    remaining_frames = 0
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
@@ -204,10 +205,17 @@ def exchange(code, deadline):
         while b"\n" in chunk:
             line, _, chunk = chunk.partition(b"\n")
             buffer.extend(line)
-            message = json.loads(buffer)
-            if not message.get("started"):
+            if remaining_frames:
+                message["images"].append(buffer.decode("ascii"))
+                remaining_frames -= 1
+            else:
+                message = json.loads(buffer)
+                if message.get("started"):
+                    started = True
+                elif remaining_frames := message.get("images"):
+                    message["images"] = []
+            if not remaining_frames and not message.get("started"):
                 return started, message
-            started = True
             buffer.clear()
         buffer.extend(chunk)
 
