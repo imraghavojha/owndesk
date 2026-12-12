@@ -148,11 +148,13 @@ esac
         observer.sync()
         duration, changed = await call(session, "t=time.monotonic(); view(0, change_timeout=3); log(time.monotonic()-t)")
         assert float(duration.text) < 2.5 and png(changed).getpixel((55, 44)) == (255, 0, 0)
+        # Xlib decodes valid UTF-8 data (here c3 a9 11 00), but other colors stay bytes.
+        root.fill_rectangle(root.create_gc(foreground=0x11a9c3), 76, 61, 1, 1)
         root.fill_rectangle(root.create_gc(foreground=0x1e8f73), 1279, 799, 1, 1)
         observer.sync()
         block, = await call(session, """import pyscreeze
 img = screenshot()
-for pt in ((55, 44), (55.9, 44.2), (-1, -1), (-1280, -800), (16, 35)):
+for pt in ((55, 44), (76, 61), (55.9, 44.2), (-1, -1), (-1280, -800), (16, 35)):
     rgb = pyautogui.pixel(*pt)
     assert isinstance(rgb, pyscreeze.RGB) and rgb == img.getpixel(pt), (pt, rgb)
 assert pyautogui.pixelMatchesColor(55, 44, (255, 0, 0))

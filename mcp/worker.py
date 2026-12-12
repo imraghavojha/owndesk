@@ -460,6 +460,9 @@ def initialize_namespace():
             x = range(size.width)[int(x) if isinstance(x, float) else x]
             y = range(size.height)[int(y) if isinstance(y, float) else y]
             data = root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffff).data
+            # python3-xlib's String8 returns str when this byte sequence is valid UTF-8.
+            if isinstance(data, str):
+                data = data.encode("utf-8")
             rgb = int.from_bytes(data, byteorder)
             return pyscreeze.RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
