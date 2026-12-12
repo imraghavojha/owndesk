@@ -94,6 +94,9 @@ pyautogui.hotkey('alt', 'f4')""")
                     require(not row[f"after{turn}"]["snapshot"]["processes"].get("playwright"), "driver left")
                 for s in sessions:
                     state = await lab.ask(s, "log([len(closed), sum(t.is_closed() for t in previous)])")
+                    events, pages = json.loads(state)
+                    row.setdefault(f"callbacks{turn}", []).append([events, pages])
+                    lab.event("callbacks", observed=events, closed=pages)
                     require(state == "[3, 3]" or row["arm"] == "A", "callbacks")
         row["phase"] = "disconnect"
     for thread in threads:

@@ -447,6 +447,14 @@ def reap_driver():
     # browser to die. Closing the driver may fire callbacks, so only
     # do it inside a guarded batch, with stdout and stderr captured.
     if chrome_pid and not Path(f"/proc/{chrome_pid}").exists():
+        if chrome is not None and chrome.is_connected():
+            # The sync API pumps queued events on a call into the driver.
+            # Stopping it directly can lose a pending close notification.
+            from playwright.sync_api import Error
+            with suppress(Error):
+                chrome.new_browser_cdp_session().detach()
+            if chrome.is_connected():
+                return
         driver, playwright = playwright, None
         chrome = page = chrome_pid = None
         driver.stop()
