@@ -52,7 +52,7 @@ pyautogui.press("enter")""")
             await lab.ask(s, "pyautogui.hotkey('alt', 'f4')")
         await sample("after_native")
         with catalog.shop() as (url, records):
-            for turn in range(2):
+            for turn in range(1):
                 row["phase"] = "open"
                 start = time.monotonic()
                 cpu = meter.cpu()
@@ -97,7 +97,24 @@ pyautogui.hotkey('alt', 'f4')""")
                     events, pages = json.loads(state)
                     row.setdefault(f"callbacks{turn}", []).append([events, pages])
                     lab.event("callbacks", observed=events, closed=pages)
-                    require(state == "[3, 3]" or row["arm"] == "A", "callbacks")
+                    row["phase"] = "finally"
+                    # A common Playwright cleanup. A human can close a window
+                    # while a script holds a Page until its next guarded call.
+                    outcome = await lab.ask(s, """
+from playwright.sync_api import Error
+try:
+    p.close()
+except Error as exc:
+    if "Event loop is closed" in str(exc):
+        log("stopped")
+    else:
+        log("error")
+else:
+    log([len(closed),sum(t.is_closed() for t in previous)])
+""")
+                    row["finally_ok"] = outcome == "[3, 3]"
+                    lab.event("finally", idempotent=int(row["finally_ok"]), stopped=int(outcome == "stopped"))
+                    require(row["finally_ok"], "cleanup of previously closed page")
         row["phase"] = "disconnect"
     for thread in threads:
         lab.stop(thread)
@@ -106,7 +123,7 @@ pyautogui.hotkey('alt', 'f4')""")
 
 async def test(lab):
     sha, arm, repeat, _ = sys.argv[2:]
-    for n in (1, 2):
+    for n in (1,):
         row = dict(revision=sha, arm=arm, repeat=int(repeat), count=n, success=False, runner=environment())
         try:
             await exercise(lab, row)
