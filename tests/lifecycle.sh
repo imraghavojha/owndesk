@@ -67,8 +67,8 @@ userctl() {
 }
 STUB
 
-# A private activation directory must preserve XDG precedence and exclude keyring aliases.
-(
+# Use a separate shell so none of these XDG settings escape into the installer tests.
+bash -euo pipefail <<'BUS_FIXTURE'
     export XDG_RUNTIME_DIR=$fixture/roots/run XDG_DATA_HOME=$fixture/roots/home XDG_DATA_DIRS=$fixture/roots/share
     runtime=$fixture/activation
     mkdir -p "$runtime" "$fixture/roots/"{run,home,share}/dbus-1/services
@@ -89,7 +89,7 @@ STUB
             [[ ! -L $runtime/dbus-services/${file##*/} ]] || { echo 'Unexpected activatable alias'; exit 1; }
         fi
     done
-)
+BUS_FIXTURE
 echo 'PASS private bus file priority and denied service aliases'
 
 healthy=$(printf healthy | sha256sum)
