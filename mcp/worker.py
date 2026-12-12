@@ -57,7 +57,7 @@ def display(img):
         img = png(img)
     if not isinstance(img, bytes) or not img.startswith(b"\x89PNG\r\n\x1a\n"):
         raise TypeError("display() expects a PIL image or PNG bytes")
-    images.append(b64encode(img).decode("ascii"))
+    images.append(img)
 
 
 def launch(*argv, wait=15):
@@ -612,7 +612,19 @@ def main():
     os.dup2(2, 1)
 
     def send(message):
-        replies.write(json.dumps(message).encode() + b"\n")
+        if message.get("images"):
+            # Base64 contains no JSON escapes. Stream one image at a time
+            # without making an intermediate string or a full-size join.
+            frames = message.pop("images")
+            replies.write(b'{"images":[')
+            for i, frame in enumerate(frames):
+                replies.write(b',"' if i else b'"')
+                replies.write(b64encode(frame))
+                replies.write(b'"')
+            replies.write(b'],')
+            replies.write(json.dumps(message).encode()[1:] + b"\n")
+        else:
+            replies.write(json.dumps(message).encode() + b"\n")
         replies.flush()
 
     try:
