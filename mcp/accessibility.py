@@ -171,6 +171,22 @@ def tree(root, relative, origin, screen, max_lines):
                 # Sample large collections so nearby controls stay in the output.
                 limit = COLLECTION_LIMITS.get(role, 48)
                 descendants, truncated = children(node, limit, deadline)
+                if truncated and role == "table" and has(state, FOCUSED) and monotonic() < deadline:
+                    # Introspect only this synthetic workbook. Do not enumerate the sheet.
+                    for propname in ("ChildCount", "Table.NRows", "Table.NColumns", "Selection.NSelectedChildren"):
+                        with suppress(dbus.DBusException):
+                            rows.append(("probe-" + propname + "=" + str(prop(node, propname)), None, None))
+                    for query, sig, args in [("Selection.GetSelectedChild", "i", (0,)),
+                                              ("Table.GetAccessibleAt", "ii", (1, 0)),
+                                              ("GetChildAtIndex", "i", (24,))]:
+                        with suppress(dbus.DBusException):
+                            cell = call(node, query, sig, args)
+                            label = prop(cell, "Name")
+                            flags = call(cell, "GetState")
+                            rows.append(("probe-" + query + "=" + str(label == "A2") + "-" +
+                                         str(has(flags, FOCUSED)) + "-" + str(has(flags, SHOWING)), None, None))
+                            if cell not in descendants:
+                                descendants.insert(0, cell)
                 if truncated or (descendants and monotonic() >= deadline):
                     pending.append((None, depth, ""))
                 pending.extend((child, depth, ancestor_name) for child in

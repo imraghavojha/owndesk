@@ -529,6 +529,13 @@ async def calc_import(lab, *, dialog=True):
         await d.key("down")
         for _ in range(4):
             tree = await observe()
+            for label in re.findall(r"probe-([A-Za-z.]+)=(.+)", tree):
+                tag, value = label
+                if value.isnumeric():
+                    lab.event("probe-" + tag.lower(), count=int(value))
+                else:
+                    lab.event("probe-" + tag.lower(), **dict(zip(("correct", "focused", "showing"),
+                              [int(bit=="True") for bit in value.split("-")])))
             cell = next((line for line in tree.splitlines() if 'table cell "A2"' in line), "")
             lab.event("sheet-focus", shown=int(bool(cell)), focused=int("focused" in cell),
                       correct=int(items[0][0] in cell), cells=tree.count("table cell "))
