@@ -126,16 +126,23 @@ def watch_chrome_insert(text, pid):
     from gi.repository import GLib
 
     loop = GLib.MainLoop()
+    bus = None
+    step = 0
 
     def changed(detail, start, count, value, *args, sender):
+        nonlocal step
+        step |= 2
         if detail.startswith("insert") and value == text:
+            step |= 4
             try:
                 owner = bus.call_blocking("org.freedesktop.DBus", "/org/freedesktop/DBus",
                                           "org.freedesktop.DBus", "GetConnectionUnixProcessID",
                                           "s", (sender,), timeout=.2)
             except dbus.DBusException:
                 return
+            step |= 8
             if owner == pid:
+                step |= 16
                 loop.quit()
 
     try:
@@ -146,6 +153,7 @@ def watch_chrome_insert(text, pid):
                                 dbus_interface="org.a11y.atspi.Event.Object")
         bus.call_blocking("org.a11y.atspi.Registry", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry",
                           "RegisterEvent", "sass", ("Object:TextChanged", [], ""), timeout=.5)
+        step |= 1
     except dbus.DBusException:
         # No event will arrive. Keep the same bound as for a transformed field.
         pass
@@ -155,6 +163,10 @@ def watch_chrome_insert(text, pid):
         # Never repeat the chord. The subscription ends with this helper.
         GLib.timeout_add(2500, loop.quit)
         loop.run()
+        if bus:
+            bus.close()
+        from pathlib import Path
+        (Path.home() / "confirm").write_text(str(step))
 
     return wait
 

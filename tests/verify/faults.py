@@ -130,7 +130,7 @@ log(json.dumps([ms, value == expected, value == 'previous', restored,
                 *p.evaluate('() => Object.values(counts)')]))""")
             ms, exact, old, restored, *events = json.loads(facts)
             ok = exact and restored and not old and events == [1, 1, 1, 1]
-            lab.event("delayed-input", case=i, helper_ms=ms, exact=int(exact), old=int(old), restored=int(restored),
+            lab.event("delayed-input", case=i, helper_ms=ms, confirmation=int((HOME/"confirm").read_text()), exact=int(exact), old=int(old), restored=int(restored),
                       down=events[0], paste=events[1], before=events[2], entered=events[3])
             failures += int(not ok)
     lab.stop(t)
