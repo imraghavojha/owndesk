@@ -17,6 +17,8 @@ Read visual states with `log(pyautogui.pixel(x, y))` or sample a saved `screensh
 Use `view()` only for layout or canvas work. For a small target, `display(screenshot().crop(box))` and add the crop origin back to click coordinates.
 Use pyautogui for mouse and keyboard input and `paste_text(text)` for Unicode.
 Batch known inputs while the target stays focused. End the batch when a dialog opens or another app takes over, and check the foreground before typing again.
+In Galculator, use `pyautogui.write(digits, interval=0.15)` so repeated digits register.
+In Calc, check for a Text Import dialog after pasting multiple cells. Confirm the import before saving.
 On timeout, inspect the current state before repeating input. If the same step fails twice, confirm the window and switch between text reads and a screenshot. Check the file on disk or `page.url` before waiting again on a download or navigation.
 Finish GUI actions inside the tool call. Apps started with launch may persist.
 Code that runs past 100 seconds is stopped and its variables are reset. Split long waits across calls and start apps with launch.

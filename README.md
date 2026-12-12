@@ -12,9 +12,9 @@ Each thread gets one MCP tool, `python`. It reads apps and pages as text and tak
 
 ```python
 log(launch("galculator"))   # any installed app
-pyautogui.write("12", interval=0.015)
+pyautogui.write("12", interval=0.15)
 pyautogui.press("*")
-pyautogui.write("34", interval=0.015)
+pyautogui.write("34", interval=0.15)
 pyautogui.press("enter")
 log(ui())                   # the app's controls as text
 page = browser()            # Playwright page in this desktop's Chrome
