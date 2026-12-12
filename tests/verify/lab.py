@@ -182,7 +182,7 @@ class Lab:
             probe=STATE / token(thread) / "probe"
             if probe.exists():
                 path=Path(f"/tmp/.X{n}-lock")
-                lab.event("browser", probe=int(probe.read_text()),lock=int(lock),socket=int(sock),
+                self.event("browser", probe=int(probe.read_text()),lock=int(lock),socket=int(sock),
                           proc=int(lock and Path(f"/proc/{int(path.read_text())}").exists()))
             if lock or sock:
                 self.event("display-leak", lock=int(lock), socket=int(sock))
