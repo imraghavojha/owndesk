@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import random
 import re
 import resource
 import shutil
@@ -14,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 from lab import HOME, RESULTS, elapsed, require, run_lab
 from meter import TICKS, cpu, role, service
-from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop
+from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
 
 COORD = HOME / "coordinates"
 
@@ -194,6 +195,37 @@ async def module_costs(lab, session):
     return costs
 
 
+async def attachment_costs(lab, session, group):
+    # Bound the range of PNG reply sizes without changing the desktop or
+    # retaining any screenshot. Generate and compare every decoded byte.
+    worker = worker_pid(group, lab.release)
+    front = int(Path(f"/proc/{worker}/stat").read_text().rsplit(")", 1)[1].split()[1])
+
+    def ticks(pid):
+        fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+        return int(fields[11]) + int(fields[12])
+
+    results = []
+    for detailed in (False, True):
+        size = 1280 * 800 * 3
+        data = random.Random(71).randbytes(size) if detailed else bytes(size)
+        await lab.ask(session, f"""import random
+from PIL import Image
+pattern = Image.frombytes("RGB", (1280,800), random.Random(71).randbytes({size}) if {detailed} else bytes({size}))""")
+        for i in range(5):
+            before = ticks(front), ticks(worker), cpu()
+            start = time.monotonic()
+            answer, image = await lab.ask(session, f"log({i}); display(pattern)", image=True)
+            duration = elapsed(start)
+            whole_ms = (cpu() - before[2]) * 1000
+            front_ms = (ticks(front) - before[0]) * 1000 / TICKS
+            worker_ms = (ticks(worker) - before[1]) * 1000 / TICKS
+            require(answer == str(i) and image.mode == "RGB" and image.tobytes() == data, "damaged image reply")
+            results.append(dict(detailed=detailed, wall_ms=duration, front_ms=front_ms,
+                                worker_ms=worker_ms, total_ms=round(whole_ms, 3)))
+    return results
+
+
 def preference_costs(release, thread):
     # Only this fixture's own stopped synthetic browser. Never read its content into the report.
     path = DATA / token(thread) / "chrome/Default/Preferences"
@@ -298,6 +330,8 @@ async def test(lab):
                 item["chrome"] = json.loads(await lab.ask(session, MICRO))
                 item["browser_tree"] = tree(lab, group, started)
                 item["imports"] = await module_costs(lab, session)
+                if mode == "returning":
+                    item["attachments"] = await attachment_costs(lab, session, group)
             lab.stop(t)
             item["shell_ms"] = cost()
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
