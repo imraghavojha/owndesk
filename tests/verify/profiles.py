@@ -1,22 +1,30 @@
 """Exercise real Chrome cookie persistence through login, divergent profiles, prune and a browser crash."""
 import asyncio
 from contextlib import contextmanager
+from hashlib import sha256
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
+import re
 import secrets
 import signal
+import sys
 from threading import Thread
 import time
 
-from lab import is_active, require, run_lab, until
+from lab import HOME, is_active, require, run_lab, until
 from runtime import DATA, token, verify_desktop
+
+PRIOR = HOME / "previous-fixture"
 
 
 @contextmanager
-def local_site():
-    accounts = {name: secrets.token_hex(12) for name in ("shared", "changed", "original")}
+def local_site(original):
+    accounts = {name: secrets.token_hex(12) for name in ("shared", "changed")}
+    # Recreate only the server's expectation after switching releases. Cookies
+    # have to come from the old browser profile even when the local port changes.
+    accounts["original"] = sha256(original.encode()).hexdigest()[:24]
     seen = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -93,11 +101,33 @@ async def login(lab, site):
     return owner, early
 
 
-async def test(lab):
-    with local_site() as site:
-        original = lab.new("pre-existing")
+async def prepare(lab):
+    original = lab.new("pre-existing")
+    require(lab.release.name.startswith("7235f46") and not PRIOR.exists(), "wrong original")
+    with local_site(original) as site:
         async with lab.connect(original) as session:
             await read(lab, session, site, "original", "/set/original")
+            await lab.ask(session, """subprocess.run(
+                ['xfconf-query', '-c', 'xfwm4', '-p', '/general/double_click_time', '-s', '420'], check=True)""")
+            verify_desktop(lab.release, original, chrome=True)
+        lab.stop(original)
+    PRIOR.write_text(original)
+
+
+async def test(lab):
+    original = PRIOR.read_text()
+    require(re.fullmatch("odv-pre-existing-[0-9a-f]{12}", original) and profile(original).is_dir(),
+            "missing original")
+    lab.made.append(original)
+    with local_site(original) as site:
+        started = time.monotonic()
+        async with lab.connect(original) as session:
+            await read(lab, session, site, "original")
+            verify_desktop(lab.release, original, chrome=True)
+            value = await lab.ask(session, """log(subprocess.check_output(
+                ['xfconf-query', '-c', 'xfwm4', '-p', '/general/double_click_time'], text=True))""")
+            require(value == "420", "changed window setting")
+            lab.event("upgrade-ok", cold_ms=round((time.monotonic()-started) * 1000))
         lab.stop(original)
         owner, early = await login(lab, site)
 
@@ -147,8 +177,12 @@ p.get_by_role('heading', name='changed').wait_for()""")
             verify_desktop(lab.release, a, chrome=True)
         lab.stop(a)
         lab.stop(b)
+        require(len(site[1]) == 14, "incorrect number of page reads")
         lab.event("profiles-ok", reads=len(site[1]), changed=1, crashed=1)
 
 
 if __name__ == "__main__":
-    run_lab(test, "profiles")
+    if sys.argv[2:] == ["prepare"]:
+        run_lab(prepare, "upgrade")
+    else:
+        run_lab(test, "profiles")

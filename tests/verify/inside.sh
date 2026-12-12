@@ -5,6 +5,7 @@ set -Eeuo pipefail
 if [[ $3 != suite ]]; then export VERIFY_TASK=$3; fi
 export VERIFY_SEED=$4
 first=$5
+base=7235f46117b46d11222d0162d95fe602c10c90d2
 id
 cat /proc/self/cgroup
 stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"
@@ -29,7 +30,7 @@ select_release() {
 }
 
 measure() {
-    local plan=$1 base=7235f46117b46d11222d0162d95fe602c10c90d2 src label round
+    local plan=$1 src label round
     git worktree add --detach "$HOME/original" "$base"
     cat "/sys/fs/cgroup/user.slice/user-$UID.slice/"{cpu.max,cpuset.cpus.effective}
     local order=(A B A B)
@@ -85,6 +86,12 @@ case $1 in
         case $1 in
             baseline|pair|compare|profile|study|agents) measure "$1"; exit ;;
         esac
+        if [[ $1 == profiles || $1 == extended ]]; then
+            # Upgrade in place from a stopped, authenticated synthetic profile.
+            git worktree add --detach "$HOME/original" "$base"
+            select_release "$HOME/original"
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" prepare
+        fi
         select_release "$PWD"
         run_check() {
             python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$1.py" "$release"

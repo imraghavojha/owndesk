@@ -87,7 +87,7 @@ esac
 if "${as_user[@]}" test -d "$home/results"; then
     mkdir -p "$checkout/reports"
     # Fixed allowlist. Nothing from the user journal, runtime, browser data or evidence directories.
-    for name in isolation.json profiles.json faults.json soak.json gui.json metrics.jsonl profile.jsonl agents.jsonl \
+    for name in isolation.json profiles.json upgrade.json faults.json soak.json gui.json metrics.jsonl profile.jsonl agents.jsonl \
             {form,calculator,unicode,multi,recovery,office}.png; do
         file=$home/results/$name
         if "${as_user[@]}" test -f "$file" && ! "${as_user[@]}" test -L "$file"; then
