@@ -538,8 +538,19 @@ async def calc_import(lab, *, dialog=True):
             await asyncio.sleep(.25)
         else:
             raise AssertionError("hidden or wrong active cell")
+        # The first horizontal sample still has to cover a visible I1.
         await d.key("ctrl", "home")
-        await d.key("right")
+        await d.send("\n".join(["pyautogui.press('right')"] * 8))
+        for _ in range(4):
+            tree = await observe()
+            cell = next((line for line in tree.splitlines() if 'table cell "I1"' in line), "")
+            lab.event("sheet-width", focused=int("focused" in cell), shown=int(bool(cell)),
+                      cells=tree.count("table cell "), lines=len(tree.splitlines()))
+            if "focused" in cell:
+                break
+            await asyncio.sleep(.25)
+        else:
+            raise AssertionError("lost the right side of the first row")
         require("recovery" not in (await d.send("log(windows())")).lower(), "lost sheet")
         await d.focus(path.name)
     lab.stop(t)
