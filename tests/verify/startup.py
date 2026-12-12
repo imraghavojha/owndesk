@@ -57,7 +57,7 @@ log(json.dumps(dict(initial=initial, computed=visuals(), gl=gl)))
                         require(row["gl"]["size"] == [1280,800], "screen size")
                     lab.stop(t)
                     row.update(success=True)
-                    lab.event("startup", returning=int(returning), ms=round(row["ms"]), cpu=row["cpu"])
+                    lab.event("startup", returning=int(returning), cold_ms=round(row["ms"]), cpu=row["cpu"])
                 finally:
                     print(json.dumps(row),file=f)
 
