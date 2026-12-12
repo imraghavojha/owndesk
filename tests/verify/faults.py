@@ -342,6 +342,60 @@ time.sleep(.5)""")
     lab.stop(t)
 
 
+async def calc_import(lab):
+    # The pilot found Calc recovering a document after a long import dialog.
+    # A valid file alone is insufficient. Read the sheet again and keep editing.
+    from gui import Driver, inputs, paste
+    from tasks import grade
+
+    t = lab.new("import")
+    root = HOME / t
+    root.mkdir()
+    path, allowed, _, items, *_ = inputs("office", 742936, root)
+    rows = ["item\tqty\trate\tcost"]
+    rows += [f"{k}\t{q}\t{r}\t=B{i}*C{i}" for i, (k, q, r) in enumerate(items, 2)]
+    rows.append(f"total\t\t\t=SUM(D2:D{len(items)+1})")
+    async with lab.connect(t) as session:
+        d = Driver(lab, t, session, allowed, "")
+        await d.launch(("libreoffice", "--calc", str(path)), path.name)
+        verify_desktop(lab.release, t)
+        lab.observe(t)
+
+        async def observe():
+            require("recovery" not in (await d.send("log(windows())")).lower(), "document recovery")
+            tree = await d.send("log(ui(max_lines=250))")
+            require("timed out" not in tree and "unavailable" not in tree, "Calc read failed")
+            return tree
+
+        async def sheet():
+            for _ in range(5):
+                if 'table cell "A1"' in await observe():
+                    return
+                await asyncio.sleep(.25)
+            raise AssertionError("no readable sheet")
+
+        await sheet()
+        await d.send(paste("\n".join(rows)))
+        await d.focus("text import")
+        tree = await observe()
+        require('"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "import settings")
+        await asyncio.sleep(6)
+        await d.key("enter")
+        await d.focus(path.name)
+        await asyncio.sleep(1)
+        await d.key("ctrl", "s")
+        await observe()
+        await until(lambda: path.stat().st_size > 2500)
+        await sheet()
+        grade.cells(grade.sheet(path), items)
+        await d.key("ctrl", "home")
+        await d.key("right")
+        require("recovery" not in (await d.send("log(windows())")).lower(), "lost sheet")
+        await d.focus(path.name)
+    lab.stop(t)
+    grade.cells(grade.sheet(path), items)
+
+
 async def tabs(lab):
     # Run separately so the forced renderer exit never distorts the
     # performance trace or its profile writes, process counts and shutdown.
@@ -392,6 +446,14 @@ probe.close()
 """, image=True)
             colors = image.convert("RGB").getcolors(1280*800)
             require(sum(n for n, (r,g,b) in colors if r>225 and b>225 and g<30) > 24000, "Chrome PDF viewer")
+            await lab.ask(session, "notes.bring_to_front(); notes.get_by_label('Instructions').focus()")
+            for _ in range(4):
+                tree = await lab.ask(session, "log(ui(max_lines=250))")
+                if "Instructions" in tree and "Save draft" in tree:
+                    break
+                await asyncio.sleep(.25)
+            else:
+                raise AssertionError("Chrome controls absent from the native tree")
             lab.event("web-controls-ok")
             # Kill just the synthetic chart renderer. The same-origin editor
             # must preserve even a pending change that was never saved.
@@ -424,7 +486,7 @@ log(len(crashes))
 
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, tabs):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, calc_import, tabs):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
