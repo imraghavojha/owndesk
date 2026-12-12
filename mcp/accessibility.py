@@ -42,7 +42,7 @@ def prop(node, key, timeout=.12):
     return call(node, DBUS + ".Properties.Get", "ss", args, timeout=timeout)
 
 
-def children(node, limit, deadline=float("inf"), timeout=.12):
+def children(node, limit, deadline=float("inf"), timeout=.12, *, table=False):
     count = prop(node, "ChildCount", timeout)
     if not count:
         return [], False
@@ -50,12 +50,21 @@ def children(node, limit, deadline=float("inf"), timeout=.12):
         with suppress(dbus.DBusException):
             return call(node, "GetChildren", timeout=timeout), False
     # A spreadsheet may expose millions of cells. Never fetch the whole collection.
+    # A linear sample of a wide spreadsheet only sees row one. Spread
+    # the same read budget over a small rectangle of visible cells.
+    grid = False
+    if table and count > limit:
+        with suppress(dbus.DBusException):
+            grid = prop(node, "Table.NColumns") > limit and prop(node, "Table.NRows") >= 4
     found = []
     for index in range(min(count, limit)):
         if monotonic() >= deadline:
             break
         with suppress(dbus.DBusException):
-            child = call(node, "GetChildAtIndex", "i", (index,), timeout=timeout)
+            if grid:
+                child = call(node, "Table.GetAccessibleAt", "ii", divmod(index, limit // 4), timeout=timeout)
+            else:
+                child = call(node, "GetChildAtIndex", "i", (index,), timeout=timeout)
             if child[0]:
                 found.append(child)
     return found, len(found) < count
@@ -170,7 +179,7 @@ def tree(root, relative, origin, screen, max_lines):
             if len(rows) < max_lines:
                 # Sample large collections so nearby controls stay in the output.
                 limit = COLLECTION_LIMITS.get(role, 48)
-                descendants, truncated = children(node, limit, deadline)
+                descendants, truncated = children(node, limit, deadline, table=role == "table" and has(state, EDITABLE))
                 if truncated or (descendants and monotonic() >= deadline):
                     pending.append((None, depth, ""))
                 pending.extend((child, depth, ancestor_name) for child in

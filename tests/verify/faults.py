@@ -531,7 +531,8 @@ async def calc_import(lab, *, dialog=True):
             tree = await observe()
             cell = next((line for line in tree.splitlines() if 'table cell "A2"' in line), "")
             lab.event("sheet-focus", shown=int(bool(cell)), focused=int("focused" in cell),
-                      correct=int(items[0][0] in cell), cells=tree.count("table cell "))
+                      correct=int(items[0][0] in cell), cells=tree.count("table cell "),
+                      export=int("Export Directly as PDF" in tree), length=len(tree.splitlines()))
             if "focused" in cell and items[0][0] in cell:
                 break
             await asyncio.sleep(.25)
