@@ -2,7 +2,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 venv=$PWD/mcp/.venv
-[[ -x $venv/bin/python ]] || ./mcp/build-venv.sh
+# Test the binary built from this checkout, including the embedded tool schema.
+./mcp/build-venv.sh
 tests/client.sh
 for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tests/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null

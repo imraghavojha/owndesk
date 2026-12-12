@@ -3,13 +3,14 @@ import asyncio
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import re
 import signal
 import socket
 import subprocess
 
 from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
-from runtime import DATA, argv, pids, properties, token, unit
+from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop
 
 
 def member(group, command):
@@ -245,6 +246,40 @@ conn.close()"""
     lab.stop(a)
 
 
+async def xcrash(lab):
+    # A real server crash leaves both the pathname socket and the X lock.
+    # Requiring cleanup before the next allocation catches a stale display
+    # even if a later desktop could recover it.
+    other = lab.new("survivor")
+    lab.command(other, "start")
+    sibling = verify_desktop(lab.release, other, worker=False)
+    t = lab.new("xcrash")
+    lab.command(t, "start")
+    group = lab.observe(t)
+    display, _ = verify_desktop(lab.release, t, worker=False)
+    number = display[1:]
+    lock = Path(f"/tmp/.X{number}-lock")
+    sock = Path(f"/tmp/.X11-unix/X{number}")
+    pid = int(lock.read_text())
+    fd = os.pidfd_open(pid)
+    try:
+        require(pid in pids(group) and display in argv(pid) and sock.is_socket()
+                and Path(f"/proc/{pid}/exe").samefile("/usr/bin/Xtigervnc"), "server identity")
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+    finally:
+        os.close(fd)
+    await until(lambda: properties(unit(t), "ActiveState")["ActiveState"] in ("inactive", "failed"),
+                timeout=30)
+    lab.event("after-xcrash", lock=int(lock.exists()), socket=int(sock.is_socket()),
+              runtime=int(runtime(t).exists()), group=int(group.exists()))
+    if properties(unit(t), "ActiveState")["ActiveState"] == "failed":
+        ctl("reset-failed", unit(t))
+    lab.stopped(t)
+    require(verify_desktop(lab.release, other, worker=False) == sibling, "another display changed")
+    lab.command(other, "shot")
+    lab.stop(other)
+
+
 async def reaping(lab):
     # Probe the idle front without sending the call that resumes a GUI task.
     thread = lab.new("reaping")
@@ -258,9 +293,205 @@ async def reaping(lab):
     lab.stop(thread)
 
 
+async def calc(lab):
+    # The blinded pilot found missing coordinates on Calc's PDF button.
+    # Require a real click through the text tree, also after moving the sheet.
+    from gui import Driver, inputs
+
+    t = lab.new("toolbar")
+    root = HOME / t
+    root.mkdir()
+    path, allowed, *_ = inputs("office", 742936, root)
+    async with lab.connect(t) as session:
+        driver = Driver(lab, t, session, allowed, "")
+        await driver.launch(("libreoffice", "--calc", str(path)), path.name)
+        verify_desktop(lab.release, t)
+        lab.observe(t)
+        points = set()
+        for moved in (False, True):
+            if moved:
+                # Clear the hover tooltip left by the first click before
+                # moving the toolbar. Covered points must remain hidden.
+                await lab.ask(session, """
+pyautogui.moveTo(1200,700)
+subprocess.run(["wmctrl","-r",":ACTIVE:","-b","remove,maximized_vert,maximized_horz"],check=True)
+time.sleep(.3)
+subprocess.run(["wmctrl","-r",":ACTIVE:","-e","0,70,91,1000,550"],check=True)
+time.sleep(.5)""")
+            await driver.focus(path.name)
+            for _ in range(5):
+                tree = await driver.send("log(ui(max_lines=250))")
+                button = re.search(r'Export Directly as PDF".*?\((\d+), (\d+)\)', tree)
+                if button:
+                    break
+                await asyncio.sleep(.2)
+            lab.event("calc-read", moved=int(moved), button=int(bool(button)),
+                      available=int('Export Directly as PDF' in tree), points=tree.count(', '),
+                      sheet=int('table cell "A1"' in tree), lines=len(tree.splitlines()))
+            require(button, "missing toolbar point")
+            x, y = int(button[1]), int(button[2])
+            _, image = await driver.send("view(0)", image=True)
+            glyph = image.convert("RGB").crop((x-12, y-12, x+13, y+13))
+            require(sum(r > 145 and r-g > 65 and r-b > 65 for r, g, b in glyph.getdata()) >= 4, "wrong glyph")
+            points.add((x, y))
+            await driver.send(f"pyautogui.click({x}, {y})")
+            await driver.focus("export", timeout=6)
+            await driver.key("esc")
+            await driver.focus(path.name)
+        require(len(points) == 2, "sheet never moved")
+    lab.stop(t)
+
+
+async def calc_import(lab, *, dialog=True):
+    # The pilot found Calc recovering a document after a long import dialog.
+    # A valid file alone is insufficient. Read the sheet again and keep editing.
+    from gui import Driver, inputs, paste
+    from tasks import grade
+
+    t = lab.new("import")
+    root = HOME / t
+    root.mkdir()
+    path, allowed, _, items, *_ = inputs("office", 742936, root)
+    rows = ["item\tqty\trate\tcost"]
+    rows += [f"{k}\t{q}\t{r}\t=B{i}*C{i}" for i, (k, q, r) in enumerate(items, 2)]
+    rows.append(f"total\t\t\t=SUM(D2:D{len(items)+1})")
+    async with lab.connect(t) as session:
+        d = Driver(lab, t, session, allowed, "")
+        await d.launch(("libreoffice", "--calc", str(path)), path.name)
+        verify_desktop(lab.release, t)
+        lab.observe(t)
+
+        async def observe():
+            require("recovery" not in (await d.send("log(windows())")).lower(), "document recovery")
+            tree = await d.send("log(ui(max_lines=250))")
+            require("timed out" not in tree and "unavailable" not in tree, "Calc read failed")
+            return tree
+
+        async def sheet():
+            for _ in range(5):
+                if 'table cell "A1"' in await observe():
+                    return
+                await asyncio.sleep(.25)
+            raise AssertionError("no readable sheet")
+
+        await sheet()
+        await d.send(paste("\n".join(rows)))
+        await d.focus("text import")
+        if dialog:
+            tree = await observe()
+            require('"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "import settings")
+        await asyncio.sleep(25 if dialog else 8)
+        await d.key("enter")
+        await d.focus(path.name)
+        await asyncio.sleep(1)
+        await d.key("ctrl", "s")
+        await observe()
+        await until(lambda: path.stat().st_size > 2500)
+        await sheet()
+        grade.cells(grade.sheet(path), items)
+        await d.key("ctrl", "home")
+        await d.key("right")
+        require("recovery" not in (await d.send("log(windows())")).lower(), "lost sheet")
+        await d.focus(path.name)
+    lab.stop(t)
+    grade.cells(grade.sheet(path), items)
+
+
+async def calc_saved(lab):
+    await calc_import(lab, dialog=False)
+
+
+async def tabs(lab):
+    # Run separately so the forced renderer exit never distorts the
+    # performance trace or its profile writes, process counts and shutdown.
+    from browser import open_tabs, transact
+    from tasks import catalog
+
+    t = lab.new("web")
+    path = HOME / "Downloads" / f"{t}-0.csv"
+    with catalog.shop() as (url, records):
+        async with lab.connect(t) as session:
+            await open_tabs(lab, session, url, 0, path, 0)
+            verify_desktop(lab.release, t, chrome=True)
+            lab.observe(t)
+            await transact(lab, session, 0, 0)
+            catalog.verify(records, 1, 1)
+            reply = await lab.ask(session, f"""
+probe = ctx.new_page()
+probe.goto({url + '/compat/'!r})
+probe.evaluate('''async () => {{
+  await navigator.serviceWorker.register('/compat/sw.js')
+  await navigator.serviceWorker.ready
+}}''')
+probe.wait_for_function("!!navigator.serviceWorker.controller", timeout=10000)
+log(probe.evaluate("fetch('from-worker').then(r=>r.text())"))
+probe.get_by_role('textbox').fill('City 東京')
+with probe.expect_popup() as opened:
+    probe.get_by_role("link").click()
+popup = opened.value
+popup.wait_for_url({url + '/notes'!r})
+popup.get_by_text('Ready').wait_for()
+log(popup.get_by_label('Instructions').input_value())
+popup.close()
+log(probe.get_by_role('textbox').inner_text())
+""")
+            saved = catalog.receipt(catalog.order(0, 0))
+            require(reply.splitlines() == ["active", saved, "City 東京"], "service worker, draft or editing")
+            _, image = await lab.ask(session, f"""
+probe.goto({url + '/shape.pdf'!r})
+probe.bring_to_front()
+limit = time.monotonic() + 8
+while time.monotonic() < limit:
+    small = screenshot().convert('RGB').resize((128, 80), resample=0)
+    if sum(n for n, (r,g,b) in small.getcolors(128*80) if r>225 and b>225 and g<30)>250:
+        break
+    time.sleep(.1)
+view(0)
+probe.close()
+""", image=True)
+            colors = image.convert("RGB").getcolors(1280*800)
+            require(sum(n for n, (r,g,b) in colors if r>225 and b>225 and g<30) > 24000, "Chrome PDF viewer")
+            await lab.ask(session, "notes.bring_to_front(); notes.get_by_label('Instructions').focus()")
+            for _ in range(4):
+                tree = await lab.ask(session, "log(ui(max_lines=250))")
+                if "Instructions" in tree and "Save draft" in tree:
+                    break
+                await asyncio.sleep(.25)
+            else:
+                raise AssertionError("Chrome controls absent from the native tree")
+            lab.event("web-controls-ok")
+            # Kill just the synthetic chart renderer. The same-origin editor
+            # must preserve even a pending change that was never saved.
+            value = await lab.ask(session, """
+from playwright.sync_api import Error
+notes.get_by_label('Instructions').fill('pending amendment')
+events = []
+watch = ctx.browser.new_browser_cdp_session()
+watch.send('Target.setDiscoverTargets', {'discover': True})
+for index, tab in enumerate([p, sales, notes]):
+    tab.on('crash', lambda t, i=index: events.append(i))
+try:
+    sales.goto("chrome://kill", timeout=3000)
+except Error:
+    pass
+limit = time.monotonic()+5
+while 1 not in events and time.monotonic() < limit:
+    watch.send("Browser.getVersion")
+    time.sleep(.05)
+watch.detach()
+log(notes.get_by_label('Instructions').input_value(timeout=2500))
+log(p.locator('output').inner_text())
+log(events)
+log(len(crashes))
+""")
+            require(value.splitlines() == ["pending amendment", saved, "[1]", "1"], "collateral renderer loss")
+            catalog.verify(records, 1, 1)
+    lab.stop(t)
+
+
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, calc_import, calc_saved, tabs):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)

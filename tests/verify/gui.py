@@ -63,8 +63,8 @@ def key(*keys):
     return f"pyautogui.{fn}(" + ",".join(map(repr, keys)) + ")"
 
 
-def write(value):
-    return f"pyautogui.write({str(value)!r}, interval=0.015)"
+def write(value, interval=.015):
+    return f"pyautogui.write({str(value)!r}, interval={interval})"
 
 
 def paste(value):
@@ -100,7 +100,9 @@ async def edit(driver, path, lines, recover):
 
 async def calc(driver, x, y):
     await driver.launch(("galculator",), "galculator")
-    await driver.send("\n".join([write(x), key("*"), write(y), key("enter")]))
+    # Galculator animates each key. An identical digit can be dropped
+    # until the animation ends, even though X delivered both presses.
+    await driver.send("\n".join([write(x, .15), key("*"), write(y, .15), key("enter")]))
     await driver.focus("galculator")
 
 

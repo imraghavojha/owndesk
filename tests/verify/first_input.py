@@ -28,6 +28,8 @@ async def trial(lab, session, color, output, competing, row):
     if competing:
         await open_probe(lab, session, output, color)
     code = first_code("chrome", color, output).replace(web(color), web(color) + EVENTS)
+    if competing:
+        code = code.replace("p.bring_to_front()\n", "")
     row["launch_ms"] = elapsed(start)
     success = False
     try:

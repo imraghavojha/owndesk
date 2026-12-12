@@ -243,7 +243,9 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
             previous = xid
         else:
             previous = None
-        time.sleep(0.15)
+        # Recheck a single candidate promptly. Keep the slower path for
+        # missing and ambiguous windows while complex applications load.
+        time.sleep(.05 if previous is not None else .15)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 

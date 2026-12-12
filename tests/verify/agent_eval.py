@@ -18,7 +18,9 @@ Use log(windows()), log(ui(max_lines=250)), log(launch(...)) with exactly the pr
 Check the foreground again when it changes. Use view(0) on demand for layout. Keep the assigned
 window focused. Use pyautogui.write('ascii', interval=0.015), press('enter'), hotkey('ctrl','s'),
 click(x,y) with the pyautogui. prefix, and paste_text('Unicode'). Use separate key presses for
-operators. Allowed shortcuts include Ctrl+a/c/v/s, Ctrl+Home/End, Shift+Home/End and Alt+Tab.
+operators. Galculator can miss repeated digits, so use interval=0.15 for its keypad.
+After a multi-cell paste, check for a Text Import dialog before issuing another command.
+Allowed shortcuts include Ctrl+a/c/v/s, Ctrl+Home/End, Shift+Home/End and Alt+Tab.
 For the assigned form use page = browser(), page.goto(the exact URL), and
 log(page.locator('body').aria_snapshot()). Only page.get_by_label(label) or
 page.get_by_role(role,name=label) with fill, select_option, check, click, press or inner_text.

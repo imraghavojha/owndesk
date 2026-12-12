@@ -12,9 +12,9 @@ Each thread gets one MCP tool, `python`. It reads apps and pages as text and tak
 
 ```python
 log(launch("galculator"))   # any installed app
-pyautogui.write("12", interval=0.015)
+pyautogui.write("12", interval=0.15)
 pyautogui.press("*")
-pyautogui.write("34", interval=0.015)
+pyautogui.write("34", interval=0.15)
 pyautogui.press("enter")
 log(ui())                   # the app's controls as text
 page = browser()            # Playwright page in this desktop's Chrome
@@ -33,13 +33,15 @@ Ubuntu 24.04 with a systemd user session, and Google Chrome from its `.deb`.
 sudo apt-get install -y \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
   tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
-  git xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
+  git cargo rustc xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
   python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
 git clone https://github.com/imraghavojha/owndesk.git && cd owndesk
 ./install.sh
 export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to keep it
 ./install.sh --print-register
 ```
+
+The installer compiles a small stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
 
 Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
 

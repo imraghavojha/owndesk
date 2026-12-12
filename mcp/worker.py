@@ -57,7 +57,7 @@ def display(img):
         img = png(img)
     if not isinstance(img, bytes) or not img.startswith(b"\x89PNG\r\n\x1a\n"):
         raise TypeError("display() expects a PIL image or PNG bytes")
-    images.append(b64encode(img).decode("ascii"))
+    images.append(img)
 
 
 def launch(*argv, wait=15):
@@ -112,8 +112,7 @@ def read_chrome_endpoint(started):
     return None
 
 
-def chrome_endpoint():
-    launched = False
+def chrome_endpoint(launched=False):
     deadline = time.monotonic() + 45
     while True:
         process = chrome_process()
@@ -123,9 +122,7 @@ def chrome_endpoint():
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
             endpoint = read_chrome_endpoint(started)
             if endpoint and chrome_process() == process:
-                # A new Chrome can drop keyboard pastes for a moment. Start the
-                # Playwright driver during that time, before connecting to it.
-                return endpoint, time.monotonic() + 1 if launched else 0
+                return endpoint
         elif not launched:
             launch("chrome", "about:blank", wait=0)
             launched = True
@@ -151,17 +148,22 @@ def start_playwright():
 
 def browser():
     global playwright, chrome, page
+    launched = False
+    if playwright is None:
+        # Start both processes together. Still verify Chrome's PID, profile,
+        # endpoint, selected renderer and tab before handing the Page back.
+        if chrome_process() is None:
+            launch("chrome", "about:blank", wait=0)
+            launched = True
+        playwright = start_playwright()
     from playwright.sync_api import Error, TimeoutError
 
     for attempt in range(2):
         try:
             if chrome is None or not chrome.is_connected():
                 page = None
-                endpoint, ready = chrome_endpoint()
-                if playwright is None:
-                    playwright = start_playwright()
-                if (remaining := ready - time.monotonic()) > 0:
-                    time.sleep(remaining)
+                endpoint = chrome_endpoint(launched)
+                launched = False
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
@@ -278,6 +280,15 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
             path.clear()
 
     left, top, width, height = bounds
+    frame = None
+    if path:
+        # Calc's embedded controls report screen positions relative to
+        # the outer frame, while the GTK frame uses the X11 client origin.
+        with suppress(BadWindow, BadDrawable):
+            if "libreoffice-calc" in (target.get_wm_class() or ()):
+                border = x11_property(connection, target, "_NET_FRAME_EXTENTS", Xatom.CARDINAL)
+                if len(border) == 4:
+                    frame = (left - border[0], top - border[2])
 
     @cache
     def popup_origin(window):
@@ -311,6 +322,9 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     obscured = False
     for label, point, window_origin in tree:
         if point:
+            if frame and window_origin and tuple(window_origin) == frame:
+                point = point[0] + left - frame[0], point[1] + top - frame[1]
+                window_origin = (left, top)
             if visible(point, window_origin):
                 label += f" ({point[0]}, {point[1]})"
             else:
@@ -600,7 +614,19 @@ def main():
     os.dup2(2, 1)
 
     def send(message):
-        replies.write(json.dumps(message).encode() + b"\n")
+        if message.get("images"):
+            # Base64 contains no JSON escapes. Stream one image at a time
+            # without making an intermediate string or a full-size join.
+            frames = message.pop("images")
+            replies.write(b'{"images":[')
+            for i, frame in enumerate(frames):
+                replies.write(b',"' if i else b'"')
+                replies.write(b64encode(frame))
+                replies.write(b'"')
+            replies.write(b'],')
+            replies.write(json.dumps(message).encode()[1:] + b"\n")
+        else:
+            replies.write(json.dumps(message).encode() + b"\n")
         replies.flush()
 
     try:

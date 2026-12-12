@@ -1,0 +1,16 @@
+{
+  "name": "python",
+  "description": "Run Python on this thread's private desktop. Variables persist for this connection. Use browser() for a Playwright Page in private Chrome, or log(windows()) and log(ui()) to read a native window. view() attaches a screenshot. Use pyautogui for input, paste_text(text) for UTF-8, and log(launch(*argv, wait=15)) for the new window. Use wait=0 for commands without a window. screenshot() returns a PIL image and display(img) attaches it. Finish GUI actions in this call. Use the shell CLI for recording, takeover or stop.\nRead pyautogui.pixel(x, y) or screenshot().getpixel((x, y)) to check a state like an LED blink without returning an image.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "code"
+    ],
+    "additionalProperties": false
+  }
+}

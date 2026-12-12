@@ -83,21 +83,6 @@ seed_chrome_launchers() {
     done
 }
 
-reclaim_display() {
-    local lock=/tmp/.X$1-lock socket=/tmp/.X11-unix/X$1 pid
-    # Called under the allocation lock. Leave foreign and ambiguous files alone.
-    [[ -f $lock && ! -L $lock && -O $lock ]] || return 0
-    pid=$(cat -- "$lock" 2>/dev/null) || return 0
-    [[ $pid =~ ^[[:blank:]]*([1-9][0-9]{0,9})[[:blank:]]*$ ]] || return 0
-    pid=${BASH_REMATCH[1]}
-    [[ ! -d /proc/$pid ]] || return 0
-    if [[ -e $socket || -L $socket ]]; then
-        [[ -S $socket && ! -L $socket && -O $socket ]] || return 0
-        rm -- "$socket"
-    fi
-    rm -- "$lock"
-}
-
 start_session() {
     local number server_pid session_pid apps_pid attempt allocation display
     local -A reserved=()
@@ -122,7 +107,9 @@ start_session() {
     done
     for ((number=20; number<=99; number++)); do
         [[ ! ${reserved[$number]+set} ]] || continue
-        reclaim_display "$number"
+        if [[ -f /tmp/.X$number-lock ]]; then
+            python3 -IS "$lib_dir/stop-clean.py" "$token" --reclaim ":$number"
+        fi
         [[ ! -e /tmp/.X$number-lock && ! -L /tmp/.X$number-lock &&
            ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] && break
     done
@@ -142,6 +129,7 @@ start_session() {
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
+    printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
     seed_config
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
