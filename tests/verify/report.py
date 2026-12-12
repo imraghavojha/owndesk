@@ -1,0 +1,213 @@
+"""Summarize complete, matched runs. Keep each raw run separate until its pairing is verified."""
+import argparse
+from collections import defaultdict
+import csv
+import gzip
+import json
+import math
+from pathlib import Path
+import re
+from statistics import median, stdev
+import sys
+
+ORIGINAL = "7235f46117b46d11222d0162d95fe602c10c90d2"
+DIRECT = {"front", "worker", "launcher", "session", "clipboard"}
+MODES = ("bare", "idle", "native", "chrome")
+MIB = 1024 * 1024
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def condition(row):
+    return row["count"], row["mode"], row["returning"]
+
+
+def read_run(path):
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt") as stream:
+        rows = [json.loads(line) for line in stream]
+    require(rows, "no measurements")
+    bad = [r for r in rows if not r["success"] or r.get("phase") != "done"]
+    if bad:
+        for r in bad:
+            print("Failed sample", r["arm"], r["repeat"], condition(r), r.get("phase"),
+                  r.get("failures", []), file=sys.stderr)
+        raise ValueError(f"{len(bad)} failed samples in {len(rows)} rows")
+    plan = rows[0].get("plan", "pair")
+    require(plan in ("pair", "compare"), "need a paired run")
+    wanted = {(n, mode, returning) for n in ([1, 2, 4] if plan == "compare" else [1])
+              for mode in MODES for returning in (False, True)
+              if not (plan == "pair" and mode == "bare" and returning)}
+    revisions = {}
+    arms = {}
+    seen = set()
+    for row in rows:
+        signature = ("cores", "hz", "idle_s", "settle_s", "runner", "plan")
+        require(all(row.get(key) == rows[0].get(key) for key in signature), "runner or limits changed")
+        require(len(set(row["cores"])) == 2 and row["settle_s"] == 6 and row["idle_s"] == 8,
+                "wrong CPU count or observation windows")
+        if plan == "compare":
+            runner = row["runner"]
+            require(runner["cores"] == row["cores"] and runner["quota"] == 2 * runner["period"], "CPU limit")
+        n, mode, _ = key = condition(row)
+        arm, index, sha = row["arm"], row["repeat"], row["revision"]
+        require(arm in ("A", "B") and re.fullmatch("[a-f0-9]{40}", sha), "invalid revision")
+        require(revisions.setdefault(arm, sha) == sha and arms.setdefault(index, arm) == arm, "mixed releases")
+        require(key in wanted and (index, key) not in seen, "unexpected or duplicate condition")
+        seen.add((index, key))
+        require(len(row["starts"]) == len(row["stop_ms"]) == len(row["settled"]["desktops"])
+                == len(row["service"]) == n, "wrong desktop count")
+        require(all(not s["events"]["oom_kill"] for s in row["service"]), "OOM kill")
+        if mode != "bare":
+            require(len(row["timings"]["warm_ms"]) == n*6, "wrong trace length")
+        if mode == "native" and n in (1, 2):
+            require("handoff" in row if n == 1 else "queue" in row, "missing takeover or queue trace")
+    require(seen == {(i, k) for i in range(4) for k in wanted}, f"incomplete run with {len(rows)} rows")
+    require(revisions.get("A") == ORIGINAL and revisions.get("B") != ORIGINAL, "wrong control")
+    require("".join(arms[i] for i in range(4)) in ("ABAB", "BABA", "ABBA"), "missing pairs")
+    return rows, revisions["B"], plan
+
+
+def values(row):
+    out = defaultdict(list)
+
+    def add(name, value):
+        require(math.isfinite(value), "non-finite measurement")
+        out[name].append(value)
+
+    def memory(snapshot, prefix=""):
+        pss = snapshot["pss_kib"]
+        process = snapshot["processes"]
+        total = sum(pss.values())
+        own = sum(pss.get(k, 0) for k in DIRECT)
+        add(prefix + "whole_mib", total/1024)
+        add(prefix + "direct_mib", own/1024)
+        add(prefix + "processes", sum(process.values()))
+        add(prefix + "direct_processes", sum(process.get(k, 0) for k in DIRECT))
+        for k in ("front", "worker", "session", "launcher", "shared", "Xtigervnc", "xfce4-session",
+                  "chrome", "playwright", "native", "handoff", "Thunar", "a11y", "xfdesktop", "xfce4-panel"):
+            add(prefix + k + "_mib", pss.get(k, 0)/1024)
+        add(prefix + "browser_processes", process.get("chrome", 0))
+        for d in snapshot["desktops"]:
+            add(prefix + "per_desktop_mib", sum(d.values())/1024)
+            add(prefix + "direct_per_desktop_mib", sum(d.get(k, 0) for k in DIRECT)/1024)
+
+    for k in ("start_cpu_s", "teardown_cpu_s", "startup_wall_ms", "disconnect_ms", "handoff_ms", "release_ms"):
+        if k in row:
+            add(k, row[k])
+    for k, v in row.get("queue", {}).items():
+        add(k, v)
+    for timing in row["starts"]:
+        for k, v in timing.items():
+            add(k, v)
+    for k, seq in dict(row.get("timings", {}), stop_ms=row["stop_ms"]).items():
+        for value in seq:
+            add(k, value)
+    for label in ("idle", "trace", "handoff_idle"):
+        if label in row:
+            part = row[label]
+            for key in ("cpu_s", "direct_cpu_s", "direct_live_s", "app_cpu_s", "seconds", "exited_threads"):
+                if key in part:
+                    add(label + "_" + key, part[key])
+            add(label + "_schedules", sum(part["schedules"].values()))
+            add(label + "_launcher_schedules", part["schedules"].get("launcher", 0))
+            for k, v in part.get("live_cpu_s", {}).items():
+                add(label + "_" + k + "_live_s", v)
+    peaks = [row.get("teardown_peak_bytes")]
+    for label in ("settled", "post", "handoff"):
+        if label in row:
+            snap = row[label]
+            memory(snap, "" if label == "settled" else label + "_")
+            peaks.append(snap.get("slice_peak_bytes"))
+            if label != "post":
+                peaks.append(snap.get("pre_idle_peak_bytes"))
+    if all(peak is not None for peak in peaks):
+        add("slice_peak_mib", max(peaks)/MIB)
+    for service in row["service"]:
+        add("service_peak_mib", service["peak_bytes"]/MIB)
+        add("service_cpu_s", service["cpu_us"]/1e6)
+        add("memory_high_events", service["events"]["high"])
+    add("host_available_mib", row["settled"]["host"]["available_kib"]/1024)
+    for k in ("some_us", "full_us"):
+        add("host_psi_" + k, row["host_after"][k]-row["host_before"][k])
+    for k in ("running", "after"):
+        growth = sum(row["disk_" + k].values())-sum(row["disk_before"].values())
+        add("disk_" + k + "_mib", growth/MIB)
+    return out
+
+
+def collect(paths):
+    all_values = defaultdict(lambda: defaultdict(list))
+    seen = set()
+    signature = None
+    for path in paths:
+        rows, sha, plan = read_run(path)
+        identity = rows[0]["host_before"]["available_kib"], rows[0]["starts"][0]["cold_ms"]
+        require(identity not in seen, "duplicate run")
+        seen.add(identity)
+        require(signature in (None, (sha, plan)), "different candidates or test plans")
+        signature = sha, plan
+        for row in rows:
+            for key, series in values(row).items():
+                all_values[(*condition(row), key)][row["arm"]].extend(series)
+    return signature, all_values
+
+
+def stats(samples):
+    # Use the nearest rank. A p95 below 20 observations is the sample maximum.
+    n = len(samples)
+    return (n, median(samples), sorted(samples)[math.ceil(.95*n)-1], stdev(samples) if n > 1 else None,
+            min(samples), max(samples))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("runs", type=Path, nargs="+", help="one metrics.jsonl or .jsonl.gz per runner")
+    parser.add_argument("--csv", action="store_true", help="all metrics, median, p95, sample SD, min and max")
+    parser.add_argument("--metric", action="append", help="limit output to named series")
+    args = parser.parse_args()
+    (revision, plan), data = collect(args.runs)
+    if args.metric:
+        require(set(args.metric) <= {k[-1] for k in data}, "unsupported or unknown metric")
+    print(f"{len(args.runs)} complete {plan} runs, A={ORIGINAL}, B={revision}, 0 failed samples", file=sys.stderr)
+    if not any(k[-1] == "slice_peak_mib" for k in data):
+        print("UNSUPPORTED user-slice peak reset. Only per-unit peaks available.", file=sys.stderr)
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    if args.csv:
+        writer.writerow(["candidate", "count", "mode", "profile", "metric", "arm",
+                         "n", "p50", "p95", "sample_sd", "min", "max"])
+    else:
+        print("n  mode    profile    measure                          samples  A p50 / p95 / SD       B p50 / p95 / SD")
+    for (n, mode, returning, metric), arms in sorted(data.items()):
+        if args.metric and metric not in args.metric:
+            continue
+        if not args.metric and not args.csv and metric not in (
+            "cold_ms", "warm_ms", "whole_mib", "direct_mib", "trace_cpu_s", "idle_cpu_s",
+            "stop_ms", "queue_ms", "handoff_whole_mib",
+        ):
+            continue
+        profile = "returning" if returning else "fresh"
+        result = []
+        for arm in ("A", "B"):
+            if arm not in arms:
+                result.append("unavailable")
+                continue
+            count, p50, p95, sd, low, high = stats(arms[arm])
+            if args.csv:
+                writer.writerow([revision, n, mode, profile, metric, arm, count, *[
+                    round(x, 8) if x is not None else "" for x in (p50, p95, sd, low, high)]])
+            else:
+                result.append(" / ".join(f"{v:.5g}" if v is not None else "–" for v in (p50, p95, sd)))
+        if not args.csv:
+            samples = "/".join(str(len(arms[a])) for a in ("A", "B"))
+            print(f"{n}  {mode:7} {profile:10} {metric:32} {samples:8} {result[0]:23} {result[1]}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, ValueError, TypeError, OSError) as exc:
+        sys.exit(f"Invalid comparison. {exc}")

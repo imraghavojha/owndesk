@@ -16,3 +16,33 @@ assert diff["app_cpu_s"] == .0015 and diff["cpu_s"] == .08
 assert diff["schedules"] == {"worker": 3, "chrome": 1}
 assert diff["exited_threads"] == 1 and diff["host_change"] == {"some_us": 1}
 print("PASS synthetic scheduling and CPU counter deltas")
+
+# Never publish an unmatched run, or silently discard a failed attempt.
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from report import MODES, ORIGINAL, read_run, stats
+
+assert stats(range(1, 21))[:3] == (20, 10.5, 19)
+rows = []
+for i, arm in enumerate("BABA"):
+    for mode in MODES:
+        for returning in ([False] if mode == "bare" else [False, True]):
+            rows.append(dict(arm=arm, revision=ORIGINAL if arm == "A" else "f"*40, repeat=i,
+                             success=True, phase="done", count=1, mode=mode, returning=returning,
+                             cores=[0, 1], hz=100, idle_s=8, settle_s=6, starts=[{}], stop_ms=[1],
+                             service=[dict(events=dict(oom_kill=0))], settled=dict(desktops=[{}]),
+                             timings=dict(warm_ms=[1]*6), handoff={}))
+with TemporaryDirectory() as folder:
+    path = Path(folder) / "metrics.jsonl"
+    for example in (rows, rows[:-1], rows+[rows[0]], rows[:-1]+[dict(rows[-1], cores=[1, 2])],
+                    rows[:-1]+[dict(rows[-1], success=False, phase="trace", failures=["TimeoutError"])]):
+        path.write_text("".join(json.dumps(row)+"\n" for row in example))
+        try:
+            read_run(path)
+        except ValueError:
+            assert example is not rows
+        else:
+            assert example is rows
+print("PASS matched report controls")
