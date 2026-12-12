@@ -532,6 +532,17 @@ def release_input():
     # A failed script might also have closed its PyAutoGUI connection.
     check_display()
     with closing(Display(bound_display)) as connection:
+        # A restart can reuse both the display number and authority path.
+        # Check the lease after connecting, so we cannot reconnect to a new
+        # server between the identity check and releasing its input.
+        if not lease or lease_path is None:
+            return
+        try:
+            current = lease_path.stat()
+        except FileNotFoundError:
+            return
+        if f"{current.st_dev}:{current.st_ino}" != lease:
+            return
         for index, bits in enumerate(connection.query_keymap()):
             for bit in range(8):
                 if bits >> bit & 1:
