@@ -61,6 +61,20 @@ def children(node, limit, deadline=float("inf"), timeout=.12):
     return found, len(found) < count
 
 
+def first_cells(node, deadline):
+    # Calc can expose billions of cells. Keep the original horizontal
+    # sample, then cover the first few entries under the headers too.
+    with suppress(dbus.DBusException):
+        if prop(node, "Table.NColumns") >= COLLECTION_LIMITS["table"]:
+            for row in range(1, min(4, prop(node, "Table.NRows"))):
+                for col in range(4):
+                    if monotonic() >= deadline:
+                        return
+                    child = call(node, "Table.GetAccessibleAt", "ii", (row, col))
+                    if child[0]:
+                        yield child
+
+
 def has(state, flag):
     word, bit = divmod(flag, 32)
     return word < len(state) and state[word] & (1 << bit)
@@ -171,6 +185,8 @@ def tree(root, relative, origin, screen, max_lines):
                 # Sample large collections so nearby controls stay in the output.
                 limit = COLLECTION_LIMITS.get(role, 48)
                 descendants, truncated = children(node, limit, deadline)
+                if truncated and role == "table" and has(state, EDITABLE) and monotonic() < deadline:
+                    descendants.extend(first_cells(node, deadline))
                 if truncated or (descendants and monotonic() >= deadline):
                     pending.append((None, depth, ""))
                 pending.extend((child, depth, ancestor_name) for child in
