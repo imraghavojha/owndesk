@@ -432,20 +432,27 @@ def test_driver_options():
     import worker
 
     with patch.dict(os.environ), patch("playwright.sync_api.sync_playwright") as factory:
-        os.environ.pop("NODE_OPTIONS", None)
-        factory.return_value.start.side_effect = lambda: os.environ["NODE_OPTIONS"]
-        assert worker.start_playwright() == "--max-semi-space-size=2" and "NODE_OPTIONS" not in os.environ
+        keys = ("NODE_OPTIONS", "MALLOC_ARENA_MAX")
+        for name in keys:
+            os.environ.pop(name, None)
+        def options():
+            return tuple(os.environ.get(name) for name in keys)
+        factory.return_value.start.side_effect = options
+        assert worker.start_playwright() == ("--max-semi-space-size=2", "1")
+        assert options() == (None, None)
         factory.return_value.start.side_effect = RuntimeError("failed to launch")
         try:
             worker.start_playwright()
         except RuntimeError:
-            assert "NODE_OPTIONS" not in os.environ
+            assert options() == (None, None)
         else:
             raise AssertionError("failed driver start hidden")
-        factory.return_value.start.side_effect = lambda: os.environ["NODE_OPTIONS"]
+        factory.return_value.start.side_effect = options
         for configured in ("", "--max-semi-space-size=8"):
             os.environ["NODE_OPTIONS"] = configured
-            assert worker.start_playwright() == os.environ["NODE_OPTIONS"] == configured
+            assert worker.start_playwright() == (configured, "1") and options() == (configured, None)
+        os.environ["MALLOC_ARENA_MAX"] = "4"
+        assert worker.start_playwright() == options() == ("--max-semi-space-size=8", "4")
 
 
 def test_output_cap():

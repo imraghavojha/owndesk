@@ -139,14 +139,15 @@ def start_playwright():
     from playwright.sync_api import sync_playwright
 
     # Playwright inherits the worker environment when it spawns its Node driver.
-    # Keep a smaller young generation local to that spawn. Respect caller options.
-    if "NODE_OPTIONS" in os.environ:
-        return sync_playwright().start()
-    os.environ["NODE_OPTIONS"] = "--max-semi-space-size=2"
+    # Limit the driver's young generation and glibc arenas just for that spawn.
+    defaults = {"NODE_OPTIONS": "--max-semi-space-size=2", "MALLOC_ARENA_MAX": "1"}
+    temporary = {name: value for name, value in defaults.items() if name not in os.environ}
     try:
+        os.environ.update(temporary)
         return sync_playwright().start()
     finally:
-        os.environ.pop("NODE_OPTIONS", None)
+        for name in temporary:
+            os.environ.pop(name, None)
 
 
 def browser():

@@ -15,7 +15,8 @@ TRIALS = {
     "plugin-scan": {"PYDANTIC_DISABLE_PLUGINS": "__all__"},
     "node-small": {"NODE_OPTIONS": "--max-semi-space-size=1"},
     "node-medium": {"NODE_OPTIONS": "--max-semi-space-size=4"},
-    "node-default": {"NODE_OPTIONS": ""},
+    "node-auto-arenas": {"MALLOC_ARENA_MAX": "0"},
+    "node-default": {"NODE_OPTIONS": "", "MALLOC_ARENA_MAX": "0"},
 }
 
 
