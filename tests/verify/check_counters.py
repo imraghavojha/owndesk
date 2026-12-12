@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from meter import Snapshot, TICKS, interval
-from report import DISPLAY, MODES, ORIGINAL, read_run, stats, validate_snapshot
+from report import REQUIRED, MODES, ORIGINAL, read_run, stats, validate_snapshot
 
 a = Snapshot(host={"some_us": 5})
 b = Snapshot(host={"some_us": 6})
@@ -26,14 +26,32 @@ assert diff["schedules"] == {"worker": 3, "chrome": 1}
 assert diff["exited_threads"] == 1 and diff["host_change"] == {"some_us": 1}
 print("PASS synthetic scheduling and CPU counter deltas")
 
+def snapshot(mode, *, handoff=False, omit=None):
+    roles = set(REQUIRED)
+    if mode != "bare":
+        roles.update(("front", "worker"))
+    if mode == "chrome":
+        roles.update(("playwright", "chrome"))
+    if mode == "native":
+        roles.add("native")
+    if handoff:
+        roles.add("handoff")
+    roles.discard(omit)
+    desktop = dict.fromkeys(roles, 100)
+    processes = dict(dict.fromkeys(roles, 1), shared=1, dbus=3)
+    if "chrome" in roles:
+        processes["chrome"] = 10
+    return dict(desktops=[desktop], pss_kib=dict(desktop, shared=100), processes=processes)
+
+
 # Missing helpers or unassigned PSS must never look like a smaller footprint.
-desktop = dict.fromkeys((*DISPLAY, "front", "worker", "playwright", "chrome"), 100)
-info = dict(desktops=[desktop], pss_kib=dict(desktop, shared=100),
-            processes=dict(dict.fromkeys(desktop, 1), chrome=10))
+info = snapshot("chrome")
 validate_snapshot(info, 1, "chrome")
 for broken in [dict(info, processes=dict(info["processes"], worker=0)),
                dict(info, processes=dict(info["processes"], chrome=1)),
-               dict(info, desktops=[dict(desktop, chrome=0)]),
+               dict(info, desktops=[dict(info["desktops"][0], chrome=0)]),
+               snapshot("chrome", omit="a11y"), snapshot("chrome", omit="launcher"),
+               snapshot("chrome", omit="playwright"), snapshot("chrome", omit="session"),
                dict(info, pss_kib=dict(info["pss_kib"], front=1))]:
     try:
         validate_snapshot(broken, 1, "chrome")
@@ -44,17 +62,30 @@ for broken in [dict(info, processes=dict(info["processes"], worker=0)),
 # Never publish an unmatched run, or silently discard a failed attempt.
 assert stats(range(1, 21))[:3] == (20, 10.5, 19)
 rows = []
+runner = dict(cores=[0, 1], quota=200000, period=100000)
+interval_reading = dict(seconds=8.1, cpu_s=.2, direct_cpu_s=.1)
 for i, arm in enumerate("BABA"):
     for mode in MODES:
         for returning in ([False] if mode == "bare" else [False, True]):
-            rows.append(dict(arm=arm, revision=ORIGINAL if arm == "A" else "f"*40, repeat=i,
-                             success=True, phase="done", count=1, mode=mode, returning=returning,
-                             cores=[0, 1], hz=100, idle_s=8, settle_s=6, starts=[{}], stop_ms=[1],
-                             service=[dict(events=dict(oom_kill=0))], settled=dict(desktops=[{}]),
-                             timings=dict(warm_ms=[1]*6), handoff={}))
+            row = dict(arm=arm, revision=ORIGINAL if arm == "A" else "f"*40, repeat=i,
+                       success=True, phase="done", count=1, mode=mode, returning=returning,
+                       cores=[0, 1], hz=100, idle_s=8, settle_s=6, runner=runner, idle=interval_reading,
+                       starts=[dict(cold_ms=1000, activation_ms=500)], stop_ms=[1],
+                       service=[dict(events=dict(oom_kill=0))], settled=snapshot(mode),
+                       start_cpu_s=.5, teardown_cpu_s=.1)
+            if mode != "bare":
+                row.update(timings=dict(warm_ms=[1]*6, view_ms=[2], windows_ms=[1], ui_ms=[1]),
+                           trace=interval_reading, post=snapshot(mode))
+            if mode == "native":
+                row.update(handoff=snapshot(mode, handoff=True), handoff_idle=interval_reading,
+                           handoff_ms=12, release_ms=13)
+            rows.append(row)
 with TemporaryDirectory() as folder:
     path = Path(folder) / "metrics.jsonl"
     for example in (rows, rows[:-1], rows+[rows[0]], rows[:-1]+[dict(rows[-1], cores=[1, 2])],
+                    rows[:-1]+[dict(rows[-1], post=snapshot("chrome", omit="launcher"))],
+                    rows[:-1]+[dict(rows[-1], idle=dict(interval_reading, seconds=1))],
+                    rows[:-1]+[dict(rows[-1], trace=dict(interval_reading, cpu_s=-.01))],
                     rows[:-1]+[dict(rows[-1], success=False, phase="trace", failures=["TimeoutError"])]):
         path.write_text("".join(json.dumps(row)+"\n" for row in example))
         try:

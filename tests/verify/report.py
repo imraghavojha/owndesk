@@ -13,6 +13,7 @@ import sys
 ORIGINAL = "7235f46117b46d11222d0162d95fe602c10c90d2"
 DIRECT = {"front", "worker", "launcher", "session", "clipboard"}
 DISPLAY = ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfdesktop", "xfce4-panel")
+REQUIRED = (*DISPLAY, "session", "launcher", "xfconfd", "a11y", "dbus")
 MODES = ("bare", "idle", "native", "chrome")
 MIB = 1024 * 1024
 
@@ -26,20 +27,26 @@ def condition(row):
     return row["count"], row["mode"], row["returning"]
 
 
-def validate_snapshot(snapshot, n, mode):
+def validate_snapshot(snapshot, n, mode, *, handoff=False):
     """A successful sample must actually account for the assigned process trees."""
     pieces = Counter()
+    require(len(snapshot["desktops"]) == n, "wrong snapshot size")
     for desktop in snapshot["desktops"]:
-        require(all(desktop.get(k, 0) > 0 for k in DISPLAY), "incomplete display")
+        require(all(desktop.get(k, 0) > 0 for k in REQUIRED), "incomplete desktop")
         require(all((desktop.get(k, 0) > 0) == (mode != "bare") for k in ("front", "worker")), "MCP missing")
-        require((desktop.get("chrome", 0) > 0) == (mode == "chrome"), "unexpected browser state")
+        require(all((desktop.get(k, 0) > 0) == (mode == "chrome") for k in ("chrome", "playwright")),
+                "unexpected browser state")
         require((desktop.get("native", 0) > 0) == (mode == "native"), "unexpected native state")
+        require((desktop.get("handoff", 0) > 0) == handoff, "unexpected listener state")
         pieces.update(desktop)
     roles = snapshot["pss_kib"]
     pieces.update(shared=roles["shared"])
     require(pieces == Counter(roles) and all(v > 0 for v in roles.values()), "PSS mismatch")
     processes = snapshot["processes"]
-    require(all(processes.get(k, 0) == n for k in DISPLAY), "wrong desktop processes")
+    require(processes.keys() == roles.keys() and all(c > 0 for c in processes.values()), "process/PSS mismatch")
+    require(all(processes.get(k, 0) == n for k in (*DISPLAY, "session", "launcher", "xfconfd")),
+            "wrong desktop processes")
+    require(processes.get("dbus", 0) >= 2*n and processes.get("a11y", 0) >= n, "missing bus")
     expected = n if mode != "bare" else 0
     require(processes.get("worker", 0) == processes.get("front", 0) == expected, "MCP process count")
     if mode == "chrome":
@@ -70,9 +77,8 @@ def read_run(path):
         require(all(row.get(key) == rows[0].get(key) for key in signature), "runner or limits changed")
         require(len(set(row["cores"])) == 2 and row["settle_s"] == 6 and row["idle_s"] == 8,
                 "wrong CPU count or observation windows")
-        if plan == "compare":
-            runner = row["runner"]
-            require(runner["cores"] == row["cores"] and runner["quota"] == 2 * runner["period"], "CPU limit")
+        runner = row["runner"]
+        require(runner["cores"] == row["cores"] and runner["quota"] == 2 * runner["period"] > 0, "CPU limit")
         n, mode, _ = key = condition(row)
         arm, index, sha = row["arm"], row["repeat"], row["revision"]
         require(arm in ("A", "B") and re.fullmatch("[a-f0-9]{40}", sha), "invalid revision")
@@ -82,21 +88,29 @@ def read_run(path):
         require(len(row["starts"]) == len(row["stop_ms"]) == len(row["settled"]["desktops"])
                 == len(row["service"]) == n, "wrong desktop count")
         require(all(not s["events"]["oom_kill"] for s in row["service"]), "OOM kill")
-        if plan == "compare":
-            for label in ("settled", "post", "handoff"):
-                if label in row:
-                    validate_snapshot(row[label], n, mode)
-            require(row["idle"]["seconds"] >= row["idle_s"], "short idle observation")
-            require(all(t["cold_ms"] >= t["activation_ms"] > 0 for t in row["starts"]), "implausible start")
-            require(all(t > 0 for t in row["stop_ms"]), "missing stop")
-            if mode != "bare":
-                require("trace" in row and "post" in row, "incomplete warm trace")
-                for read in (["view_ms"] if mode == "idle" else ["windows_ms", "ui_ms", "view_ms"]):
-                    require(len(row["timings"][read]) == n, "missing read")
+        for label in ("settled", "post", "handoff"):
+            if label in row:
+                validate_snapshot(row[label], n, mode, handoff=label == "handoff")
+        require(row["idle"]["seconds"] >= row["idle_s"], "short idle observation")
+        require(all(t["cold_ms"] >= t["activation_ms"] > 0 for t in row["starts"]), "implausible start")
+        require(all(t > 0 for t in row["stop_ms"]), "missing stop")
+        require(row["start_cpu_s"] > 0 and row["teardown_cpu_s"] > 0, "CPU counters missing")
         if mode != "bare":
-            require(len(row["timings"]["warm_ms"]) == n*6, "wrong trace length")
-        if mode == "native" and n in (1, 2):
-            require("handoff" in row if n == 1 else "queue" in row, "missing takeover or queue trace")
+            require("trace" in row and "post" in row, "incomplete warm trace")
+            for read in (["view_ms"] if mode == "idle" else ["windows_ms", "ui_ms", "view_ms"]):
+                require(len(row["timings"][read]) == n and min(row["timings"][read]) > 0, "missing read")
+            require(len(row["timings"]["warm_ms"]) == n*6 and min(row["timings"]["warm_ms"]) > 0,
+                    "invalid trace")
+        if mode == "native" and n == 1:
+            require("handoff" in row and row["handoff_idle"]["seconds"] >= row["idle_s"]
+                    and min(row["handoff_ms"], row["release_ms"]) > 0, "missing takeover trace")
+        if mode == "native" and n == 2:
+            require("queue" in row and row["queue"]["queue_ms"] >= row["queue"]["before_activation_ms"] > 0,
+                    "missing queue trace")
+        for label in ("idle", "trace", "handoff_idle"):
+            if label in row:
+                part = row[label]
+                require(part["cpu_s"] >= 0 and part["direct_cpu_s"] >= 0 and part["seconds"] > 0, "bad CPU window")
     require(seen == {(i, k) for i in range(4) for k in wanted}, f"incomplete run with {len(rows)} rows")
     require(revisions.get("A") == ORIGINAL and revisions.get("B") != ORIGINAL, "wrong control")
     require("".join(arms[i] for i in range(4)) in ("ABAB", "BABA", "ABBA"), "missing pairs")
