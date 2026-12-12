@@ -9,6 +9,7 @@ import time
 from PIL import Image
 
 from lab import HOME, STATE, elapsed, is_active, require, run_lab, runtime, until
+from profiles import local_site, read
 from runtime import ctl, properties, token, unit, verify_desktop
 
 PROBE = str(Path(__file__).with_name("probe.py"))
@@ -65,9 +66,29 @@ view(0)""", image=True)
             await folder(lab, users[1], ids[1])
             require("folder-" + ids[1] not in await lab.ask(users[0], "log(windows())"), "file manager crossed desktops")
             require(outputs[0].read_text() == "0000x" and outputs[1].read_text() == "1111", "lost work")
+        await browsers(lab, ids, users)
+        for i, output in enumerate(outputs):
+            suffix = "x" if count == 2 and i == 0 else ""
+            require(output.read_text() == str(i)*4 + suffix, "changed file while using Chrome")
     for t in ids:
         lab.stop(t)
     lab.event("grid-ok", count=count, inputs=4*count)
+
+
+async def browsers(lab, ids, users):
+    # Same site and cookie name in every browser. Read in reverse order
+    # after all writes so even a transiently shared profile is observable.
+    labels = [f"desk-{i}" for i in range(len(ids))]
+    with local_site("grid", labels=labels) as site:
+        await asyncio.gather(*(lab.ask(session, "page = browser()") for session in users))
+        for thread, session, label in zip(ids, users, labels):
+            verify_desktop(lab.release, thread, chrome=True)
+            await read(lab, session, site, label, "/set/" + label)
+        for thread, session, label in zip(reversed(ids), reversed(users), reversed(labels)):
+            await read(lab, session, site, label)
+            verify_desktop(lab.release, thread, chrome=True)
+        require(len(site[1]) == 2*len(ids), "unexpected profile traffic")
+        lab.event("browsers-ok", count=len(ids), reads=len(site[1]))
 
 
 async def folder(lab, session, thread):

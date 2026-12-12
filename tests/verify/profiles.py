@@ -20,8 +20,8 @@ PRIOR = HOME / "previous-fixture"
 
 
 @contextmanager
-def local_site(original):
-    accounts = {name: secrets.token_hex(12) for name in ("shared", "changed")}
+def local_site(original, *, labels=()):
+    accounts = {name: secrets.token_hex(12) for name in ("shared", "changed", *labels)}
     # Recreate only the server's expectation after switching releases. Cookies
     # have to come from the old browser profile even when the local port changes.
     accounts["original"] = sha256(original.encode()).hexdigest()[:24]
