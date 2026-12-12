@@ -37,7 +37,7 @@ if "XDG_RUNTIME_DIR" in os.environ:
     lease_path = Path(os.environ["XDG_RUNTIME_DIR"]).parent / "lease"
 if "XDG_CONFIG_HOME" in os.environ:
     chrome_profile = Path(os.environ["XDG_CONFIG_HOME"]).parent / "chrome"
-playwright = chrome = page = None
+playwright = chrome = page = chrome_pid = None
 crashed_pages = WeakSet()
 
 
@@ -109,6 +109,7 @@ def read_chrome_endpoint(started):
 
 
 def chrome_endpoint(launched=False):
+    global chrome_pid
     deadline = time.monotonic() + 45
     while True:
         process = chrome_process()
@@ -118,6 +119,7 @@ def chrome_endpoint(launched=False):
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
             endpoint = read_chrome_endpoint(started)
             if endpoint and chrome_process() == process:
+                chrome_pid = process[0]
                 return endpoint
         elif not launched:
             launch("chrome", "about:blank", wait=0)
@@ -439,6 +441,25 @@ def bounded_text(output):
         return f"{head[:-keep]}\n[{omitted} characters omitted]\n{tail}"
 
 
+def reap_driver():
+    global playwright, chrome, page, chrome_pid
+    # The lock can vanish before a clean exit. Wait for the actual
+    # browser to die. Closing the driver may fire callbacks, so only
+    # do it inside a guarded batch, with stdout and stderr captured.
+    if chrome_pid and not Path(f"/proc/{chrome_pid}").exists():
+        if chrome is not None and chrome.is_connected():
+            # The sync API pumps queued events on a call into the driver.
+            # Stopping it directly can lose a pending close notification.
+            from playwright.sync_api import Error
+            with suppress(Error):
+                chrome.new_browser_cdp_session().detach()
+            if chrome.is_connected():
+                return
+        driver, playwright = playwright, None
+        chrome = page = chrome_pid = None
+        driver.stop()
+
+
 def run_code(code):
     failed = False
     with TemporaryFile() as output, os.fdopen(os.dup(2)) as stderr:
@@ -446,6 +467,7 @@ def run_code(code):
         os.dup2(output.fileno(), 1)
         os.dup2(output.fileno(), 2)
         try:
+            reap_driver()
             exec(compile(code, "<python>", "exec"), namespace)
         except DesktopChromeError as error:
             failed = True
