@@ -1,0 +1,23 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.click(944,763)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','a')",
+      "paste_text('Revisión 462 — 東京\\nZürich · λ · résumé\\nline 1 stock 623 units\\nline 2 stock 245 units\\nline 3 stock 346 units\\nline 4 stock 371 units\\nline 5 stock 329 units\\nline 6 stock 669 units\\nline 7 stock 446 units\\nline 8 stock 599 units\\nline 9 stock 261 units\\nline 10 stock 966 units')",
+      "pyautogui.hotkey('ctrl','s')"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
