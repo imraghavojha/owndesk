@@ -1,5 +1,12 @@
 """Synthetic counters only. Disappearing and reused TIDs must never subtract another thread's work."""
+from contextlib import redirect_stderr
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from meter import Snapshot, TICKS, interval
+from report import MODES, ORIGINAL, read_run, stats
 
 a = Snapshot(host={"some_us": 5})
 b = Snapshot(host={"some_us": 6})
@@ -18,12 +25,6 @@ assert diff["exited_threads"] == 1 and diff["host_change"] == {"some_us": 1}
 print("PASS synthetic scheduling and CPU counter deltas")
 
 # Never publish an unmatched run, or silently discard a failed attempt.
-import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
-from report import MODES, ORIGINAL, read_run, stats
-
 assert stats(range(1, 21))[:3] == (20, 10.5, 19)
 rows = []
 for i, arm in enumerate("BABA"):
@@ -40,9 +41,12 @@ with TemporaryDirectory() as folder:
                     rows[:-1]+[dict(rows[-1], success=False, phase="trace", failures=["TimeoutError"])]):
         path.write_text("".join(json.dumps(row)+"\n" for row in example))
         try:
-            read_run(path)
+            with redirect_stderr(StringIO()) as errors:
+                read_run(path)
         except ValueError:
             assert example is not rows
+            if not example[-1]["success"]:
+                assert "TimeoutError" in errors.getvalue()
         else:
             assert example is rows
 print("PASS matched report controls")
