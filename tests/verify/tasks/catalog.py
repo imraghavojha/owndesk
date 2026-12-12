@@ -153,10 +153,10 @@ def shop():
                 return self.send(document(), "application/pdf")
             if self.path == "/worker.js":
                 return self.send(WORKER, "text/javascript")
-            if re.fullmatch(r"/odv-web-[a-f0-9]{12}-(0|4)\.csv", self.path):
+            if re.fullmatch(r"/odv-web-[a-f0-9]{12}-(0|4|8)\.csv", self.path):
                 return self.send(sales(), "text/csv")
             path = urlsplit(self.path)
-            if path.path == "/sales" and re.fullmatch(r"odv-web-[a-f0-9]{12}-(0|4)", path.query):
+            if path.path == "/sales" and re.fullmatch(r"odv-web-[a-f0-9]{12}-(0|4|8)", path.query):
                 return self.send(HEADER + REPORT.replace("FILE", path.query))
             page = {"/": CATALOG, "/notes": NOTES, "/regions": REGIONS}.get(self.path)
             if page is None:
