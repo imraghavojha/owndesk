@@ -257,6 +257,11 @@ async def test(lab):
                     with (RESULTS / "browser.jsonl").open("a") as log:
                         print(json.dumps(row, separators=(",", ":")), file=log)
 
+    import mmap
+    with open("/opt/google/chrome/chrome", "rb") as exe, mmap.mmap(exe.fileno(), 0, access=mmap.ACCESS_READ) as binary:
+        lab.event("gc-name", hyphen=int(binary.find(b"memory-reducer-for-small-heaps") >= 0),
+                  underscore=int(binary.find(b"memory_reducer_for_small_heaps") >= 0))
+
 
 if __name__ == "__main__":
     run_lab(test, "browser")
