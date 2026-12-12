@@ -1,10 +1,11 @@
 """Interleave real commands on disposable services. Signal only a validated member via its pidfd."""
 import asyncio
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 import fcntl
 import json
 import os
 from pathlib import Path
+from unittest.mock import patch
 import re
 import signal
 import socket
@@ -12,7 +13,9 @@ import subprocess
 
 from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
-from runtime import DATA, STATE, argv, ctl, pids, properties, token, unit, verify_desktop
+from runtime import DATA, STATE, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
+from protocol import viewer_input
+from Xlib.display import Display
 
 
 def member(group, command):
@@ -40,7 +43,8 @@ def paused(pid, group, command):
         try:
             yield
         finally:
-            signal.pidfd_send_signal(fd, signal.SIGCONT)
+            with suppress(ProcessLookupError):
+                signal.pidfd_send_signal(fd, signal.SIGCONT)
     finally:
         os.close(fd)
 
@@ -136,6 +140,35 @@ log(json.dumps([ms, value == expected, value == 'previous', restored,
             failures += int(not ok)
     lab.stop(t)
     require(not failures, "incorrect or repeated browser paste")
+
+
+async def viewer_timeout(lab):
+    """A deadline that expires before the guard must leave takeover input alone."""
+    t = lab.new("viewer")
+    lab.command(t, "start")
+    async with lab.connect(t, OWNDESK_CALL_SECONDS="3") as session:
+        require(await lab.ask(session, "log(windows())") == "No app windows.", "wrong desktop")
+        display, _ = verify_desktop(lab.release, t)
+        group = lab.observe(t)
+        pid = worker_pid(group, lab.release)
+        with patch.dict(os.environ, XAUTHORITY=str(runtime(t) / "Xauthority")):
+            observer = Display(display)
+        with closing(observer):
+            lab.command(t, "handoff", "synthetic")
+            try:
+                with paused(pid, group, str(lab.release / "mcp/worker.py")), viewer_input(observer) as held:
+                    await until(lambda: state(pid) == "T")
+                    error = await lab.ask(session, "log('unexpected')", error=True)
+                    require("3 s" in error, "did not reach deadline")
+                    key, button = held()
+                    lab.event("viewer-input", key=int(key), button=int(button))
+                    require(key and button, "agent cleanup released viewer input")
+                lab.command(t, "handoff-active")
+                require("release" in await lab.ask(session, "log(1)", error=True), "lost takeover")
+            finally:
+                lab.command(t, "release")
+        require((await lab.ask(session, "log(7)")).endswith("7"), "input did not resume")
+    lab.stop(t)
 
 
 async def launch_locks(lab):
@@ -592,7 +625,7 @@ log(len(crashes))
 
 async def test(lab):
     failures = []
-    for scenario in (focus, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
+    for scenario in (focus, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
                      calc, calc_import, calc_saved, tabs):
         lab.event(scenario.__name__)
         try:
