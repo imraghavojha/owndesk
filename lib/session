@@ -116,7 +116,14 @@ start_session() {
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
-    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
+    local login
+    login=$(login_desktop_token)
+    if [[ $token == "$login" ]]; then
+        # Drain copies that started before this unit became activating. Later readers see a live unit.
+        flock -x "$manager_runtime/agent-desktop-login.lock" true || die 'Cannot lock the login profile.'
+    else
+        seed_chrome_profile "$login" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
+    fi
     # Run before Chrome starts, including when reusing a desktop profile.
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
         log "Could not seed Chrome preferences for $token."
@@ -313,10 +320,11 @@ evict_desktop() {
 
 # A new desktop starts with a copy of the login desktop's Chrome profile.
 seed_chrome_profile() (
-    local login profile target=$data/chrome staged active_state
-    login=$(login_desktop_token)
+    local login=$1 profile target=$data/chrome staged active_state seed_lock
     profile=$desktop_data/$login/chrome
     [[ $token != "$login" && ! -e $target && ! -L $target && -d $profile ]] || return 0
+    exec {seed_lock}>"$manager_runtime/agent-desktop-login.lock" || return
+    flock -s "$seed_lock" || return
     active_state=$(userctl show -p ActiveState --value "agent-desktop@$login.service") || return
     if [[ $active_state != inactive && $active_state != failed ]]; then
         log "Not copying sign-ins into $token while the login desktop is running."

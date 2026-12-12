@@ -444,7 +444,7 @@ seed() { # TOKEN
         source "$fixture/lib/common.sh"
         eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
         select_desktop "$1"
-        seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
+        seed_chrome_profile "$(login_desktop_token)" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
 }
 seeded=${tokens[new]}
 seed "$seeded"
