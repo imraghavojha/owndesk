@@ -22,11 +22,11 @@ FLAGS = {
     "component-floor": ["--disable-default-apps","--disable-component-extensions-with-background-pages"],
 }
 DRIVER = {
-    "driver-no-jit": "--jitless",
-    "driver-lite": "--lite-mode",
-    "driver-compact": "--optimize-for-size",
-    "driver-saver": "--memory-saver-mode",
-    "driver-pool": "--v8-pool-size=1",
+    "driver-cache": "",
+    "driver-reducer": "--memory-reducer-for-small-heaps --gc-memory-reducer-start-delay-ms=1500 --memory-reducer-delay-ms=1500",
+    "driver-gc": "--single-threaded-gc",
+    "driver-nosnapshot": "--no-node-snapshot",
+    "driver-small": "--max-semi-space-size=1",
 }
 
 CDP = """
@@ -60,7 +60,8 @@ def trial(setting):
     if setting in DRIVER:
         node, = Path(sys.executable).parents[1].glob("lib/python*/site-packages/playwright/driver/node")
         wrapper = HOME/"trial-node"
-        wrapper.write_text(f'#!/bin/sh\nexec "{node}" {DRIVER[setting]} "$@"\n')
+        prefix = f'export NODE_COMPILE_CACHE={HOME}/driver-cache\n' if setting == "driver-cache" else ""
+        wrapper.write_text(f'#!/bin/sh\n{prefix}exec "{node}" {DRIVER[setting]} "$@"\n')
         wrapper.chmod(0o700)
         os.environ["PLAYWRIGHT_NODEJS_PATH"] = str(wrapper)
     try:
@@ -113,11 +114,15 @@ async def one(lab, setting, row):
             row["post"] = post
             row["service"] = meter.service(group)
             require(not row["service"]["events"]["oom_kill"], "OOM")
+            await asyncio.sleep(37)
+            row["later"] = meter.snapshot([t],[group])
+            row["idle"] = meter.interval(post, row["later"], meter.cpu()-end, time.monotonic()-start-seconds)
             row["phase"] = "component"
             from content import verify
             await verify(lab,session,row,url)
             row["phase"] = "stop"
         lab.stop(t)
+        row["cache_bytes"] = sum(p.stat().st_size for p in (HOME/"driver-cache").rglob("*") if p.is_file())
     lab.event(setting, solo=sum(row["solo"]["pss_kib"].values()), full=sum(post["pss_kib"].values()))
     row.update(success=True, phase="done")
 
