@@ -35,6 +35,12 @@ async def test(lab):
                         verify_desktop(lab.release,t)
                         group = lab.observe(t)
                         row["before_probe"] = meter.snapshot([t],[group])
+                        begin = time.monotonic()
+                        start_cpu = meter.cpu()
+                        for _ in range(16):
+                            require(await lab.ask(session, "log(1)") == "1", "guard")
+                        row["guard_ms"] = elapsed(begin)/16
+                        row["guard_cpu_ms"] = 1000 * (meter.cpu() - start_cpu)/16
                         # Only after delivery of the first correct state, inspect
                         # visual IDs, create real application GL and recompute
                         # the default GTK probe from scratch on this display.
