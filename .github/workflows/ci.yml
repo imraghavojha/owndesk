@@ -47,7 +47,7 @@ jobs:
             inputs.suite == 'extended' && '["extended","faults"]' ||
             format('["{0}"]', inputs.suite)) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ (matrix.suite == 'compare' || matrix.suite == 'endurance') && 120 || matrix.suite == 'web' && 55 || matrix.suite == 'profile' && 30 || (matrix.suite == 'first' || matrix.suite == 'first-pressure' || matrix.suite == 'pair' || matrix.suite == 'study' || matrix.suite == 'extended' || matrix.suite == 'tasks') && 45 || 18 }}
+    timeout-minutes: ${{ (matrix.suite == 'compare' || matrix.suite == 'endurance') && 120 || matrix.suite == 'web' && 55 || matrix.suite == 'profile' && 30 || (matrix.suite == 'pressure' || matrix.suite == 'first' || matrix.suite == 'first-pressure' || matrix.suite == 'pair' || matrix.suite == 'study' || matrix.suite == 'extended' || matrix.suite == 'tasks') && 45 || 18 }}
     steps:
       - uses: actions/checkout@v6
         with:
