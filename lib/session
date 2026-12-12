@@ -211,7 +211,7 @@ chrome_running() {
     procs=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cgroup.procs
     [[ -r $procs ]] || return 1
     while read -r pid; do
-        name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
+        IFS= read -r name 2>/dev/null < "/proc/$pid/comm" || continue
         case $name in chrome|chromium|chromium-browser) return 0 ;; esac
     done < "$procs"
     return 1
