@@ -129,10 +129,12 @@ def snapshot(threads, groups):
         _, born, pss, child_ticks, tasks = rows[pid]
         if pid in where:
             totals[where[pid]][kind] += pss
-        elif pid in harness and kind != "front":
-            continue
         else:
+            # Check placement before excluding the test driver. An escaped
+            # browser helper in its cgroup would otherwise be free.
             require(kind not in OWN | APPS | {"playwright", "Xtigervnc"}, "escaped workload process")
+            if pid in harness:
+                continue
             kind = "shared"
         by_role[kind] += pss
         counts[kind] += 1

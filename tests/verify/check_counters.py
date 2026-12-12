@@ -6,7 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+import meter
 from meter import Snapshot, TICKS, interval
 from report import REQUIRED, MODES, ORIGINAL, read_run, stats, validate_snapshot
 
@@ -25,6 +27,26 @@ assert diff["app_cpu_s"] == .0015 and diff["cpu_s"] == .08
 assert diff["schedules"] == {"worker": 3, "chrome": 1}
 assert diff["exited_threads"] == 1 and diff["host_change"] == {"some_us": 1}
 print("PASS synthetic scheduling and CPU counter deltas")
+
+# A detached browser helper in the controller cgroup must not be discounted
+# as test overhead. The real controller's own Python interpreter is excluded.
+data = dict(rows={"7": [1, 2, 4096, 0, {}]}, slice_peak_bytes=4096)
+with (patch.object(meter, "counters", return_value=data),
+      patch.object(meter, "pids", return_value={7}),
+      patch.object(meter, "memory", return_value={}),
+      patch.object(meter, "argv", return_value=[]),
+      patch.object(meter, "role") as role):
+    role.return_value = "other"
+    assert not meter.snapshot([], [])["processes"]
+    for kind in ("chrome", "playwright", "launcher", "clipboard", "front"):
+        role.return_value = kind
+        try:
+            meter.snapshot([], [])
+        except AssertionError as error:
+            assert str(error) == "escaped workload process"
+        else:
+            raise AssertionError("counted a workload process as controller overhead")
+print("PASS escaped desktop helpers cannot disappear into controller overhead")
 
 def snapshot(mode, *, handoff=False, omit=None):
     roles = set(REQUIRED)
