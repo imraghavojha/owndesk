@@ -6,7 +6,7 @@ import sys
 import time
 
 from bench import environment, idle
-from lab import HOME, RESULTS, elapsed, require, run_lab
+from lab import HOME, RESULTS, elapsed, require, run_lab, until
 import meter
 from report import validate_snapshot
 from runtime import ctl, verify_desktop
@@ -45,6 +45,7 @@ async def open_tabs(lab, session, url, i, path, previous):
     # Keep the ordinary Python Playwright API, persistent references, worker, iframe and download.
     start = time.monotonic()
     response = await lab.ask(session, f"""
+log('catalog-step 1')
 p = browser()
 p.set_default_timeout(12000)
 ctx = p.context
@@ -55,12 +56,12 @@ region = p.frame_locator('iframe').get_by_label('Region')
 region.select_option('East')
 assert region.input_value() == 'East'
 log(p.locator('output').inner_text())
+log('catalog-step 2')
 sales = ctx.new_page()
-sales.goto({url + '/sales'!r})
+sales.goto({url + '/sales?' + path.stem!r})
 sales.get_by_text('{sum(10+(n*37)%379 for n in range(100))} orders').wait_for()
-with sales.expect_download() as pending:
-    sales.get_by_role('link', name='Download sales').click()
-pending.value.save_as({str(path)!r})
+log('catalog-step 3')
+sales.get_by_role('link', name='Download sales').click()
 notes = ctx.new_page()
 notes.goto({url + '/notes'!r})
 notes.get_by_text('Ready').wait_for()
@@ -70,7 +71,10 @@ for tab in [p, sales, notes]:
 log(len(ctx.pages))
 """)
     last = catalog.receipt(catalog.order(i, previous-1)) if previous else ""
-    require(response == f"{last or 'New profile'}\ndraft={last}\n3", "profile state / tabs")
+    require(response.splitlines() == ["catalog-step 1", last or "New profile", "catalog-step 2",
+                                      "catalog-step 3", "draft=" + last, "3"], "profile state / tabs")
+    # no_defaults keeps the browser's download manager. Check the actual finished file.
+    await until(path.is_file)
     grade.need(not path.is_symlink() and path.read_bytes() == catalog.sales().encode())
     return elapsed(start)
 
@@ -143,7 +147,7 @@ async def workload(lab, row, threads, url, records):
             first = time.monotonic()
             session = await stack.enter_async_context(lab.connect(t, AGENT_DESKTOP_MAX=str(n)))
             sessions.append(session)
-            path = HOME / f"{t}-{previous}.csv"
+            path = HOME / "Downloads" / f"{t}-{previous}.csv"
             require(not path.exists(), "old download")
             tabs = await open_tabs(lab, session, url, i, path, previous)
             starts.append(dict(cold_ms=elapsed(first), tabs_ms=tabs))

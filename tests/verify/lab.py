@@ -130,6 +130,8 @@ class Lab:
                         disconnected="connection closed", worker="worker exited", color="acknowledged input",
                         display="desktop display", policy="takeover", chrome="chrome")
             self.event("mcp-error", **{k: int(v in reason) for k, v in tags.items()})
+            for stage in re.findall(r"(?m)^catalog-step ([1-3])$", reason):
+                self.event("catalog-step", stage=int(stage))
             if match := re.search(r"(?m)^browser-step ([0-4]) ([01]) (-?1|0) (-?1|0) (-?1|0)$", reason):
                 stage, window, page, field, entered = map(int, match.groups())
                 self.event("browser-step", stage=stage, window=window, valid=int(page >= 0),

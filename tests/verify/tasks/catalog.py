@@ -2,7 +2,9 @@
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import threading
+from urllib.parse import urlsplit
 
 from .grade import need
 
@@ -48,7 +50,7 @@ render();
 </script>"""
 
 REPORT = """<title>Sales</title><h1>Monthly sales</h1><canvas width=920 height=420></canvas>
-<p><output>Loading</output> <a download="sales.csv" href="/sales.csv">Download sales</a></p>
+<p><output>Loading</output> <a download="FILE.csv" href="/FILE.csv">Download sales</a></p>
 <script>
 const w=new Worker('/worker.js');
 w.onmessage=e=>{
@@ -113,16 +115,19 @@ def shop():
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             if kind == "text/csv":
-                self.send_header("Content-Disposition", 'attachment; filename="sales.csv"')
+                self.send_header("Content-Disposition", f'attachment; filename="{self.path[1:]}"')
             self.end_headers()
             self.wfile.write(data)
 
         def do_GET(self):
             if self.path == "/worker.js":
                 return self.send(WORKER, "text/javascript")
-            if self.path == "/sales.csv":
+            if re.fullmatch(r"/odv-web-[a-f0-9]{12}-(0|4)\.csv", self.path):
                 return self.send(sales(), "text/csv")
-            page = {"/": CATALOG, "/sales": REPORT, "/notes": NOTES, "/regions": REGIONS}.get(self.path)
+            path = urlsplit(self.path)
+            if path.path == "/sales" and re.fullmatch(r"odv-web-[a-f0-9]{12}-(0|4)", path.query):
+                return self.send(HEADER + REPORT.replace("FILE", path.query))
+            page = {"/": CATALOG, "/notes": NOTES, "/regions": REGIONS}.get(self.path)
             if page is None:
                 return self.send_error(404)
             self.send(HEADER + page.replace("PORT", str(self.server.server_port)))
