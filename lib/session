@@ -166,7 +166,8 @@ start_session() {
     # GTK 3 caches its selected GL visuals on the X root. Let a short-lived client
     # do that probe so the session manager need not retain Mesa and LLVM all day.
     # --version initializes GTK and exits before opening an XFCE session.
-    xfce4-session --version >/dev/null
+    # Only query the server's GLX visuals. Never override application GL.
+    LIBGL_ALWAYS_INDIRECT=${LIBGL_ALWAYS_INDIRECT:-1} xfce4-session --version >/dev/null
     GTK_MODULES=gail:atk-bridge xfce4-session &
     session_pid=$!
     # The first launch or recording replaces this listener in the same PID.
