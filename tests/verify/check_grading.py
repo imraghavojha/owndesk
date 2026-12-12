@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from pathlib import Path
 
 from PIL import Image, ImageDraw
-from tasks import grade, policy
+from tasks import catalog, grade, policy
 
 launches = {("mousepad", "/tmp/synthetic.txt")}
 url = "http://127.0.0.1:9999/"
@@ -70,3 +70,11 @@ wrong.paste(pixels.crop(box), misplaced)
 wrong.paste("white", box)
 grade.reject(grade.visible, [*words[:-1], (value, misplaced)], wrong, expected)
 print("PASS GUI policy and independent grader controls")
+
+
+orders = [catalog.order(i, step) for step in range(3) for i in range(2)]
+catalog.verify(orders, 2, 3)
+for wrong in [orders[1:], orders[::-1], orders+[orders[-1]], orders[1:]+[orders[1]],
+              [dict(orders[0], units="2"), *orders[1:]], [orders[1], *orders[1:]]]:
+    grade.reject(catalog.verify, wrong, 2, 3)
+print("PASS missing, duplicate, reordered and corrupted orders rejected")
