@@ -322,6 +322,9 @@ time.sleep(.5)""")
                 if button:
                     break
                 await asyncio.sleep(.2)
+            lab.event("calc-read", moved=int(moved), button=int(bool(button)),
+                      available=int('Export Directly as PDF' in tree), points=tree.count(', '),
+                      sheet=int('table cell "A1"' in tree), lines=len(tree.splitlines()))
             require(button, "missing toolbar point")
             x, y = int(button[1]), int(button[2])
             _, image = await driver.send("view(0)", image=True)
