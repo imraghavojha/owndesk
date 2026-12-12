@@ -226,6 +226,13 @@ if AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null; then exit 1; fi
 rm "$fixture/no-listener"
 AGENT_DESKTOP_ID=healthy "$cli" _guard
 echo 'PASS active and ambiguous takeover state blocks worker input after a release'
+# Even with the token, lease and display of a running desktop, a caller
+# identifying a different thread must never pass its worker guard.
+env -u AGENT_DESKTOP_ID AGENT_DESKTOP_TOKEN="$healthy" T3CODE_THREAD_ID=healthy "$cli" _guard
+status=0
+env -u AGENT_DESKTOP_ID AGENT_DESKTOP_TOKEN="$healthy" T3CODE_THREAD_ID=cold "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 4 ]]
+echo 'PASS a token hint cannot override the thread ID under the guard'
 # A stop job can already be queued while ActiveState is still active.
 touch "$unit.stop"
 status=0
