@@ -468,6 +468,31 @@ def test_fragmented_replies():
             worker.stdin.write.assert_called_once()
 
 
+def test_reply_lifetime():
+    # Send two requests through the real stdin/stdout loop in an isolated
+    # process. Use a weak reference so the observer cannot retain the image.
+    code = """
+import sys, weakref
+sys.path.insert(0, sys.argv[1])
+import worker
+class Reply(dict):
+    pass
+def scripted(code, send):
+    global previous
+    if code == 'observe':
+        return {'held': previous() is not None}
+    reply = Reply(images=['image'])
+    previous = weakref.ref(reply)
+    return reply
+worker.run_batch = scripted
+worker.main()
+"""
+    output = subprocess.check_output([sys.executable, "-IB", "-c", code, ROOT / "mcp"],
+                                     input=b'{"code":"image"}\n{"code":"observe"}\n', timeout=5)
+    image, observation = map(json.loads, output.splitlines())
+    assert image == {"images": ["image"]} and observation == {"held": False}, "retained worker reply"
+
+
 def test_driver_options():
     import worker
 
@@ -737,6 +762,7 @@ if __name__ == "__main__":
         test_preferences(Path(work))
         test_chrome_deadline()
         test_fragmented_replies()
+        test_reply_lifetime()
         test_driver_options()
         test_output_cap()
         test_launch_wait()
