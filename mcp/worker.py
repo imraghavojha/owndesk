@@ -63,20 +63,16 @@ def display(img):
 def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
-    before = window_lines() if wait else {}
-    result = desktop_command("_launch", *argv, cwd=Path.home())
-    checked(result)
-    if not wait:
-        return
-
-    match = subprocess.run(
-        ["/usr/bin/python3", "-IB", SERVER_DIR.parent / "lib/apps.py", "wait-window",
-         argv[0], str(int(result.stdout)), str(wait), *(f"{xid:#010x}" for xid in before)],
-        capture_output=True,
-    )
-    if match.returncode != 124:
-        checked(match)
-        line = window_lines().get(int(match.stdout, 16))
+    options = ()
+    if wait:
+        before = " ".join(f"{xid:#010x}" for xid in window_lines())
+        options = ("--wait", str(float(wait)), before)
+    result = desktop_command("_launch", *options, *argv, cwd=Path.home(), timeout=55 + float(wait))
+    if result.returncode != 124:
+        checked(result)
+        if not wait:
+            return
+        line = window_lines().get(int(result.stdout, 16))
         if line is not None:
             return line
     return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
@@ -386,13 +382,13 @@ def ui(window=None, max_lines=100):
     return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
 
 
-def desktop_command(*args, cwd=None):
+def desktop_command(*args, cwd=None, timeout=55):
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
     if lease:
         env["AGENT_DESKTOP_EXPECTED_LEASE"] = lease
         env["AGENT_DESKTOP_EXPECTED_DISPLAY"] = bound_display
-    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=55)
+    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=timeout)
 
 
 def checked(result):

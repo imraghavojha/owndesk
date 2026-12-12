@@ -1,6 +1,7 @@
 """Interleave real commands on disposable services. Signal only a validated member via its pidfd."""
 import asyncio
 from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ import subprocess
 
 from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
-from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop
+from runtime import DATA, STATE, argv, ctl, pids, properties, token, unit, verify_desktop
 
 
 def member(group, command):
@@ -135,6 +136,35 @@ log(json.dumps([ms, value == expected, value == 'previous', restored,
             failures += int(not ok)
     lab.stop(t)
     require(not failures, "incorrect or repeated browser paste")
+
+
+async def launch_locks(lab):
+    """Observation should release input at acceptance and keep the batch protected."""
+    t = lab.new("launch")
+    path = STATE / token(t)
+    marker = HOME / (t + ".ready")
+    async with lab.connect(t) as session:
+        require(await lab.ask(session, "log(windows())") == "No app windows.", "wrong desktop")
+        verify_desktop(lab.release, t)
+        lab.observe(t)
+        pending = asyncio.create_task(lab.ask(session, f"log(launch('/usr/bin/touch', {str(marker)!r}, wait=2))"))
+        try:
+            await until(marker.is_file, timeout=5)
+            await asyncio.sleep(.2)
+            with (path / "input.lock").open() as fd:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with (path / "batch.lock").open() as fd:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    pass
+                else:
+                    raise AssertionError("lost batch lock")
+            require(not pending.done(), "window observation already ended")
+        finally:
+            result = await pending
+        require("No new app window" in result, "missing window timeout")
+    lab.stop(t)
 
 
 async def recording(lab):
@@ -562,7 +592,7 @@ log(len(crashes))
 
 async def test(lab):
     failures = []
-    for scenario in (focus, delayed_paste, recording, destination, seeding, stale, routing, reaping, xcrash,
+    for scenario in (focus, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
                      calc, calc_import, calc_saved, tabs):
         lab.event(scenario.__name__)
         try:
