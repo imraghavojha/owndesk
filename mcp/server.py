@@ -27,6 +27,7 @@ from pydantic_core import from_json
 server = Server("pyautogui")
 SERVER_DIR = Path(__file__).resolve().parent
 DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
+LARGE_REPLY = 1 << 20
 RESTARTED = "The desktop was restarted. Open apps and Python variables were reset."
 thread_id = os.environ.get("T3CODE_THREAD_ID")
 worker = None
@@ -178,13 +179,13 @@ def release_input():
 
 
 @cache
-def large_frames():
+def limit_frame_heap():
     # After the first large frame glibc can raise its dynamic mmap threshold,
     # keeping several frame-sized scratch buffers on the front's idle heap.
     if not any(k.startswith("MALLOC_") or k == "GLIBC_TUNABLES" for k in os.environ):
         import ctypes
         mmap_threshold = -3  # glibc M_MMAP_THRESHOLD in malloc.h
-        ctypes.CDLL(None).mallopt(mmap_threshold, 1 << 20)
+        ctypes.CDLL(None).mallopt(mmap_threshold, LARGE_REPLY)
 
 
 def exchange(code, deadline):
@@ -203,8 +204,8 @@ def exchange(code, deadline):
         chunk = os.read(fd, 1 << 20)
         if not chunk:
             return started, None
-        if len(buffer) < 1 << 20 <= len(buffer) + len(chunk):
-            large_frames()
+        if len(buffer) < LARGE_REPLY <= len(buffer) + len(chunk):
+            limit_frame_heap()
         # Split only new bytes. Large PNGs span many pipe reads and
         # partitioning the growing buffer copies the entire frame.
         while b"\n" in chunk:

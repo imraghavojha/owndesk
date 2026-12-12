@@ -467,6 +467,25 @@ def test_fragmented_replies():
             assert server.exchange("pass", time.monotonic()+2) == expected
             worker.stdin.write.assert_called_once()
 
+    # Cross the large-reply boundary inside a pipe read. No global setting
+    # should change on small reads or when an operator supplied a tuning.
+    large = dict(message, text="東京😀", images=["z" * server.LARGE_REPLY])
+    raw = json.dumps(large).encode() + b"\n"
+    for env, calls in (({}, 1), ({"MALLOC_MMAP_THRESHOLD_": "65536"}, 0),
+                       ({"GLIBC_TUNABLES": "glibc.malloc.arena_max=2"}, 0)):
+        server.limit_frame_heap.cache_clear()
+        pieces = [ack + raw[:42], raw[42:-33], raw[-33:]]
+        with (patch.dict(os.environ, env, clear=True), patch("ctypes.CDLL") as libc,
+              patch.object(server, "worker"),
+              patch.object(server.select, "select", return_value=([1], [], [])),
+              patch.object(server.os, "read", side_effect=[ack + frame] + pieces * 2)):
+            assert server.exchange("read", time.monotonic()+2) == (True, message)
+            libc.assert_not_called()
+            for _ in range(2):
+                assert server.exchange("view", time.monotonic()+2) == (True, large)
+            assert libc.return_value.mallopt.call_count == calls
+    server.limit_frame_heap.cache_clear()
+
 
 def test_reply_lifetime():
     # Send two requests through the real stdin/stdout loop in an isolated
