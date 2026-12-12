@@ -207,31 +207,29 @@ def app_classes(app):
 
 
 def wait_window(app, pid, before, timeout, *, new_only=False):
-    classes = app_classes(app)
+    classes = None
     deadline = time.monotonic() + timeout
     previous = None
     while time.monotonic() < deadline:
-        matched = []
-        by_class = []
-        for row in app_windows():
-            xid, _, owner, wm_class = row[:4]
-            if new_only and xid in before:
-                continue
-            if owner.isdigit() and launched_process(int(owner), pid):
-                matched.append(row)
-            elif classes.intersection(wm_class.casefold().split(".")):
-                by_class.append(row)
-        candidates = matched or (by_class if launcher_exited(pid) else [])
+        rows = [row for row in app_windows() if not new_only or row[0] not in before]
+        candidates = [row for row in rows if row[2].isdigit() and launched_process(int(row[2]), pid)]
+        if not candidates and launcher_exited(pid):
+            # Look up desktop metadata only for the class fallback. A live
+            # launcher cannot claim an unrelated window of the same class.
+            if classes is None:
+                classes = app_classes(app)
+            candidates = [row for row in rows if classes.intersection(row[3].casefold().split("."))]
         new = [row for row in candidates if row[0] not in before]
         targets = new or candidates
         if len(targets) == 1:
             row = targets[0]
             xid = row[0]
-            info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
-            if xid == previous and b"Map State: IsViewable" in info.stdout:
-                kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
-                if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
-                    return row
+            if xid == previous:
+                info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
+                if b"Map State: IsViewable" in info.stdout:
+                    kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
+                    if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
+                        return row
             previous = xid
         else:
             previous = None

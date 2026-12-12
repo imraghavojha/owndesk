@@ -548,15 +548,22 @@ def test_window_match():
             reminder = ["0x1", "0", str(os.getpid()), "editor.Editor", "host"]
             requested = ["0x2", "0", str(child), "custom.Editor", "host"]
             mapped = subprocess.CompletedProcess([], 0, b"Map State: IsViewable")
-            with (patch.object(apps, "app_classes", return_value={"editor"}),
+            with (patch.object(apps, "app_classes", return_value={"editor"}) as classes,
                   patch.object(apps, "app_windows") as read,
-                  patch.object(apps.subprocess, "run", return_value=mapped)):
+                  patch.object(apps.subprocess, "run", return_value=mapped) as inspect):
                 read.side_effect = [[reminder], [reminder], [reminder, requested], [reminder, requested]]
                 assert apps.wait_window("editor", editor.pid, set(), 2, new_only=True) == requested
+                classes.assert_not_called()
+                assert [c.args[0][0] for c in inspect.call_args_list] == ["xwininfo", "xprop"]
                 read.side_effect = None
                 read.return_value = [reminder, requested]
+                unmapped = subprocess.CompletedProcess([], 0, b"Map State: IsUnmapped")
+                splash = subprocess.CompletedProcess([], 0, b"_NET_WM_WINDOW_TYPE_SPLASH")
+                inspect.side_effect = [unmapped, mapped, splash, mapped, mapped]
                 with patch.object(apps, "launcher_exited", return_value=True):
                     assert apps.wait_window("editor", 99999999, {"0x1"}, 2, new_only=True) == requested
+                classes.assert_called_once_with("editor")
+                assert inspect.call_count == 7
         finally:
             os.kill(child, 15)
 
