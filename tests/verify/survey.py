@@ -17,13 +17,13 @@ from tasks import catalog
 DEFAULTS = "--disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints,"
 FLAGS = {
     "control": [],
-    "top": [DEFAULTS+"PreloadTopChromeWebUI"],
-    "prewarm": [DEFAULTS+"Prewarm"],
-    "assistant-warm": [DEFAULTS+"GlicWarming,GlicWebContentsWarming"],
     "site": ["--process-per-site"],
-    "compact-js": ["--js-flags=--optimize-for-size"],
-    "low-end": ["--enable-low-end-device-mode"],
-    "render-limit": ["--renderer-process-limit=4"],
+    "no-components": ["--disable-component-extensions-with-background-pages"],
+    "no-default-apps": ["--disable-default-apps"],
+    "no-background-networking": ["--disable-background-networking"],
+    "glic": [DEFAULTS+"Glic,GlicColdWarmingUsePerformanceManager,GlicBackfillWarmingUsePerformanceManager"],
+    "shared-webui": ["--enable-features=TopChromeWebUISharedRenderer"],
+    "renderer-throttle": ["--enable-features=ProcessPerSiteUpToMainFrameThreshold"],
 }
 DRIVER = {
     "driver-no-jit": "--jitless",
@@ -36,6 +36,7 @@ DRIVER = {
 CDP = """
 from collections import Counter
 from urllib.parse import urlsplit
+import re
 import json
 def targets():
     cdp = p.context.browser.new_browser_cdp_session()
@@ -43,9 +44,10 @@ def targets():
     for t in cdp.send('Target.getTargets', {'filter':[{}]})['targetInfos']:
         url = urlsplit(t['url'])
         if url.scheme in ('chrome', 'chrome-untrusted'):
-            tag = url.hostname if url.hostname in ('new-tab-page','tab-search','history','bookmarks','downloads',
-                'omnibox','glic','newtab','side-panel','read-later','tab-strip','settings','lens-overlay',
-                'new-tab-page-third-party','customize-chrome-side-panel','webui-toolbar') else 'internal'
+            tag = url.hostname if re.fullmatch('[a-z-]{2,44}', url.hostname or '') else 'internal'
+        elif url.scheme == 'chrome-extension' and re.fullmatch('[a-p]{32}', url.hostname or ''):
+            # Built-in components on a pristine CI profile. Never record paths.
+            tag = 'bundle-' + url.hostname + '-' + t['type']
         elif url.scheme in ('http','data','about','chrome-extension','devtools'):
             tag = url.scheme
         else:
@@ -115,6 +117,36 @@ async def one(lab, setting, row):
             row["post"] = post
             row["service"] = meter.service(group)
             require(not row["service"]["events"]["oom_kill"], "OOM")
+            row["phase"] = "crash"
+            # Kill exactly the synthetic chart tab's renderer. Leave an unsaved
+            # edit on another same-site tab and verify it survives intact.
+            outcome = await lab.ask(session, """
+notes.get_by_label('Instructions').fill('pending amendment')
+events = []
+for index, tab in enumerate([p, sales, notes]):
+    tab.on('crash', lambda *_, i=index:events.append(i))
+try:
+    ctx.new_cdp_session(sales).send("Page.crash")
+except Exception:
+    pass
+for _ in range(30):
+    if 1 in events:
+        break
+    try:
+        ctx.browser.new_browser_cdp_session().detach()
+    except Exception:
+        pass
+    time.sleep(.05)
+alive = False
+try:
+    alive = notes.get_by_label('Instructions').input_value(timeout=2000) == 'pending amendment'
+except Exception:
+    pass
+log(json.dumps([events, alive]))
+""")
+            events, alive = json.loads(outcome)
+            row.update(crashed=events, survived=alive)
+            require(events == [1] and alive, "collateral crash")
             row["phase"] = "stop"
         lab.stop(t)
     lab.event(setting, solo=sum(row["solo"]["pss_kib"].values()), full=sum(post["pss_kib"].values()))
@@ -138,7 +170,7 @@ async def test(lab):
             failures += 1
             from lab import leaves
             row.update(failures=[type(e).__name__ for e in leaves(exc)])
-            lab.event(setting+"-failure", stage=["spawn","driver","tabs","work","stop"].index(row["phase"]))
+            lab.event(setting+"-failure", stage=["spawn","driver","tabs","work","crash","stop"].index(row["phase"]))
             lab.cleanup()
         finally:
             with (RESULTS/"browser.jsonl").open("a") as output:
