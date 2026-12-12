@@ -41,7 +41,19 @@ git bundle create - HEAD | "${as_user[@]}" tee "$home/source.bundle" >/dev/null
 revision=$(git rev-parse HEAD)
 cd /
 "${as_user[@]}" id
-sudo stat -c '%A %U %G %n' "/run/user/$uid" "/run/user/$uid/systemd/private" "/run/user/$uid/bus"
-"${as_user[@]}" systemctl --user show -p Version
-"${as_user[@]}" systemd-run --user --quiet --wait --pipe --collect --working-directory="$home/src" \
-    --setenv=LANG=C.UTF-8 -- "$home/src/tests/verify/inside.sh" "${1:-installed}" "$revision"
+case ${1:-installed} in fast|installed) ;; *) exit 2 ;; esac
+"${as_user[@]}" mkdir -p "$home/.config/systemd/user"
+"${as_user[@]}" tee "$home/.config/systemd/user/verify.service" >/dev/null <<UNIT
+[Service]
+Type=oneshot
+WorkingDirectory=$home/src
+Environment=LANG=C.UTF-8
+ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision
+StandardOutput=append:$home/verify.log
+StandardError=inherit
+UNIT
+"${as_user[@]}" systemctl --user daemon-reload
+result=0
+"${as_user[@]}" systemctl --user start verify.service || result=$?
+"${as_user[@]}" cat "$home/verify.log"
+exit "$result"
