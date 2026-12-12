@@ -54,6 +54,21 @@ with (patch.object(meter, "counters", return_value=data),
             raise AssertionError("counted a workload process as controller overhead")
 print("PASS escaped desktop helpers cannot disappear into controller overhead")
 
+# A renderer can exit after its PSS was read. The second pass over procfs
+# will then see empty argv or a vanished PID. Preserve the observed role,
+# cgroup and all its memory. Never turn that renderer into another browser.
+group = Path("/sys/fs/cgroup/unit")
+exited = dict(data, identities={"7": [str(group), "chrome", "renderer"]})
+with (patch.object(meter, "counters", return_value=exited),
+      patch.object(meter, "memory", return_value={}),
+      patch.object(meter, "pids", return_value={7}),
+      patch.object(meter, "argv", return_value=[]),
+      patch.object(meter, "role", return_value="chrome")):
+    result = meter.snapshot(["gone"], [group])
+    assert result["breakdown"]["chrome.renderer"]["kib"] == 4096, result["breakdown"]
+    assert result["desktops"] == [{"chrome": 4096}]
+print("PASS departed renderer keeps its observed PSS and identity")
+
 def snapshot(mode, *, handoff=False, omit=None):
     roles = set(REQUIRED)
     if mode != "bare":
