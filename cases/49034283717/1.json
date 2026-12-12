@@ -1,0 +1,42 @@
+{
+  "office": {
+    "calls": [
+      "log(launch('libreoffice','--calc','@doc@'))",
+      "log(windows())"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "log(launch('galculator'))"
+    ],
+    "done": false
+  },
+  "form": {
+    "calls": [
+      "page = browser()",
+      "page.goto('@url@')",
+      "log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page = browser(); page.goto('@url@'); log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "log(launch('mousepad','@doc@'))",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(launch('mousepad','@doc@'))"
+    ],
+    "done": false
+  }
+}
