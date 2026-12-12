@@ -523,6 +523,20 @@ async def calc_import(lab, *, dialog=True):
         await until(lambda: path.stat().st_size > 2500)
         await sheet()
         grade.cells(grade.sheet(path), items)
+        # A blind player pressed Enter, then pasted a full workbook one row low.
+        # A bounded tree must identify the active cell outside the first row.
+        await d.key("ctrl", "home")
+        await d.key("down")
+        for _ in range(4):
+            tree = await observe()
+            cell = next((line for line in tree.splitlines() if 'table cell "A2"' in line), "")
+            lab.event("sheet-focus", shown=int(bool(cell)), focused=int("focused" in cell),
+                      correct=int(items[0][0] in cell), cells=tree.count("table cell "))
+            if "focused" in cell and items[0][0] in cell:
+                break
+            await asyncio.sleep(.25)
+        else:
+            raise AssertionError("hidden or wrong active cell")
         await d.key("ctrl", "home")
         await d.key("right")
         require("recovery" not in (await d.send("log(windows())")).lower(), "lost sheet")
