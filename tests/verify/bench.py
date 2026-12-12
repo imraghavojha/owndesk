@@ -40,14 +40,23 @@ def web(color):
     return "data:text/html," + quote(html)
 
 
-def first_code(mode, color, output):
+def marker(color):
+    # An odd length flips the background. A different value per desktop
+    # exposes a misdirected paste even when both backgrounds flip.
+    return "é" + color
+
+
+def first_code(mode, color, output, *, events="", competing=False):
     if mode == "idle":
         return "log(windows())"
     if mode == "native":
         code = f"w = launch('/usr/bin/python3', {PROBE!r}, {str(output)!r}, {color!r})\nassert '[focused]' in w"
     else:
-        code = f"p = browser()\np.goto({web(color)!r})\np.bring_to_front()\np.locator('input').focus()"
-    return code + "\npaste_text('é')" + wait_for_color(color, True)
+        code = f"p = browser()\np.goto({web(color) + events!r})"
+        if not competing:
+            code += "\np.bring_to_front()"
+        code += "\np.locator('input').focus()"
+    return code + f"\npaste_text({marker(color)!r})" + wait_for_color(color, True)
 
 
 async def first(lab, stack, thread, mode, cap, color, output):
@@ -88,16 +97,16 @@ async def trace(lab, mode, sessions, outputs):
         timings.setdefault("warm_ms", []).extend(await asyncio.gather(*tasks))
     for session, output, color in zip(sessions, outputs, COLORS):
         if mode == "native":
-            require(output.read_text() == "é" + TRACE, "native trace")
+            require(output.read_text() == marker(color) + TRACE, "native trace")
         if mode == "chrome":
-            require(await lab.ask(session, "log(p.locator('input').input_value())") == "é" + TRACE, "browser trace")
+            require(await lab.ask(session, "log(p.locator('input').input_value())") == marker(color) + TRACE, "browser trace")
         for key, code in [("windows", "log(windows())"), ("ui", "log(ui())")] if mode != "idle" else []:
             start = time.monotonic()
             reply = await lab.ask(session, code)
             timings.setdefault(key + "_ms", []).append(elapsed(start))
             require(reply and "timed out" not in reply and "unavailable" not in reply, "text read")
             if key == "ui" and mode == "native":
-                require("text" in reply and "é" + TRACE in reply, "wrong accessibility value")
+                require("text" in reply and marker(color) + TRACE in reply, "wrong accessibility value")
         start = time.monotonic()
         _, frame = await lab.ask(session, "view(0)", image=True)
         timings.setdefault("view_ms", []).append(elapsed(start))
@@ -224,7 +233,7 @@ async def sample(lab, threads, mode, returning, row):
             row["queue"] = await queued(lab, pending.pop(), client)
             times.append(row["queue"]["first_stop_ms"])
             require(outputs[0].stem in await lab.ask(sessions[0], "log(windows())")
-                    and outputs[0].read_text() == "é" + TRACE, "evicted or changed active work")
+                    and outputs[0].read_text() == marker(COLORS[0]) + TRACE, "evicted or changed active work")
             row["phase"] = "teardown"
         closed = time.monotonic()
     row["disconnect_ms"] = elapsed(closed) + row.get("queue", {}).get("retiring_disconnect_ms", 0)

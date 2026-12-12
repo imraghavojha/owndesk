@@ -12,6 +12,7 @@ from browser_report import HIGH, PLANS, check_snapshot
 from runtime import ctl, verify_desktop
 from tasks import catalog, grade
 
+
 def counters(group):
     psi = (group / "memory.pressure").read_text().splitlines()
     return dict(meter.fields(group / "memory.events"), current=int((group / "memory.current").read_text()),
@@ -20,8 +21,8 @@ def counters(group):
 
 
 @contextmanager
-def pressure(group, enabled):
-    if not enabled:
+def pressure(group, high):
+    if high is None:
         yield
         return
     # Apply the same reclaim threshold to the desktop slice on both releases.
@@ -29,8 +30,8 @@ def pressure(group, enabled):
     name = "agent-desktops.slice"
     require(group.name == name and (group / "memory.high").read_text().strip() == "max", "unexpected threshold")
     try:
-        ctl("set-property", "--runtime", name, f"MemoryHigh={HIGH}")
-        require(int((group / "memory.high").read_text()) == HIGH, "reclaim limit not active")
+        ctl("set-property", "--runtime", name, f"MemoryHigh={high}")
+        require(int((group / "memory.high").read_text()) == high, "reclaim limit not active")
         yield
     finally:
         ctl("set-property", "--runtime", name, "MemoryHigh=infinity")
@@ -145,7 +146,7 @@ async def workload(lab, row, threads, url, records):
         pool = groups[0].parent
         before = counters(pool)
         row.update(before=before, high=HIGH if plan == "pressure" else None)
-        with pressure(pool, plan == "pressure"):
+        with pressure(pool, row["high"]):
             row["phase"] = "settle"
             snap, row["idle"] = await idle(lab, threads, groups)
             row["settled"] = snap

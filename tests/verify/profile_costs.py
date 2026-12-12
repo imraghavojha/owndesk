@@ -14,7 +14,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-from bench import action, first, idle, sample, wait_for_color
+from bench import action, first, idle, marker, sample, wait_for_color
 from isolation import COLORS, PROBE
 from lab import HOME, RESULTS, elapsed, require, run_lab
 from meter import TICKS, cpu, interval, role, service, snapshot
@@ -357,10 +357,10 @@ async def idle_windows(lab, mode):
         duration = time.monotonic() - last_input
         require(first_cpu >= 0 and duration >= 60, "invalid first minute")
         minute = await second_minute(threads, groups, mode)
-        for session, path in zip(sessions, files):
+        for session, path, color in zip(sessions, files, COLORS):
             text = (await lab.ask(session, "log(p.locator('input').input_value())")
                     if mode == "chrome" else path.read_text())
-            require(text == "éx", "missing or duplicated input")
+            require(text == marker(color) + "x", "missing or duplicated input")
     for thread in threads:
         lab.stop(thread)
     windows = dict(sequential=sequential, later=later, synchronized=synchronized, settled=settled)
