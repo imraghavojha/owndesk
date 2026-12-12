@@ -126,7 +126,7 @@ async def test(lab):
                 item["startup"] = tree(lab, group, started)
                 graphics = str(Path(__file__).with_name("graphics.py"))
                 reply = await lab.ask(session, f"""log(subprocess.check_output(
-                    ['/usr/bin/python3', '-IB', {graphics!r}], text=True, timeout=10))""")
+                    ['/usr/bin/python3', '-IB', {graphics!r}], stderr=subprocess.PIPE, text=True, timeout=10))""")
                 item["graphics"] = json.loads(reply)
                 item["guard_ms"] = []
                 for _ in range(10):
