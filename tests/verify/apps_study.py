@@ -19,8 +19,9 @@ async def arithmetic(lab, row):
         driver = Driver(lab, t, s, {("galculator",)}, "")
         await driver.launch(("galculator",), "galculator")
         verify_desktop(lab.release, t)
-        for index in range(6):
-            for delay in ([0, .015] if index % 2 == 0 else [.015, 0]):
+        for index in range(4):
+            delays = [0, .015, .05, .08, .1, .125, .15, .2]
+            for delay in (delays if index % 2 == 0 else reversed(delays)):
                 await driver.send("pyautogui.press('esc')")
                 await driver.send(f"""pyautogui.write('22', interval={delay})
 pyautogui.press('*')
@@ -81,13 +82,18 @@ pyautogui.hotkey("ctrl","v")
         row["phase"]="dialog"
         await d.focus("text import", timeout=6)
         if row["trial"].endswith("save"):
+            await asyncio.sleep(25)
             await d.key("ctrl","s")
         tree = await d.send("log(ui(max_lines=250))")
         ok = re.search(r'push button "OK".*?\((\d+), (\d+)\)',tree)
         require(ok and '"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "wrong import")
         row["phase"]="finish"
+        await asyncio.sleep(80)
         await d.send(f"pyautogui.click({ok[1]}, {ok[2]})")
-        await asyncio.sleep(1)
+        await asyncio.sleep(17)
+        check = await d.send("log(ui(max_lines=250))")
+        row["timeout"] = "timed out" in check
+        await asyncio.sleep(4)
         row["alive"] = office_pid(group) == pid
         if row["alive"]:
             await d.key("ctrl","s")
@@ -106,7 +112,8 @@ pyautogui.hotkey("ctrl","v")
 async def test(lab):
     rev, arm, repeat = sys.argv[2:5]
     failures = 0
-    for trial in ("digits","paste-save","paste","held-save","held"):
+    trials = ("digits", "paste-save", "held-save") if int(repeat)<2 else ("digits", "held", "paste")
+    for trial in trials:
         row = dict(revision=rev, arm=arm, repeat=int(repeat), trial=trial, phase="open", success=False)
         start = time.monotonic()
         lab.event(trial)
