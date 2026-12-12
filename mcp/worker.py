@@ -574,6 +574,8 @@ def main():
             send(reply)
             if reply.get("stale"):
                 break
+            # Don't pin the request or base64 images while waiting for work.
+            del line, reply
     finally:
         if playwright is not None:
             playwright.stop()
