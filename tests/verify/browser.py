@@ -15,7 +15,9 @@ from tasks import catalog, grade
 
 def counters(group):
     psi = (group / "memory.pressure").read_text().splitlines()
-    return dict(meter.fields(group / "memory.events"), current=int((group / "memory.current").read_text()),
+    info = meter.fields(group / "memory.stat")
+    fields = ("pgmajfault", "pgscan", "workingset_refault_file", "anon", "file", "kernel")
+    return dict(meter.fields(group / "memory.events"), **{k:info[k] for k in fields}, current=int((group / "memory.current").read_text()),
                 swap=int((group / "memory.swap.current").read_text()),
                 some_us=int(psi[0].split("total=")[-1]), full_us=int(psi[1].split("total=")[-1]))
 

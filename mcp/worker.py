@@ -466,7 +466,17 @@ def run_code(code):
     return {"text": text, "images": attached, "error": failed}
 
 
+@cache
+def frame_allocator():
+    # Bound temporary retention from XCB and Pillow without changing
+    # malloc policy in any of the desktop's applications.
+    if not any(k.startswith("MALLOC_") or k == "GLIBC_TUNABLES" for k in os.environ):
+        from ctypes import CDLL
+        CDLL(None).mallopt(-3, 4 << 20)  # glibc M_MMAP_THRESHOLD
+
+
 def grab(imageFilename=None, region=None):
+    frame_allocator()
     # PyScreeze's scrot path writes a temporary file in the agent's current directory.
     from PIL import ImageGrab
     box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
