@@ -91,6 +91,16 @@ measure() {
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
+    for name in PartitionAllocLargeThreadCacheSize PartitionAllocSortActiveSlotSpans \
+            PartitionAllocMemoryReclaimer PartitionAllocAdaptiveMemoryReclaimInterval \
+            gc-memory-reducer-start-delay-ms memory-reducer-limit-based; do
+        if grep -aqF "$name" /opt/google/chrome/chrome; then
+            echo "PRESENT $name"
+        else
+            echo "ABSENT $name"
+        fi
+    done
+    grep -aqF PartitionAllocLargeThreadCacheSize /opt/google/chrome/chrome
     (( failed == 0 )) || return 1
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
