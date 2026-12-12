@@ -496,39 +496,47 @@ def pixel(x, y):
 
 
 def input_modules():
-    # Window lists and Playwright don't need Tk, MouseInfo or Pillow. Defer
-    # the actual modules, including explicit imports and writable attributes.
+    # The two display reads are already implemented here. Access to the
+    # rest of either module, including assignments, loads the real package.
     from importlib import util
-    from importlib.machinery import SourceFileLoader
+    from types import ModuleType
 
-    class Input(SourceFileLoader):
-        def exec_module(self, module):
-            global bound_client
-            # PyAutoGUI constructs a persistent X connection at import. Bind
-            # it to this worker even if earlier code changed the environment.
-            keys = dict(DISPLAY=bound_display, XAUTHORITY=bound_authority)
-            saved = {key: os.environ.get(key) for key in keys}
-            try:
-                os.environ.update(keys)
-                super().exec_module(module)
-            finally:
-                for key, value in saved.items():
-                    if value is None:
-                        os.environ.pop(key, None)
-                    else:
-                        os.environ[key] = value
-            module.screenshot, module.pixel = grab, pixel
-            if self.name == "pyautogui":
-                if bound_client is not None:
-                    bound_client.close()
-                bound_client = module.platformModule._display
+    class Input(ModuleType):
+        def __getattribute__(self, attr):
+            if attr not in ("pixel", "screenshot"):
+                load(self)
+            return ModuleType.__getattribute__(self, attr)
+
+        def __setattr__(self, attr, value):
+            load(self)
+            ModuleType.__setattr__(self, attr, value)
+
+    def load(module):
+        global bound_client
+        # Use normal module behavior during and after the package import.
+        ModuleType.__setattr__(module, "__class__", ModuleType)
+        keys = dict(DISPLAY=bound_display, XAUTHORITY=bound_authority)
+        saved = {key: os.environ.get(key) for key in keys}
+        try:
+            os.environ.update(keys)
+            module.__spec__.loader.exec_module(module)
+        finally:
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        module.screenshot, module.pixel = grab, pixel
+        if module.__name__ == "pyautogui":
+            if bound_client is not None:
+                bound_client.close()
+            bound_client = module.platformModule._display
 
     for name in ("pyscreeze", "pyautogui"):
-        spec = util.find_spec(name)
-        spec.loader = util.LazyLoader(Input(name, spec.origin))
-        module = util.module_from_spec(spec)
+        module = util.module_from_spec(util.find_spec(name))
+        module.screenshot, module.pixel = grab, pixel
         sys.modules[name] = module
-        spec.loader.exec_module(module)
+        module.__class__ = Input
     return sys.modules["pyautogui"]
 
 

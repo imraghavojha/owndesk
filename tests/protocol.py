@@ -307,6 +307,28 @@ assert color() == screenshot().getpixel((13, 17)) == pyscreeze.pixel(13, 17)
 log(windows())""")
         assert block.text == "No app windows.\n"
 
+    # Read-only batches need no input stack. A simultaneous first input
+    # from multiple threads must still initialize the real module once.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        block, = await call(session, """import sys
+assert tuple(pyautogui.pixel(13, 17)) == pyautogui.screenshot().getpixel((13, 17))
+assert "tkinter" not in sys.modules
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+ready = Barrier(8)
+def first_access(_):
+    ready.wait(timeout=3)
+    return pyautogui.platformModule._display
+with ThreadPoolExecutor(max_workers=8) as pool:
+    clients = list(pool.map(first_access, range(8)))
+assert len({id(c) for c in clients}) == 1
+from pyautogui import pixel, screenshot as shot
+import pyscreeze
+assert pixel is pyautogui.pixel is pyscreeze.pixel
+assert shot is screenshot is pyscreeze.screenshot
+log(pyautogui.size() == (1280,800))""")
+        assert block.text == "True\n"
+
     # A call past the deadline kills the worker group and keeps the desktop.
     async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="4") as session:
         block, = await call(session, "import os, subprocess; value = 1; pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
