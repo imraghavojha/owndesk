@@ -57,6 +57,23 @@ extents=w.get_full_property(d.get_atom('_NET_FRAME_EXTENTS'),Xatom.CARDINAL)
 observed["frame"]=list(extents.value) if extents else []
 observed["calc_class"]=[x.lower() in ('libreoffice','libreoffice-calc','soffice') for x in (w.get_wm_class() or ())]
 observed["matches"]=[i for i,k in enumerate(("libreoffice","libreoffice-calc","soffice")) if k in (w.get_wm_class() or ())]
+from Xlib import X
+inside=[]
+par=w
+if '0' in observed:
+    pt,offset=observed['0'][0]
+    ox,oy=origin.x-offset[0],origin.y-offset[1]
+    x,y=pt[0]+ox,pt[1]+oy
+    while par!=root:
+        child=par
+        par=par.query_tree().parent
+        inside.append(par.translate_coords(root,x,y).child==child)
+    observed["path"]=inside
+    observed["raw_point"]=list(pt)
+    observed["result"]=[]
+    for p,b in ((pt,offset),((x,y),(origin.x,origin.y)),((x,y),None)):
+        result=ui.__globals__['filter_ui_coordinates'](d,root,w,pid,(origin.x,origin.y,observed["width"],observed["height"]),True,[('pdf',p,b)])
+        observed["result"].append('pdf (' in result)
 d.close()
 log(json.dumps(observed))
 """
@@ -68,6 +85,9 @@ except Exception as exc:
             data=json.loads(await lab.ask(session,code.replace("PROBE", repr(str(lab.release/"mcp/accessibility.py")))))
             if "stage" in data:
                 lab.event("failed-read", step=data["stage"],line=data["line"])
+            data["shown"]="Export Directly as PDF" in visible
+            import re
+            data["identified"]=bool(re.search(r'Export Directly as PDF".*?\((\d+), (\d+)\)',visible))
             data["filtered"]="Export Directly as PDF" in visible and 'Export Directly as PDF" [visible] (' in visible
             pt, offset = data["0"][0]
             dx,dy=[a-b for a,b in zip(data["origin"],offset)]
@@ -95,7 +115,7 @@ except Exception as exc:
     lab.stop(t)
     with (RESULTS/"apps.jsonl").open("a") as file:
         print(json.dumps(row),file=file)
-    require(all(r.get("export") for r in row["reads"]), "missing export")
+    require(all(r.get("export") and (arm=="A" or r["identified"]) for r in row["reads"]), "missing export")
 
 
 if __name__ == "__main__":
