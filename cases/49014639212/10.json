@@ -1,0 +1,8 @@
+{
+  "office": {
+    "calls": [
+      "log(launch('libreoffice','--calc','@doc@'))"
+    ],
+    "done": false
+  }
+}
