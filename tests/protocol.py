@@ -88,10 +88,10 @@ async def protocol(tmp):
     server = tmp / "mcp/server.py"
     cli = tmp / "bin/agent-desktop"
     cli.parent.mkdir()
-    # The lease ID lives in a file so the test can simulate a desktop restart.
+    # Match the allocator's device and inode identity, even on the test X server.
     cli.write_text("""#!/bin/bash
 echo "$1" >> "$HOME/requests"
-lease=$(cat "$HOME/lease-id" 2>/dev/null || echo fixture)
+lease=$(stat -c '%d:%i' "$HOME/lease") || exit 1
 case $1 in
     _env) [[ ! -e $HOME/slow-env ]] || sleep 6; unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=$lease XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
     _guard)
@@ -115,6 +115,14 @@ esac
 
     lease = tmp / "lease"
     lease.touch()
+
+    def restart():
+        old = lease.stat()
+        replacement = tmp / "next-lease"
+        replacement.touch()
+        replacement.replace(lease)
+        return f"{old.st_dev}:{old.st_ino}"
+
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         tools = (await session.list_tools()).tools
         assert [tool.name for tool in tools] == ["python"] and len(tools[0].description.encode()) < 1200
@@ -215,7 +223,7 @@ log('sampled')""")
                 break
             await asyncio.sleep(.01)
         assert gone(pid), "dead worker retained until the next call"
-        (tmp / "lease-id").write_text("restarted")
+        restart()
         block, = await call(session, "log('value' in globals())")
         assert block.text == f"{RESTARTED}\nFalse\n", block.text
         block, = await call(session, "import os; value = 7; log(os.getpid())")
@@ -223,10 +231,19 @@ log('sampled')""")
         pid = int(block.text)
 
         # A lease change seen by the guard also reattaches once before running.
-        (tmp / "lease-id").write_text("again")
+        old = restart()
         block, = await call(session, "log('value' in globals())")
         assert block.text == f"{RESTARTED}\nFalse\n", block.text
         assert gone(pid)
+
+        # A delayed cleanup can still connect when a display number is reused.
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(tmp / "xdg"), AGENT_DESKTOP_LEASE_ID=old)
+        subprocess.run([sys.executable, "-B", tmp / "mcp/worker.py", "release"], env=env, timeout=5, check=True)
+        assert held() == (True, True), "stale cleanup changed new desktop input"
+        await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+        assert held() == (False, False)
 
         # A worker that dies without a desktop restart only resets variables.
         block, = await call(session, "import os; value = 8; log(os.getpid())")
