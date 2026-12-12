@@ -3,15 +3,17 @@ import asyncio
 from contextlib import AsyncExitStack
 import fcntl
 from pathlib import Path
+import time
 
 from isolation import COLORS, open_probe
-from lab import HOME, require, run_lab, until
+from lab import HOME, elapsed, require, run_lab, until
 from runtime import DATA, RUN, ctl, pids, token, verify_desktop, worker_pid
 
 
 def released():
     # The allocation and prune files persist. Only ownership is exclusive.
-    for name in ("agent-desktops.lock", "agent-desktop-displays.lock", "agent-desktop-prune.lock"):
+    for name in ("agent-desktops.lock", "agent-desktop-displays.lock", "agent-desktop-prune.lock",
+                 "agent-desktop-login.lock"):
         lock = RUN / name
         if lock.exists():
             with lock.open("rb") as fd:
@@ -75,6 +77,28 @@ log(page.locator('input').input_value())""")
     return len(expected)+1
 
 
+async def first_input(lab, thread, index, cycle):
+    # Leave a second, editable app in front before launching a new Chrome.
+    # The first input must reach the correct tab once, and never the old app.
+    path = HOME / (thread + ".txt")
+    value = f"新規 {index} · {cycle}"
+    async with lab.connect(thread) as session:
+        await open_probe(lab, session, path, COLORS[index])
+        tick = time.monotonic()
+        try:
+            result = await lab.ask(session, f"""page = browser()
+page.goto('data:text/html,<title>first-{index}</title><input autofocus>')
+page.locator("input").focus()
+paste_text({value!r})
+log(page.locator("input").input_value())""")
+        finally:
+            require(path.read_text() == "", "input reached old window")
+        lab.event("first-paste", cycle=cycle, index=index, correct=int(result == value), duration=elapsed(tick))
+        require(result == value, "missing or duplicated first paste")
+        verify_desktop(lab.release, thread, chrome=True)
+    lab.stop(thread)
+
+
 async def test(lab):
     ids = [lab.new("soak") for _ in range(2)]
     before = handles()
@@ -100,6 +124,9 @@ async def test(lab):
         released()
         lab.cleanup()
         lab.event("cycle-ok", cycle=cycle, keys=total, fds=handles(), tracked=len(tracked))
+    for cycle in range(6):
+        await asyncio.gather(*(first_input(lab, lab.new("first"), i, cycle) for i in range(2)))
+        released()
     require(total >= 2000 and handles() <= before + 2, "leak or insufficient exercise")
 
 

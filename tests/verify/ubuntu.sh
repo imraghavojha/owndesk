@@ -71,10 +71,12 @@ UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
 case ${1:-installed} in
-    baseline|pair|compare|profile|study|agents)
+    baseline|pair|compare|profile|study|agents|soak)
         cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
         sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
-        if [[ $1 == agents ]]; then
+        if [[ $1 == soak ]]; then
+            "${as_user[@]}" systemctl --user start verify.service || result=$?
+        elif [[ $1 == agents ]]; then
             /usr/bin/python3 -I "$checkout/tests/verify/provider.py" || result=$?
         else
             sudo /usr/bin/python3 -I "$checkout/tests/verify/observe.py" || result=$?
