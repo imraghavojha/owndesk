@@ -123,20 +123,24 @@ async def idle(lab, threads, groups):
     return after, meter.interval(before, after, end - cpu, duration)
 
 
-async def queued(lab, retiring):
+async def queued(lab, retiring, retiring_client):
     thread = lab.new("queued")
-    env = dict(os.environ, AGENT_DESKTOP_ID=thread, AGENT_DESKTOP_MAX="2")
+    env = dict(os.environ, AGENT_DESKTOP_ID=thread, AGENT_DESKTOP_MAX="2", AGENT_DESKTOP_EVICT_SECONDS="0")
     start = time.monotonic()
     proc = await asyncio.create_subprocess_exec(lab.cli, "start", "--wait", "30", env=env,
                                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         async with asyncio.timeout(45):
             require(b"Waiting for a desktop slot" in await proc.stderr.readline(), "request was not queued")
+            # Both fronts held their shared locks at admission, even with a zero eviction grace.
+            disconnect = time.monotonic()
+            await retiring_client.aclose()
             begin = time.monotonic()
             await asyncio.to_thread(lab.command, retiring, "stop")
             free = time.monotonic()
             await proc.communicate()
         result = dict(queue_ms=elapsed(start), free_to_ready_ms=elapsed(free), first_stop_ms=(free-begin)*1000)
+        result["retiring_disconnect_ms"] = (begin-disconnect)*1000
         require(proc.returncode == 0 and is_active(thread), "no queued desktop")
         verify_desktop(lab.release, thread, worker=False)
         since = properties(unit(thread), "InactiveExitTimestampMonotonic")["InactiveExitTimestampMonotonic"]
@@ -163,7 +167,8 @@ async def sample(lab, threads, mode, returning, row):
     async with AsyncExitStack() as stack:
         sessions = []
         for t, color, path in zip(threads, COLORS, outputs):
-            session, timings = await first(lab, stack, t, mode, count, color, path)
+            client = await stack.enter_async_context(AsyncExitStack())
+            session, timings = await first(lab, client, t, mode, count, color, path)
             row["starts"].append(timings)
             sessions.append(session)
         row.update(start_cpu_s=meter.cpu()-initial_cpu, startup_wall_ms=elapsed(started), phase="identity")
@@ -208,14 +213,18 @@ async def sample(lab, threads, mode, returning, row):
                    disk_running=meter.disk(threads))
         for service in row["service"]:
             require(service["events"]["oom_kill"] == 0, "OOM")
-        closed = time.monotonic()
+        pending = threads.copy()
+        times = []
         teardown_cpu = meter.cpu()
-    row["disconnect_ms"] = elapsed(closed)
-    pending = threads.copy()
-    times = []
-    if mode == "native" and count == 2:
-        row["queue"] = await queued(lab, pending.pop())
-        times.append(row["queue"]["first_stop_ms"])
+        if mode == "native" and count == 2:
+            row["phase"] = "queue"
+            row["queue"] = await queued(lab, pending.pop(), client)
+            times.append(row["queue"]["first_stop_ms"])
+            require(outputs[0].stem in await lab.ask(sessions[0], "log(windows())")
+                    and outputs[0].read_text() == "é" + TRACE, "evicted or changed active work")
+            row["phase"] = "teardown"
+        closed = time.monotonic()
+    row["disconnect_ms"] = elapsed(closed) + row.get("queue", {}).get("retiring_disconnect_ms", 0)
     for t in pending:
         start = time.monotonic()
         lab.command(t, "stop")
