@@ -112,8 +112,7 @@ def read_chrome_endpoint(started):
     return None
 
 
-def chrome_endpoint():
-    launched = False
+def chrome_endpoint(launched=False):
     deadline = time.monotonic() + 45
     while True:
         process = chrome_process()
@@ -149,15 +148,22 @@ def start_playwright():
 
 def browser():
     global playwright, chrome, page
+    launched = False
+    if playwright is None:
+        # Start both processes together. Still verify Chrome's PID, profile,
+        # endpoint, selected renderer and tab before handing the Page back.
+        if chrome_process() is None:
+            launch("chrome", "about:blank", wait=0)
+            launched = True
+        playwright = start_playwright()
     from playwright.sync_api import Error, TimeoutError
 
     for attempt in range(2):
         try:
             if chrome is None or not chrome.is_connected():
                 page = None
-                endpoint = chrome_endpoint()
-                if playwright is None:
-                    playwright = start_playwright()
+                endpoint = chrome_endpoint(launched)
+                launched = False
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
