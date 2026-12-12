@@ -304,8 +304,17 @@ def terminate(signum, _frame):
     os._exit(128 + signum)
 
 
+def reap_idle_worker():
+    # A desktop stop leaves the front alive. Only this parent can reap its child.
+    # While a call owns the worker, run_call tears down the entire process group.
+    process = worker
+    if process is not None and active is None:
+        process.poll()
+
+
 async def main():
     global closing
+    asyncio.get_running_loop().add_signal_handler(signal.SIGCHLD, reap_idle_worker)
     try:
         async with stdio_server() as (incoming, outgoing):
             await server.run(incoming, outgoing, server.create_initialization_options())
