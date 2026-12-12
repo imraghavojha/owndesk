@@ -123,9 +123,7 @@ def chrome_endpoint():
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
             endpoint = read_chrome_endpoint(started)
             if endpoint and chrome_process() == process:
-                # A new Chrome can drop keyboard pastes for a moment. Start the
-                # Playwright driver during that time, before connecting to it.
-                return endpoint, time.monotonic() + 1 if launched else 0
+                return endpoint
         elif not launched:
             launch("chrome", "about:blank", wait=0)
             launched = True
@@ -157,11 +155,9 @@ def browser():
         try:
             if chrome is None or not chrome.is_connected():
                 page = None
-                endpoint, ready = chrome_endpoint()
+                endpoint = chrome_endpoint()
                 if playwright is None:
                     playwright = start_playwright()
-                if (remaining := ready - time.monotonic()) > 0:
-                    time.sleep(remaining)
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
