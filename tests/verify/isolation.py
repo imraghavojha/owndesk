@@ -62,10 +62,28 @@ view(0)""", image=True)
         if count == 2:
             await interruption(lab, users[0], outputs[0])
             await dialogs(lab, users[1], outputs[1])
+            await folder(lab, users[1], ids[1])
+            require("Thunar" not in await lab.ask(users[0], "log(windows())"), "file manager crossed desktops")
             require(outputs[0].read_text() == "0000x" and outputs[1].read_text() == "1111", "lost work")
     for t in ids:
         lab.stop(t)
     lab.event("grid-ok", count=count, inputs=4*count)
+
+
+async def folder(lab, session, thread):
+    # The desktop opens folders through this private D-Bus service.
+    directory = HOME / ("folder-" + thread)
+    directory.mkdir()
+    title = await lab.ask(session, f"""import os
+subprocess.run(["gdbus", "call", "--session", "--timeout", "10", "--dest", "org.xfce.FileManager",
+    "--object-path", "/org/xfce/FileManager", "--method", "org.xfce.FileManager.DisplayFolder",
+    {directory.as_uri()!r}, os.environ["DISPLAY"], ""], check=True, capture_output=True)
+end = time.monotonic() + 8
+while {directory.name!r} not in windows().splitlines()[0] and time.monotonic() < end:
+    time.sleep(.05)
+log(windows().splitlines()[0])""")
+    require(directory.name in title and "[focused]" in title, "folder did not open")
+    lab.event("file-manager-ok")
 
 
 async def interruption(lab, s, output):
