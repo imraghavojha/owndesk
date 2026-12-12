@@ -148,6 +148,21 @@ esac
         observer.sync()
         duration, changed = await call(session, "t=time.monotonic(); view(0, change_timeout=3); log(time.monotonic()-t)")
         assert float(duration.text) < 2.5 and png(changed).getpixel((55, 44)) == (255, 0, 0)
+        root.fill_rectangle(root.create_gc(foreground=0x1e8f73), 1279, 799, 1, 1)
+        observer.sync()
+        block, = await call(session, """import pyscreeze
+img = screenshot()
+for pt in ((55, 44), (55.9, 44.2), (-1, -1), (-1280, -800), (16, 35)):
+    rgb = pyautogui.pixel(*pt)
+    assert isinstance(rgb, pyscreeze.RGB) and rgb == img.getpixel(pt), (pt, rgb)
+assert pyautogui.pixelMatchesColor(55, 44, (255, 0, 0))
+assert pyautogui.pixelMatchesColor(-1, -1, (30, 143, 116), tolerance=1)
+for x, y in ((-1281, 0), (0, -801), (1280, 0), (0, 800)):
+    try: pyautogui.pixel(x, y)
+    except IndexError: continue
+    raise AssertionError('out of bounds')
+log('sampled')""")
+        assert block.text == "sampled\n"
         assert not lock_free()
         with open(client_lock, "rb") as probe:      # Shared, so the thread's next session can connect.
             fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)

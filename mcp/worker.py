@@ -447,6 +447,24 @@ def initialize_namespace():
 
         pyscreeze.screenshot = pyautogui.screenshot = grab
 
+        # Use the same X client as PyAutoGUI input. Our 24-bit TrueColor root
+        # stores 0xRRGGBB. A one-pixel read should not copy the entire display.
+        from Xlib import X
+        root = pyautogui.platformModule._display.screen().root
+        byteorder = "little" if root.display.info.image_byte_order == X.LSBFirst else "big"
+
+        def pixel(x, y):
+            check_display()
+            size = root.get_geometry()
+            # Preserve Pillow's negative indexing, float truncation and bounds checks.
+            x = range(size.width)[int(x) if isinstance(x, float) else x]
+            y = range(size.height)[int(y) if isinstance(y, float) else y]
+            data = root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffff).data
+            rgb = int.from_bytes(data, byteorder)
+            return pyscreeze.RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
+
+        pyscreeze.pixel = pyautogui.pixel = pixel
+
         previous_frame = None
 
         def view(wait=0.5, change_timeout=0):
