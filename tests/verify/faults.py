@@ -342,7 +342,7 @@ time.sleep(.5)""")
     lab.stop(t)
 
 
-async def calc_import(lab):
+async def calc_import(lab, *, dialog=True):
     # The pilot found Calc recovering a document after a long import dialog.
     # A valid file alone is insufficient. Read the sheet again and keep editing.
     from gui import Driver, inputs, paste
@@ -377,9 +377,10 @@ async def calc_import(lab):
         await sheet()
         await d.send(paste("\n".join(rows)))
         await d.focus("text import")
-        tree = await observe()
-        require('"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "import settings")
-        await asyncio.sleep(6)
+        if dialog:
+            tree = await observe()
+            require('"Evaluate formulas" [checked]' in tree and '"Tab" [checked]' in tree, "import settings")
+        await asyncio.sleep(25 if dialog else 8)
         await d.key("enter")
         await d.focus(path.name)
         await asyncio.sleep(1)
@@ -394,6 +395,10 @@ async def calc_import(lab):
         await d.focus(path.name)
     lab.stop(t)
     grade.cells(grade.sheet(path), items)
+
+
+async def calc_saved(lab):
+    await calc_import(lab, dialog=False)
 
 
 async def tabs(lab):
@@ -486,7 +491,7 @@ log(len(crashes))
 
 async def test(lab):
     failures = []
-    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, calc_import, tabs):
+    for scenario in (focus, recording, destination, seeding, stale, routing, reaping, xcrash, calc, calc_import, calc_saved, tabs):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
