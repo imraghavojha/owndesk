@@ -12,6 +12,7 @@ diagnostics = ("EACCES", "Permission denied", "doesn't exist", "not found", "Mis
                "Operation not permitted", "resource temporarily unavailable")
 detected = set()
 passed = skipped = 0
+expected = {"e2e.py": 2, "live.py": 15}.get(Path(sys.argv[-2]).name, 1)
 with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                       text=True, errors="replace") as child:
     for line in child.stdout:
@@ -21,7 +22,7 @@ with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.ST
         if line.startswith("PASS "):
             passed += 1
             print(f"Installed check {passed} completed", flush=True)
-        elif line.startswith("SKIP"):
+        elif line.lstrip().upper().startswith(("SKIP", "UNSUPPORTED")):
             skipped += 1
         elif match := re.search(r'File "([^"]+\.py)", line (\d+), in (\w+)', line):
             name = Path(match[1]).name
@@ -29,7 +30,7 @@ with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.ST
                 print(f"  {name}:{match[2]} {match[3]}", flush=True)
         elif match := re.match(r"[ |+]*([a-zA-Z]+(?:Error|Exception|Expired)):", line):
             print(match[1], flush=True)
-if child.returncode or skipped or not passed:
+if child.returncode or skipped or passed != expected:
     print("Diagnostic categories", sorted(detected))
-    sys.exit(f"Installed suite failed (exit {child.returncode}, completed {passed}, skipped {skipped})")
+    sys.exit(f"Installed suite failed (exit {child.returncode}, completed {passed}/{expected}, skipped {skipped})")
 print(f"PASS installed suite, {passed} checks, no skips")

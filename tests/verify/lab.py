@@ -114,6 +114,14 @@ class Lab:
         self.event("python", call=self.calls)
         async with asyncio.timeout(112):
             reply = await session.call_tool("python", {"code": code})
+        if reply.isError and not error:
+            # Classify only predeclared symptoms. Never print a reply, URL or input.
+            reason = " ".join(b.text for b in reply.content if b.type == "text").casefold()
+            tags = dict(timeout="timeout", paste="paste", focus="focused window",
+                        clipboard="clipboard", endpoint="endpoint", mismatch="assertionerror",
+                        disconnected="connection closed", worker="worker exited", color="acknowledged input",
+                        display="desktop display", policy="takeover", chrome="chrome")
+            self.event("mcp-error", **{k: int(v in reason) for k, v in tags.items()})
         require(bool(reply.isError) == error, "MCP result")
         kinds = [b.type for b in reply.content]
         require(kinds.count("image") == int(image) and not set(kinds) - {"text", "image"}, "unexpected output")

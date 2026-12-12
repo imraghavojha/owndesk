@@ -2,6 +2,8 @@
 from contextlib import redirect_stderr
 from io import StringIO
 import json
+import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -50,3 +52,16 @@ with TemporaryDirectory() as folder:
         else:
             assert example is rows
 print("PASS matched report controls")
+
+
+# Early exit and silent skips must fail even if an earlier check printed PASS.
+with TemporaryDirectory() as d:
+    example = Path(d) / "e2e.py"
+    for count, extra, ok in [(2, "", True), (1, "", False), (3, "", False), (2, "SKIP desktop", False),
+                              (2, "  unsupported here", False), (0, "", False)]:
+        example.write_text(f"print('PASS fixture-private\\n' * {count}); print({extra!r})")
+        child = subprocess.run([sys.executable, Path(__file__).with_name("check.py"), sys.executable, example, d],
+                               text=True, capture_output=True, timeout=10)
+        assert (child.returncode == 0) == ok
+        assert "fixture-private" not in child.stdout + child.stderr
+print("PASS incomplete, skipped and unsupported installed checks are rejected")
