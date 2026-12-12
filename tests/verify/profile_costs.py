@@ -108,6 +108,38 @@ log(json.dumps(dict(windows=measure(windows), ui=measure(ui,4),
 """
 
 
+# Run in fresh interpreters on the real display, after the measured work.
+# The module import includes the SDK's schema setup. The worker also binds PyAutoGUI.
+IMPORTS = """
+import json, sys, time
+from runpy import run_path
+
+def stamp():
+    with open('/proc/self/smaps_rollup') as file:
+        pss = next(int(line.split()[1]) for line in file if line.startswith('Pss:'))
+    return (pss, time.process_time_ns(), time.perf_counter_ns())
+
+before = stamp()
+loaded = run_path(sys.argv[1])
+if 'initialize_namespace' in loaded:
+    loaded['initialize_namespace']()
+after = stamp()
+print(json.dumps(dict(initial_kib=before[0], loaded_kib=after[0],
+                      cpu_ms=round((after[1]-before[1])/1e6, 3),
+                      wall_ms=round((after[2]-before[2])/1e6, 3))))
+"""
+
+
+async def module_costs(lab, session):
+    costs = {}
+    for name in ("server", "worker", "accessibility"):
+        exe = "/usr/bin/python3" if name == "accessibility" else str(lab.release / "mcp/.venv/bin/python")
+        argv = [exe, "-IB", "-c", IMPORTS, str(lab.release / "mcp" / f"{name}.py")]
+        result = await lab.ask(session, f"log(subprocess.check_output({argv!r}, text=True, timeout=10))")
+        costs[name] = json.loads(result)
+    return costs
+
+
 async def test(lab):
     report = {}
     t = lab.new("profile")
@@ -143,6 +175,7 @@ p.wait_for_function("document.querySelector('input').value == '東京'")""")
                 item["browser_ms"] = elapsed(tick)
                 item["chrome"] = json.loads(await lab.ask(session, MICRO))
                 item["browser_tree"] = tree(lab, group, started)
+                item["imports"] = await module_costs(lab, session)
             lab.stop(t)
             item["shell_ms"] = cost()
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
