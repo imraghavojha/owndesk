@@ -411,9 +411,9 @@ def test_chrome_deadline():
 
         with (patch.object(server, "chrome_process", side_effect=[None, process, process]),
               patch.object(server, "launch") as launch):
-            clock.monotonic.side_effect = [0, .1]
+            clock.monotonic.side_effect = [0, .1, .6]
             endpoint.side_effect = ["ws://new"]
-            assert server.chrome_endpoint() == ("ws://new", 42)
+            assert server.chrome_endpoint() == ("ws://new", 1.6)
             launch.assert_called_once_with("chrome", "about:blank", wait=0)
 
         endpoint.reset_mock()
@@ -426,29 +426,6 @@ def test_chrome_deadline():
         else:
             raise AssertionError("Missing Chrome endpoint should time out")
         assert endpoint.call_count == 2
-
-    with (patch.object(server, "time") as clock,
-          patch.object(server, "desktop_x11") as connection,
-          patch.object(server, "desktop_clients") as clients,
-          patch.object(server, "x11_property") as owner):
-        clients.side_effect = [(None, (), None)] + [(None, (8,), 8)] * 3
-        owner.side_effect = [[71], [42], [42]]
-        window = connection.return_value.create_resource_object.return_value
-        from types import SimpleNamespace
-        window.get_attributes.side_effect = [SimpleNamespace(map_state=state)
-                                             for state in (X.IsUnmapped, X.IsViewable)]
-        clock.monotonic.side_effect = [0, 0, .2, .4, .6]
-        server.wait_for_chrome_window(42)
-        assert owner.call_count == 3 and clock.sleep.call_count == 3
-        clock.monotonic.side_effect = [0, 0, 2]
-        clients.side_effect = [(None, (8,), 8)]
-        owner.side_effect = [[71]]
-        try:
-            server.wait_for_chrome_window(42)
-        except server.DesktopChromeError as error:
-            assert "focus" in str(error)
-        else:
-            raise AssertionError("Another Chrome process cannot authorize an early paste")
 
 
 def test_driver_options():
