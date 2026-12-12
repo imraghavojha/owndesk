@@ -1,20 +1,70 @@
 """One CI measurement process outside the measured user slice, only for the duration of verify.service.
 
-Chrome's sandbox can deny the desktop user access to renderer smaps. The observer reads resource
-counters only for the disposable user slice. It accepts no paths, PIDs or commands from the client.
+Chrome's sandbox can deny the desktop user access to renderer smaps. The observer reads counters and
+classifies processes only in the disposable user slice. No argv leaves the reader.
+It accepts no paths, PIDs or commands from the client.
 """
 from collections import Counter
 import json
 import os
 from pathlib import Path
 import pwd
+import re
 import socket
 import subprocess
 import sys
 
 
-def read_process(pid):
+def role(pid, args):
+    comm = Path(f"/proc/{pid}/comm").read_text().strip()
+    if any(s.endswith(("/mcp/server.py","/mcp/owndesk-mcp")) for s in args[:4]):
+        return "front"
+    if any(s.endswith("/mcp/worker.py") for s in args[:4]):
+        return "worker"
+    if any(s.endswith("/lib/apps.py") for s in args[:4]) or (args and Path(args[0]).name == "systemd-socket-activate"):
+        return "launcher"
+    if any(s.endswith("/lib/text.py") for s in args[:4]):
+        return "clipboard"
+    if comm.startswith("chrome") or any("/opt/google/chrome/" in s for s in args[:1]):
+        return "chrome"
+    if any(s.endswith("/probe.py") for s in args[:4]) or comm in ("galculator", "mousepad", "soffice.bin"):
+        return "native"
+    if comm in ("node", "MainThread") or any("playwright/driver/" in s for s in args[:3]):
+        return "playwright"
+    if "websockify" in " ".join(args[:3]):
+        return "handoff"
+    if "dbus" in comm:
+        return "dbus"
+    if any(s.endswith("/lib/session") for s in args[:4]):
+        return "session"
+    if comm.startswith("at-spi"):
+        return "a11y"
+    if comm in ("Xtigervnc", "xfce4-session", "xfdesktop", "xfce4-panel", "xfwm4", "xfsettingsd", "xfconfd", "Thunar"):
+        return comm
+    return "other"
+
+
+def chrome_kind(args):
+    # Some Linux processes flatten their argv into one space-delimited title.
+    if args and "crashpad" in args[0].split(" ", 1)[0]:
+        return "crashpad"
+    match = re.search(r"(?:^| )--type=([a-z-]+)(?: |$)", " ".join(args))
+    if not match:
+        return "browser"
+    kind = match[1]
+    return kind if kind in ("gpu-process", "renderer", "utility", "zygote") else "other"
+
+
+def read_process(pid, group):
     root = Path("/proc") / str(pid)
+    # The path comes from the kernel's cgroup tree. Only read arguments
+    # after confirming membership. Never send command lines to the client.
+    expected = "0::" + (str(group).removeprefix("/sys/fs/cgroup") or "/")
+    if (root / "cgroup").read_text().rstrip("\n") != expected:
+        raise PermissionError("process changed cgroup")
+    args = [os.fsdecode(arg) for arg in (root / "cmdline").read_bytes().split(b"\0") if arg]
+    kind = role(pid, args)
+    identity = (str(group), kind, chrome_kind(args) if kind == "chrome" else None)
     stat = (root / "stat").read_bytes().rsplit(b") ", 1)[1].split()
     if stat[0] in (b"Z", b"X"):
         return None
@@ -31,12 +81,12 @@ def read_process(pid):
         except (FileNotFoundError, ProcessLookupError):
             continue
     # schedstat covers live threads. cutime/cstime adds CPU of waited-for helpers.
-    return [int(stat[1]), int(stat[19]), pss, int(stat[13]) + int(stat[14]), tasks, memory]
+    return identity, [int(stat[1]), int(stat[19]), pss, int(stat[13]) + int(stat[14]), tasks, memory]
 
 
 def snapshot(group):
     counts = Counter()
-    rows = {}
+    rows, identities = {}, {}
     for file in group.rglob("cgroup.procs"):
         try:
             members = file.read_text().split()
@@ -44,13 +94,13 @@ def snapshot(group):
             continue
         for pid in members:
             try:
-                if (row := read_process(pid)) is not None:
-                    rows[pid] = row
+                if (sample := read_process(pid, file.parent)) is not None:
+                    identities[pid], rows[pid] = sample
             except (FileNotFoundError, ProcessLookupError):
                 counts["vanished"] += 1
             except (PermissionError, KeyError):
                 counts["unreadable"] += 1
-    return {"rows": rows, **counts}
+    return {"rows": rows, "identities": identities, **counts}
 
 
 def take_peak(peak):
