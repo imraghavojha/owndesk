@@ -498,66 +498,44 @@ def wm_costs(lab, stopped):
 
 
 async def test(lab):
-    report = {}
-    t = lab.new("profile")
-    with coordinates():
-        for mode in ("fresh", "returning"):
-            COORD.write_text("")
-            report[mode] = item = {}
-            started = time.clock_gettime(time.CLOCK_BOOTTIME)
-            start = time.monotonic()
-            async with lab.connect(t) as session:
-                item["connected_ms"] = elapsed(start)
-                require(await lab.ask(session, "log(windows())") == "No app windows.", "unexpected window")
-                item["ready_ms"] = elapsed(start)
-                verify_desktop(lab.release, t)
-                group = lab.observe(t)
-                item["startup"] = tree(lab, group, started)
-                graphics = str(Path(__file__).with_name("graphics.py"))
-                reply = await lab.ask(session, f"""log(subprocess.check_output(
-                    ['/usr/bin/python3', '-IB', {graphics!r}], stderr=subprocess.PIPE, text=True, timeout=10))""")
-                item["graphics"] = json.loads(reply)
-                item["settings"] = json.loads(await lab.ask(session, DESKTOP_DEFAULTS))
-                item["guard_ms"] = []
-                for _ in range(10):
-                    tick = time.monotonic()
-                    await lab.ask(session, "log(1)")
-                    item["guard_ms"].append(elapsed(tick))
-                title = await lab.ask(session, "log(launch('galculator'))")
-                require("Galculator" in title, "did not launch")
-                item["native"] = json.loads(await lab.ask(session, MICRO))
-                tick = time.monotonic()
-                await lab.ask(session, BROWSER)
-                item["browser_ms"] = elapsed(tick)
-                item["chrome"] = json.loads(await lab.ask(session, MICRO))
-                item["browser_tree"] = tree(lab, group, started)
-                item["imports"] = await module_costs(lab, session)
-                if mode == "returning":
-                    item["attachments"] = await attachment_costs(lab, session, group)
-                    item["launches"] = await launch_costs(lab, session)
+    from gui import inputs
+    from tasks import fixtures
+    from lab import HOME, elapsed
+    import meter
+    failures=0
+    with fixtures.form() as (url,records,receipt):
+        for app in ("chrome","mousepad","galculator","libreoffice"):
+            t=lab.new("uitree")
+            root=HOME/t
+            root.mkdir()
+            if app=="libreoffice":
+                path=inputs("office",32952,root)[0]
+            code,checks={
+                "chrome":(f"p=browser(); p.goto({url!r}); p.get_by_label('Customer').focus()", ("Customer","Submit order")),
+                "mousepad":("launch('mousepad'); paste_text('Café 東京')",("Café 東京",)),
+                "galculator":("launch('galculator')",('button "="','value="0"')),
+                "libreoffice":(f"launch('libreoffice','--calc',{str(path) if app=='libreoffice' else ''!r})",('table cell "A1"','Export Directly as PDF'))
+            }[app]
+            async with lab.connect(t) as s:
+                await lab.ask(s,code)
+                verify_desktop(lab.release,t,chrome=app=="chrome")
+                lab.observe(t)
+                await asyncio.sleep(1)
+                for i in range(10):
+                    cpu=meter.cpu()
+                    start=time.monotonic()
+                    data=await lab.ask(s,"log(ui(max_lines=250))")
+                    wall=elapsed(start)
+                    used=meter.cpu()-cpu
+                    row=dict(app=app,sha=lab.release.name,i=i,cpu_ms=round(used*1000,3),ms=wall,
+                             lines=len(data.splitlines()),points=data.count(", "),
+                             timeout="timed out" in data,limit="tree limit" in data,
+                             matches=[c in data for c in checks])
+                    with (RESULTS/"profile.jsonl").open("a") as f:
+                        print(json.dumps(row),file=f)
+                    failures+=int(row['timeout'] or not all(row["matches"]))
             lab.stop(t)
-            item["shell_ms"] = cost()
-            lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
-    report["returning"]["preference_replays"] = preference_costs(lab.release, t)
-    report["returning"]["saved"] = preferences_digest(t)
-    saved = report["returning"]["saved"]
-    lab.event("registered", count=saved["count"], first_is_wm=int(saved["first_is_wm"]))
-    results = RESULTS / "profile.jsonl"
-    if results.exists():
-        reference = json.loads(results.read_text().splitlines()[0])["costs"]
-        for mode in report:
-            require(report[mode]["graphics"] == reference[mode]["graphics"], "graphics changed")
-            require(report[mode]["settings"] == reference[mode]["settings"], "desktop settings changed")
-        control = reference["returning"]["saved"]
-        lab.event("settings-diff", **{k: int(v != control[k]) for k, v in saved.items()})
-        require(saved == control, "saved types changed")
-    trials = wm_costs(lab, t)
-    attachments = await attachment_trials(lab)
-    windows = {mode: await idle_windows(lab, mode) for mode in ("native", "chrome")}
-    disk = await repeated_profiles(lab)
-    with results.open("a") as stream:
-        print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials,
-                              attachment_trials=attachments, idle_windows=windows, disk_bytes=disk)), file=stream)
+    require(not failures,"controls missing")
 
 
 if __name__ == "__main__":
