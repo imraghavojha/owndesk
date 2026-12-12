@@ -73,17 +73,19 @@ async def series(lab, pool, threads, base):
     with pressure(pool, high), (RESULTS / "first.jsonl").open("a") as log:
         async with AsyncExitStack() as stack:
             sessions = [await stack.enter_async_context(lab.connect(t, AGENT_DESKTOP_MAX=str(n))) for t in threads]
+            initial = meter.contention()
             start = meter.cpu()
             answers = await asyncio.gather(*(
                 trial(lab, s, color, HOME / (t + ".txt"), competing, row)
                 for t, color, s, row in zip(threads, COLORS, sessions, rows)), return_exceptions=True)
             series_cpu = meter.cpu() - start
+            stall = meter.difference(meter.contention(), initial)
             after = counters(pool)
             delta = {k: after[k] - before[k] for k in ("high", "some_us", "oom", "oom_kill")}
             for row, error in zip(rows, answers):
                 if error is not None:
                     row.update(ok=False, failed=type(error).__name__)
-                print(json.dumps(dict(row, pressure=delta, series_cpu_s=series_cpu)), file=log, flush=True)
+                print(json.dumps(dict(row, pressure=delta, series_cpu_s=series_cpu, stall=stall)), file=log, flush=True)
                 failures += int(not row["ok"])
             require(not delta["oom"] and not delta["oom_kill"], "OOM")
             if high is not None:

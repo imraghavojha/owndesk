@@ -90,6 +90,7 @@ async def trace(lab, mode, sessions, outputs):
     timings = {}
     for index, char in enumerate(TRACE):
         tasks = []
+        counters = meter.contention()
         for session, color in zip(sessions, COLORS):
             if mode == "idle":
                 code, expected = "log(windows())", "No app windows."
@@ -98,6 +99,8 @@ async def trace(lab, mode, sessions, outputs):
                 expected = "ack"
             tasks.append(action(lab, session, code, expected))
         timings.setdefault("warm_ms", []).extend(await asyncio.gather(*tasks))
+        for key, value in meter.difference(meter.contention(), counters).items():
+            timings.setdefault("warm_" + key, []).append(value)
     for session, output, color in zip(sessions, outputs, COLORS):
         if mode == "native":
             require(output.read_text() == marker(color) + TRACE, "native trace")
@@ -180,7 +183,9 @@ async def sample(lab, threads, mode, returning, row):
         sessions = []
         for t, color, path in zip(threads, COLORS, outputs):
             client = await stack.enter_async_context(AsyncExitStack())
+            counters = meter.contention()
             session, timings = await first(lab, client, t, mode, count, color, path)
+            timings.update({f"start_{k}": v for k, v in meter.difference(meter.contention(), counters).items()})
             row["starts"].append(timings)
             sessions.append(session)
         row.update(start_cpu_s=meter.cpu()-initial_cpu, startup_wall_ms=elapsed(started), phase="identity")
