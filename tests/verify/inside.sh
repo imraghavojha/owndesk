@@ -35,12 +35,18 @@ measure() {
     local order=(A B A B)
     if [[ $first == candidate ]]; then order=(B A B A); fi
     if [[ $plan == profile ]]; then order=(A B); fi
+    if [[ $plan == agents ]]; then order=(A B B A); fi
     if [[ $plan == baseline ]]; then order=(A); fi
     for round in "${!order[@]}"; do
         label=${order[round]}
         src=$PWD
         if [[ $label == A ]]; then src=$HOME/original; fi
         select_release "$src"
+        if [[ $plan == agents ]]; then
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py \
+                "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$((round / 2))"
+            continue
+        fi
         if [[ $plan == profile ]]; then
             python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profile_costs.py "$release"
             continue
@@ -48,6 +54,9 @@ measure() {
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/bench.py \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
+    if [[ $plan == agents ]]; then
+        "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py --report "$HOME/results/agents.jsonl"
+    fi
 }
 
 case $1 in
@@ -55,7 +64,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile|study)
+    installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile|study|agents)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         summary() {
@@ -69,7 +78,7 @@ case $1 in
         }
         trap summary ERR
         case $1 in
-            baseline|pair|compare|profile|study) measure "$1"; exit ;;
+            baseline|pair|compare|profile|study|agents) measure "$1"; exit ;;
         esac
         select_release "$PWD"
         run_check() {

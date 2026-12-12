@@ -227,7 +227,7 @@ def inputs(task, seed, root):
     return path, allowed, fields, items, lines, rng.randint(13, 45), rng.randint(11, 20)
 
 
-async def case(lab, task, seed, site):
+async def case(lab, task, seed, site, player=None):
     lab.event(task, seed=seed)
     start = time.monotonic()
     thread = lab.new(task)
@@ -237,7 +237,9 @@ async def case(lab, task, seed, site):
     url, records, receipt = site
     async with lab.connect(thread) as session:
         driver = Driver(lab, thread, session, allowed, url if task in ("form", "multi") else "")
-        if task == "form":
+        if player is not None:
+            await player.drive(driver, task, path, fields, items, lines, x, y)
+        elif task == "form":
             await fill(driver, fields)
         elif task == "multi":
             await multi(driver, fields, path)
