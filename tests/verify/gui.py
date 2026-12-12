@@ -5,9 +5,11 @@ from pathlib import Path
 import random
 import signal
 import subprocess
+import re
+import shutil
 import time
 
-from lab import HOME, elapsed, require, run_lab, until
+from lab import HOME, RESULTS, is_active, elapsed, require, run_lab, until
 from runtime import argv, matches, pids, verify_desktop
 from tasks import fixtures, grade, policy
 
@@ -41,7 +43,7 @@ class Driver:
 
     async def launch(self, command, title):
         args = ", ".join(map(repr, command))
-        await self.send(f"launch({args}, wait=0)")
+        await self.send(f"log(launch({args}))")
         await self.focus(title)
 
     async def key(self, *keys):
@@ -148,9 +150,16 @@ async def office(driver, path, items):
     await until(lambda: path.stat().st_size > 2500)
     await driver.focus(path.name)
     driver.lab.event("sheet-saved")
-    await driver.key("shift", "esc")
-    await driver.send(write("export directly as pdf"))
-    await driver.key("enter")
+    grade.cells(grade.sheet(path), items)
+    tree = await driver.send("log(ui(max_lines=250))")
+    export = re.search(r'(?im)^.*export directly as pdf.*?\((\d+), (\d+)\)$', tree)
+    driver.lab.event("toolbar", target=int(bool(export)), **classify(tree))
+    if export:
+        await driver.send(f"pyautogui.click({export[1]}, {export[2]})")
+    else:
+        await driver.key("shift", "esc")
+        await driver.send(write("export directly as pdf"))
+        await driver.key("enter")
     await driver.focus("export", timeout=6)
     driver.lab.event("pdf-dialog")
     await driver.send("\n".join([key("ctrl", "a"), paste(str(path.with_suffix(".pdf"))), key("enter")]))
@@ -259,6 +268,12 @@ async def test(lab):
                             if Path(frame.filename).is_relative_to(Path(__file__).parent):
                                 print(f'File "{Path(frame.filename).name}", line {frame.lineno}, in {frame.name}')
                         print(type(inner).__name__ + ":")
+                    # Only these tasks use synthetic documents, never login or handoff.
+                    thread = lab.made[-1]
+                    if is_active(thread) and not (RESULTS / f"{task}.png").exists():
+                        shot = Path(lab.command(thread, "shot").split()[0])
+                        if shot.stat().st_size <= 1024 * 1024:
+                            shutil.copyfile(shot, RESULTS / f"{task}.png")
                     errors += 1
                     lab.event(task + "-failed", seed=variant)
                     lab.cleanup()

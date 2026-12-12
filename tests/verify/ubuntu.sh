@@ -43,6 +43,7 @@ git bundle create - HEAD | "${as_user[@]}" tee "$home/source.bundle" >/dev/null
 "${as_user[@]}" git -C "$home/src" fetch -q "$home/source.bundle" HEAD
 "${as_user[@]}" git -C "$home/src" checkout -q --detach FETCH_HEAD
 revision=$(git rev-parse HEAD)
+checkout=$PWD
 cd /
 "${as_user[@]}" id
 case ${1:-installed} in fast|installed|isolation|profiles|gui) ;; *) exit 2 ;; esac
@@ -60,4 +61,15 @@ UNIT
 result=0
 "${as_user[@]}" systemctl --user start verify.service || result=$?
 "${as_user[@]}" cat "$home/verify.log"
+if "${as_user[@]}" test -d "$home/results"; then
+    mkdir -p "$checkout/reports"
+    # Fixed allowlist. Nothing from the user journal, runtime, browser data or evidence directories.
+    for name in isolation.json profiles.json gui.json metrics.jsonl \
+            {form,calculator,unicode,multi,recovery,office}.png; do
+        file=$home/results/$name
+        if "${as_user[@]}" test -f "$file" && ! "${as_user[@]}" test -L "$file"; then
+            "${as_user[@]}" cat "$file" > "$checkout/reports/$name"
+        fi
+    done
+fi
 exit "$result"

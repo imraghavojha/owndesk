@@ -41,3 +41,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: tests/verify/ubuntu.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v6
+        if: always() && matrix.suite != 'installed'
+        with:
+          name: evidence-${{ matrix.suite }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
