@@ -261,6 +261,11 @@ stop_session() {
 stop_session_post() {
     local display pid
     echo 0 > "$state/probe"
+    touch -c -- "$data"
+    unmount_document_portal || true
+    # Some processes may still be exiting when ExecStopPost begins.
+    # Let the process sweep finish before checking for a stale X lock.
+    python3 "$lib_dir/stop-clean.py" "$token"
     # A crash can skip X's normal unlink. While the unit still owns the
     # reservation, clean only a stale lock naming the server we started.
     if [[ -s $runtime/display-reservation && -s $runtime/xpid ]]; then
@@ -274,9 +279,6 @@ stop_session_post() {
             ) 9>"$manager_runtime/agent-desktop-displays.lock" || log "Could not reclaim $display."
         fi
     fi
-    touch -c -- "$data"
-    unmount_document_portal || true
-    exec python3 "$lib_dir/stop-clean.py" "$token"
 }
 
 reap_desktops() {
