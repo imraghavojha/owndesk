@@ -1,0 +1,17 @@
+{
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','a')",
+      "paste_text('@pdf@')",
+      "pyautogui.press('enter')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','s'); log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
