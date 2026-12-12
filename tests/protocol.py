@@ -122,7 +122,7 @@ esac
         text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
         assert text.text == "shown\n" and text.type == "text"
         png(block)
-        for helper in ("screenshot()", "view(0)", "pyautogui.pixel(1, 1)", "paste_text('test')"):
+        for helper in ("windows()", "ui()", "screenshot()", "view(0)", "pyautogui.pixel(1, 1)", "paste_text('test')"):
             block, = await call(session, "os.environ['XAUTHORITY'] = '/unassigned'\n" + helper, error=True)
             assert "private desktop display is unavailable" in block.text
         # Screenshots come straight from X, so none passes through a file in the working directory.
@@ -264,6 +264,10 @@ log('sampled')""")
         assert "ValueError: midway" in block.text and held() == (False, False)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "False\n", block.text
+
+        block, = await call(session, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
+                            "pyautogui.platformModule._display.close(); raise ValueError('closed')", error=True)
+        assert "ValueError: closed" in block.text and held() == (False, False)
 
     # The same deadline covers a desktop that is slow to start.
     (tmp / "slow-env").touch()

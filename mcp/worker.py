@@ -13,7 +13,7 @@ import sys
 import time
 import traceback
 from base64 import b64encode
-from contextlib import contextmanager, suppress
+from contextlib import closing, suppress
 from functools import cache
 from io import BytesIO
 from pathlib import Path
@@ -31,6 +31,7 @@ DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 # The front starts each worker with the environment from `agent-desktop _env`.
 lease = os.environ.get("AGENT_DESKTOP_LEASE_ID")
 bound_display = os.environ.get("DISPLAY")
+bound_client = None
 bound_authority = os.environ.get("XAUTHORITY")
 bound_session_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 lease_path = chrome_profile = None
@@ -180,25 +181,18 @@ def check_display():
         raise RuntimeError("The private desktop display is unavailable.")
 
 
-@contextmanager
 def desktop_x11():
-    from Xlib.display import Display
-
     check_display()
-    connection = Display(bound_display)
-    try:
-        yield connection
-    finally:
-        connection.close()
+    return bound_client
 
 
 def x11_property(connection, window, name, property_type):
-    prop = window.get_full_property(connection.intern_atom(name), property_type)
+    prop = window.get_full_property(connection.get_atom(name), property_type)
     return prop.value if prop is not None else ()
 
 
 def window_title(connection, window):
-    title = x11_property(connection, window, "_NET_WM_NAME", connection.intern_atom("UTF8_STRING"))
+    title = x11_property(connection, window, "_NET_WM_NAME", connection.get_atom("UTF8_STRING"))
     name = title or window.get_wm_name() or ""
     return name.decode("utf-8", errors="replace") if isinstance(name, bytes) else name
 
@@ -216,29 +210,29 @@ def window_lines():
     from Xlib import Xatom
     from Xlib.error import BadDrawable, BadWindow
 
-    with desktop_x11() as connection:
-        root, clients, focused = desktop_clients(connection)
-        excluded = {connection.intern_atom(name) for name in (
-            "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
-        )}
-        lines = {}
-        for xid in sorted(clients, key=lambda xid: xid != focused):
-            window = connection.create_resource_object("window", xid)
-            try:
-                kind = x11_property(connection, window, "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
-                if excluded.intersection(kind):
-                    continue
-                _, app_class = window.get_wm_class() or ("", "?")
-                name = window_title(connection, window)
-                size = window.get_geometry()
-                origin = root.translate_coords(window, 0, 0)
-            except (BadDrawable, BadWindow):
-                # The window closed after the client list was read.
+    connection = desktop_x11()
+    root, clients, focused = desktop_clients(connection)
+    excluded = {connection.get_atom(name) for name in (
+        "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
+    )}
+    lines = {}
+    for xid in sorted(clients, key=lambda xid: xid != focused):
+        window = connection.create_resource_object("window", xid)
+        try:
+            kind = x11_property(connection, window, "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
+            if excluded.intersection(kind):
                 continue
-            line = (f"{xid:#010x} {json.dumps(app_class, ensure_ascii=False)} "
-                    f"{json.dumps(name, ensure_ascii=False)} "
-                    f"{size.width}x{size.height}{origin.x:+d}{origin.y:+d}")
-            lines[xid] = f"{line} [focused]" if xid == focused else line
+            _, app_class = window.get_wm_class() or ("", "?")
+            name = window_title(connection, window)
+            size = window.get_geometry()
+            origin = root.translate_coords(window, 0, 0)
+        except (BadDrawable, BadWindow):
+            # The window closed after the client list was read.
+            continue
+        line = (f"{xid:#010x} {json.dumps(app_class, ensure_ascii=False)} "
+                f"{json.dumps(name, ensure_ascii=False)} "
+                f"{size.width}x{size.height}{origin.x:+d}{origin.y:+d}")
+        lines[xid] = f"{line} [focused]" if xid == focused else line
     return lines
 
 
@@ -321,43 +315,43 @@ def ui(window=None, max_lines=100):
     if window is not None and type(window) is not int:
         raise TypeError("window must be an X11 window ID.")
 
-    with desktop_x11() as connection:
-        root, clients, focused = desktop_clients(connection)
-        xid = focused if window is None else window
-        if xid not in clients:
-            return "No matching app window."
-        target = connection.create_resource_object("window", xid)
-        try:
-            pids = x11_property(connection, target, "_NET_WM_PID", Xatom.CARDINAL)
-            title = window_title(connection, target)
-            origin = root.translate_coords(target, 0, 0)
-            size = target.get_geometry()
-        except (BadDrawable, BadWindow):
-            return "The app window closed."
-        if not pids or not pids[0]:
-            return "The app window does not report a process ID."
-        screen = connection.screen()
-        geometry = (origin.x, origin.y, screen.width_in_pixels, screen.height_in_pixels)
-        bounds = (origin.x, origin.y, size.width, size.height)
-        focused = xid == focused
+    connection = desktop_x11()
+    root, clients, focused = desktop_clients(connection)
+    xid = focused if window is None else window
+    if xid not in clients:
+        return "No matching app window."
+    target = connection.create_resource_object("window", xid)
+    try:
+        pids = x11_property(connection, target, "_NET_WM_PID", Xatom.CARDINAL)
+        title = window_title(connection, target)
+        origin = root.translate_coords(target, 0, 0)
+        size = target.get_geometry()
+    except (BadDrawable, BadWindow):
+        return "The app window closed."
+    if not pids or not pids[0]:
+        return "The app window does not report a process ID."
+    screen = connection.screen()
+    geometry = (origin.x, origin.y, screen.width_in_pixels, screen.height_in_pixels)
+    bounds = (origin.x, origin.y, size.width, size.height)
+    focused = xid == focused
 
-        # Use the bus pinned by the desktop allocator even if Python code changed its environment.
-        env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=bound_session_bus)
-        env.pop("AT_SPI_BUS_ADDRESS", None)
-        args = (pids[0], int(focused), *geometry, max_lines, title)
-        try:
-            result = subprocess.run(
-                ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
-                env=env, capture_output=True, encoding="utf-8", timeout=3,
-            )
-        except subprocess.TimeoutExpired:
-            return "The accessibility tree timed out."
-        if result.returncode:
-            return "The accessibility tree is unavailable."
-        tree = json.loads(result.stdout)
-        if isinstance(tree, str):
-            return tree
-        return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
+    # Use the bus pinned by the desktop allocator even if Python code changed its environment.
+    env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=bound_session_bus)
+    env.pop("AT_SPI_BUS_ADDRESS", None)
+    args = (pids[0], int(focused), *geometry, max_lines, title)
+    try:
+        result = subprocess.run(
+            ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
+            env=env, capture_output=True, encoding="utf-8", timeout=3,
+        )
+    except subprocess.TimeoutExpired:
+        return "The accessibility tree timed out."
+    if result.returncode:
+        return "The accessibility tree is unavailable."
+    tree = json.loads(result.stdout)
+    if isinstance(tree, str):
+        return tree
+    return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
 
 
 def desktop_command(*args, cwd=None):
@@ -430,7 +424,7 @@ def run_code(code):
 
 
 def initialize_namespace():
-    global initialized
+    global initialized, bound_client
     if not initialized:
         import pyautogui
         import pyscreeze
@@ -450,7 +444,8 @@ def initialize_namespace():
         # Use the same X client as PyAutoGUI input. Our 24-bit TrueColor root
         # stores 0xRRGGBB. A one-pixel read should not copy the entire display.
         from Xlib import X
-        root = pyautogui.platformModule._display.screen().root
+        bound_client = pyautogui.platformModule._display
+        root = bound_client.screen().root
         byteorder = "little" if root.display.info.image_byte_order == X.LSBFirst else "big"
 
         def pixel(x, y):
@@ -509,6 +504,7 @@ def initialize_namespace():
 def release_input():
     """Release the keys and mouse buttons a stopped batch left held down."""
     from Xlib import X
+    from Xlib.display import Display
     from Xlib.ext.xtest import fake_input
 
     # Failed code can leave the environment pointing at a different desktop.
@@ -518,7 +514,9 @@ def release_input():
             os.environ.pop(key, None)
         else:
             os.environ[key] = value
-    with desktop_x11() as connection:
+    # A failed script might also have closed its PyAutoGUI connection.
+    check_display()
+    with closing(Display(bound_display)) as connection:
         for index, bits in enumerate(connection.query_keymap()):
             for bit in range(8):
                 if bits >> bit & 1:
