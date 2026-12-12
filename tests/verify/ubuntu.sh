@@ -11,7 +11,7 @@ if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
     echo 'Refusing to use an existing account. Start on a fresh VM.' >&2
     exit 1
 fi
-case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile|study|agents) ;; *) exit 2 ;; esac
+case ${1:-installed} in fast|installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|agents) ;; *) exit 2 ;; esac
 if [[ ${1:-} == agents ]]; then python3 -I tests/verify/provider.py check; fi
 order=${4:-original}
 [[ $order == original || $order == candidate ]]
@@ -71,10 +71,10 @@ UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
 case ${1:-installed} in
-    baseline|pair|compare|profile|study|agents|isolation|gui|soak)
+    baseline|pair|compare|profile|study|agents|isolation|gui|tasks|soak)
         cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
         sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
-        if [[ $1 == soak || $1 == isolation || $1 == gui ]]; then
+        if [[ $1 == soak || $1 == isolation || $1 == gui || $1 == tasks ]]; then
             "${as_user[@]}" systemctl --user start verify.service || result=$?
         elif [[ $1 == agents ]]; then
             /usr/bin/python3 -I "$checkout/tests/verify/provider.py" || result=$?
@@ -87,7 +87,7 @@ esac
 if "${as_user[@]}" test -d "$home/results"; then
     mkdir -p "$checkout/reports"
     # Fixed allowlist. Nothing from the user journal, runtime, browser data or evidence directories.
-    for name in isolation.json profiles.json upgrade.json faults.json soak.json gui.json metrics.jsonl profile.jsonl agents.jsonl \
+    for name in isolation.json profiles.json upgrade.json faults.json soak.json gui.json gui-{0..3}.json metrics.jsonl profile.jsonl agents.jsonl \
             {form,calculator,unicode,multi,recovery,office}.png; do
         file=$home/results/$name
         if "${as_user[@]}" test -f "$file" && ! "${as_user[@]}" test -L "$file"; then

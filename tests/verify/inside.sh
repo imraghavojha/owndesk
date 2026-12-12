@@ -15,7 +15,7 @@ grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
 case $1 in
-    baseline|pair|compare|profile|study|agents|isolation|gui|soak)
+    baseline|pair|compare|profile|study|agents|isolation|gui|tasks|soak)
         slice=/sys/fs/cgroup/user.slice/user-$UID.slice
         read -r quota period < "$slice/cpu.max"
         if [[ $quota == max ]] || (( quota != 2 * period )); then
@@ -42,7 +42,7 @@ select_release() {
 }
 
 measure() {
-    local plan=$1 src label round
+    local plan=$1 src label round failed=0
     git worktree add --detach "$HOME/original" "$base"
     local order=(A B A B)
     if [[ $first == candidate ]]; then order=(B A B A); fi
@@ -54,6 +54,14 @@ measure() {
         src=$PWD
         if [[ $label == A ]]; then src=$HOME/original; fi
         select_release "$src"
+        if [[ $plan == tasks ]]; then
+            # Use a fresh desktop per task and the same seed in adjacent A/B rounds.
+            printf 'Graded tasks %s, round %d, release %s\n' "$label" "$round" "${release##*/}"
+            VERIFY_SEED=$((10#$VERIFY_SEED + round / 2)) \
+                python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/gui.py "$release" || failed=1
+            mv "$HOME/results/gui.json" "$HOME/results/gui-$round.json"
+            continue
+        fi
         if [[ $plan == agents ]]; then
             python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py \
                 "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$((round / 2))"
@@ -66,6 +74,7 @@ measure() {
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/bench.py \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
+    (( failed == 0 )) || return 1
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
     elif [[ $plan == study ]]; then
@@ -80,7 +89,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile|study|agents)
+    installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|agents)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         summary() {
@@ -95,7 +104,7 @@ case $1 in
         }
         trap summary ERR
         case $1 in
-            baseline|pair|compare|profile|study|agents) measure "$1"; exit ;;
+            baseline|pair|compare|profile|study|agents|tasks) measure "$1"; exit ;;
         esac
         if [[ $1 == profiles || $1 == extended ]]; then
             # Upgrade in place from a stopped, authenticated synthetic profile.

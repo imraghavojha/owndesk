@@ -306,8 +306,9 @@ async def test(lab):
                     errors += 1
                     lab.event(task + "-failed", seed=variant)
                     lab.cleanup()
-    lab.event("graded", failures=errors, actions=actions)
-    require(not errors and actions > 0, "GUI task failures")
+    lab.event("graded", failures=errors, actions=actions, sessions=len(lab.made))
+    count = 1 if os.environ.get("VERIFY_TASK") else len(TASKS)
+    require(not errors and actions > 0 and len(lab.made) == count * repeats, "GUI task failures")
     if repeats >= 4 and not os.environ.get("VERIFY_TASK"):
         require(actions >= 2000, "too few graded actions")
 
