@@ -167,7 +167,11 @@ start_session() {
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
     xset s off s noblank -dpms
     xsetroot -solid '#243947'
-    xfce4-session &
+    # Activate AT-SPI on this private bus before XFCE. Its legacy startup helper
+    # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
+    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.a11y.Bus.GetAddress >/dev/null
+    GTK_MODULES=gail:atk-bridge xfce4-session &
     session_pid=$!
     python3 "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
@@ -182,8 +186,6 @@ start_session() {
         sleep 0.1
     done
     (( attempt < 150 )) || die 'XFCE did not become ready.'
-    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
-        --method org.a11y.Bus.GetAddress >/dev/null
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
     touch -- "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
