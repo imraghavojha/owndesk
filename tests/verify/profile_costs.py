@@ -13,6 +13,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
+from isolation import PROBE
 from lab import HOME, RESULTS, elapsed, require, run_lab
 from meter import TICKS, cpu, role, service
 from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
@@ -226,6 +227,34 @@ pattern = Image.frombytes("RGB", (1280,800), random.Random(71).randbytes({size})
     return results
 
 
+async def launch_costs(lab, session):
+    # Isolate launch helpers from application CPU. Require a focused mapped
+    # window, then close it before the next invocation.
+    results = []
+    for index in range(6):
+        title = f"window-{index}"
+        path = HOME / f"{title}.txt"
+        before = cpu()
+        start = time.monotonic()
+        out = await lab.ask(session, f"""import resource
+def children():
+    u = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return u.ru_utime + u.ru_stime
+prior = children()
+w = launch('/usr/bin/python3', {PROBE!r}, {str(path)!r}, '2056ad')
+assert {title!r} in w and '[focused]' in w
+log((children()-prior)*1000)""")
+        results.append(dict(wall_ms=elapsed(start), cpu_ms=round((cpu()-before)*1000, 3),
+                            children_ms=round(float(out), 3)))
+        await lab.ask(session, f"""pyautogui.hotkey('alt','f4')
+end = time.monotonic() + 4
+while {title!r} in windows():
+    if time.monotonic() >= end:
+        raise TimeoutError('window not closed')
+    time.sleep(.02)""")
+    return results
+
+
 def preference_costs(release, thread):
     # Only this fixture's own stopped synthetic browser. Never read its content into the report.
     path = DATA / token(thread) / "chrome/Default/Preferences"
@@ -345,6 +374,7 @@ async def test(lab):
                 item["imports"] = await module_costs(lab, session)
                 if mode == "returning":
                     item["attachments"] = await attachment_costs(lab, session, group)
+                    item["launches"] = await launch_costs(lab, session)
             lab.stop(t)
             item["shell_ms"] = cost()
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
