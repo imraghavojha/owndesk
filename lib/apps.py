@@ -9,7 +9,6 @@ import socket
 import socketserver
 import subprocess
 import sys
-import tempfile
 import time
 
 
@@ -61,6 +60,7 @@ class DesktopApps(socketserver.UnixStreamServer):
             self.recording[0].poll()
 
     def start_recording(self):
+        import tempfile
         if self.recording:
             if self.recording[0].poll() is None:
                 return str(self.recording[1])
