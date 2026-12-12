@@ -176,6 +176,13 @@ esac
 
         # The worker dies with its desktop, which restarts with a new lease.
         os.kill(pid, signal.SIGKILL)
+        # systemd can stop the desktop while the MCP client stays idle.
+        # The front is the worker's parent and must reap it before the next request.
+        for _ in range(100):
+            if gone(pid):
+                break
+            await asyncio.sleep(.01)
+        assert gone(pid), "dead worker retained until the next call"
         (tmp / "lease-id").write_text("restarted")
         block, = await call(session, "log('value' in globals())")
         assert block.text == f"{RESTARTED}\nFalse\n", block.text

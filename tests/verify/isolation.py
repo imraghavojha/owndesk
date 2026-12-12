@@ -126,7 +126,7 @@ async def queue(lab):
         require(properties(listener, "ActiveState")["ActiveState"] == "active", "reattach viewer")
         lab.command(b, "release")
         async with lab.connect(b) as other:
-            await lab.ask(other, "log(1)")
+            worker_pid = int(await lab.ask(other, "import os; log(os.getpid())"))
             started = time.monotonic()
             env = dict(os.environ, AGENT_DESKTOP_ID=c, **settings)
             proc = await asyncio.create_subprocess_exec(lab.cli, "start", "--wait", "20",
@@ -138,6 +138,11 @@ async def queue(lab):
                     require(await lab.ask(first, "log(sentinel)") == "79", "lost active work")
                     await asyncio.to_thread(lab.command, b, "stop")
                     free = time.monotonic()
+                    proc_stat = Path(f"/proc/{worker_pid}/stat")
+                    if proc_stat.exists():
+                        remaining = proc_stat.read_text().rsplit(")", 1)[1].split()[0]
+                        lab.event("dead-worker", zombie=int(remaining == "Z"))
+                    require(not proc_stat.exists(), "worker must be reaped while MCP is still attached")
                     await proc.communicate()
                 require(proc.returncode == 0 and is_active(c) and is_active(a), "queued start failed")
                 lab.event("queue-ok", total_ms=elapsed(started), after_stop_ms=elapsed(free))
