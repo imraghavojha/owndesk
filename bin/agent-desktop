@@ -2,7 +2,12 @@
 set -euo pipefail
 umask 077
 
-cli_path=$(realpath -- "${BASH_SOURCE[0]}")
+cli_path=${BASH_SOURCE[0]}
+# A worker already calls the absolute entry point beside its resolved
+# release. Resolve CLI links, relative paths and links to the bin directory.
+if [[ ${1:-} != _guard || $cli_path != /*/bin/agent-desktop || -L $cli_path || -L ${cli_path%/*} ]]; then
+    cli_path=$(realpath -- "$cli_path")
+fi
 # shellcheck source=../lib/common.sh
 source "${cli_path%/*/*}/lib/common.sh"
 
