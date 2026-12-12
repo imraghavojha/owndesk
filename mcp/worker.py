@@ -278,6 +278,15 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
             path.clear()
 
     left, top, width, height = bounds
+    frame = None
+    if path:
+        # Calc's embedded controls report screen positions relative to
+        # the outer frame, while the GTK frame uses the X11 client origin.
+        with suppress(BadWindow, BadDrawable):
+            if "libreoffice-calc" in (target.get_wm_class() or ()):
+                border = x11_property(connection, target, "_NET_FRAME_EXTENTS", Xatom.CARDINAL)
+                if len(border) == 4:
+                    frame = (left - border[0], top - border[2])
 
     @cache
     def popup_origin(window):
@@ -311,6 +320,9 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     obscured = False
     for label, point, window_origin in tree:
         if point:
+            if frame and window_origin and tuple(window_origin) == frame:
+                point = point[0] + left - frame[0], point[1] + top - frame[1]
+                window_origin = (left, top)
             if visible(point, window_origin):
                 label += f" ({point[0]}, {point[1]})"
             else:

@@ -744,6 +744,14 @@ def test_popup_coordinates():
         popup.delete_property(Xatom.WM_TRANSIENT_FOR)
         assert filtered().endswith("target (10, 20)\nbutton -\nmenu -\nsubmenu -")
 
+        tree = [("visible", (15, 10), (-5, -24)), ("covered", (60, 10), (-5, -24)),
+                ("unknown", (15, 10), (0, -24)), ("clipped", (15, 80), (-5, -24))]
+        target.change_property(connection.intern_atom("_NET_FRAME_EXTENTS"), Xatom.CARDINAL,
+                               32, [5, 5, 24, 5])
+        assert filtered().endswith("visible -\ncovered -\nunknown -\nclipped -")
+        target.set_wm_class("libreoffice", "libreoffice-calc")
+        assert filtered().endswith("visible (20, 34)\ncovered -\nunknown -\nclipped -")
+
 
 def test_prune(tmp):
     sys.path.insert(0, str(ROOT / "lib"))
