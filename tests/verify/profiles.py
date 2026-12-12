@@ -13,6 +13,7 @@ import sys
 from threading import Thread
 import time
 
+from report import ORIGINAL
 from lab import HOME, is_active, require, run_lab, until
 from runtime import DATA, token, verify_desktop
 
@@ -103,7 +104,7 @@ async def login(lab, site):
 
 async def prepare(lab):
     original = lab.new("pre-existing")
-    require(lab.release.name.startswith("7235f46") and not PRIOR.exists(), "wrong original")
+    require(len(lab.release.name) >= 7 and ORIGINAL.startswith(lab.release.name) and not PRIOR.exists(), "wrong original")
     with local_site(original) as site:
         async with lab.connect(original) as session:
             await read(lab, session, site, "original", "/set/original")
