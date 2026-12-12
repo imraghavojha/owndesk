@@ -1,0 +1,50 @@
+{
+  "form": {
+    "calls": [
+      "page.get_by_role('textbox', name='Customer').fill('Team 555'); page.get_by_role('textbox', name='Contact').fill('team555@example.invalid'); page.get_by_role('combobox', name='Delivery').select_option('Sea'); page.get_by_role('textbox', name='Memo').fill('Zürich 555 東京'); page.get_by_role('checkbox', name='Confirm').check(); log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "calculator": {
+    "calls": [
+      "pyautogui.write('34', interval=0.15)",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "unicode": {
+    "calls": [
+      "paste_text('Revisión 182 — 東京\\nreplace me')",
+      "pyautogui.hotkey('ctrl','s')",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "recovery": {
+    "calls": [
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  },
+  "multi": {
+    "calls": [
+      "page.get_by_role('textbox',name='Customer').fill('Team 282')",
+      "page.get_by_role('textbox',name='Contact').fill('team282@example.invalid')",
+      "page.get_by_role('combobox',name='Delivery').select_option('Sea')",
+      "page.get_by_role('textbox',name='Memo').fill('Zürich 282 東京')",
+      "page.get_by_role('checkbox',name='Confirm').check()",
+      "page.get_by_role('button',name='Submit order').click()",
+      "log(page.locator('body').aria_snapshot())"
+    ],
+    "done": false
+  },
+  "office": {
+    "calls": [
+      "pyautogui.hotkey('ctrl','home')",
+      "paste_text('item\\tqty\\trate\\tcost\\nkit1\\t9\\t27\\t=B2*C2\\nkit2\\t3\\t16\\t=B3*C3\\nkit3\\t2\\t38\\t=B4*C4\\nkit4\\t7\\t32\\t=B5*C5\\nkit5\\t9\\t30\\t=B6*C6\\nkit6\\t4\\t11\\t=B7*C7\\nkit7\\t7\\t42\\t=B8*C8\\nkit8\\t9\\t26\\t=B9*C9\\ntotal\\t\\t\\t=SUM(D2:D9)')",
+      "log(windows())",
+      "log(ui(max_lines=250))"
+    ],
+    "done": false
+  }
+}
