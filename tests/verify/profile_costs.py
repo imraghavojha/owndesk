@@ -275,6 +275,24 @@ while {title!r} in windows():
     return results
 
 
+async def attachment_trials(lab):
+    # A fresh MCP connection per allocator setting on the same installed
+    # desktop. Don't change the environment of the display or any apps.
+    thread = lab.new("frames")
+    lab.command(thread, "start")
+    group = lab.observe(thread)
+    results = {}
+    for label, settings in (("default", {}), ("trim", {"MALLOC_TRIM_THRESHOLD_": "65536"}),
+                            ("arena", {"MALLOC_ARENA_MAX": "1"})):
+        async with lab.connect(thread, **settings) as session:
+            await lab.ask(session, f"""import os
+assert all(os.environ.get(k) == v for k, v in {settings!r}.items())""")
+            verify_desktop(lab.release, thread)
+            results[label] = await attachment_costs(lab, session, group)
+    lab.stop(thread)
+    return results
+
+
 def preference_costs(release, thread):
     # Only this fixture's own stopped synthetic browser. Never read its content into the report.
     path = DATA / token(thread) / "chrome/Default/Preferences"
@@ -412,8 +430,10 @@ async def test(lab):
         lab.event("settings-diff", **{k: int(v != control[k]) for k, v in saved.items()})
         require(saved == control, "saved types changed")
     trials = wm_costs(lab, t)
+    attachments = await attachment_trials(lab)
     with results.open("a") as stream:
-        print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials)), file=stream)
+        print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials,
+                              attachment_trials=attachments)), file=stream)
 
 
 if __name__ == "__main__":
