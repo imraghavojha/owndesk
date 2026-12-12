@@ -12,7 +12,7 @@ from summarize import ROOT, report
 def reject(paths, expected):
     try:
         with redirect_stderr(StringIO()):
-            report.collect(paths)
+            report.collect(paths, report.HISTORICAL)
     except ValueError as exc:
         if expected not in str(exc):
             raise
@@ -28,13 +28,13 @@ def change_quota(rows, _):
 
 def main():
     source = ROOT / "48971099251.jsonl.gz"
-    report.collect([source])
-    original, _, _ = report.read_run(source)
+    report.collect([source], report.HISTORICAL)
+    original, _, _ = report.read_run(source, report.HISTORICAL)
     controls = [
         ("failed samples", lambda _, c: c.update(phase="trace", success=False, failures=["TimeoutError"])),
         ("reordered run with 95 rows", lambda rows, c: rows.remove(c)),
         ("reordered run with 96 rows", lambda rows, _: rows.reverse()),
-        ("mixed releases", lambda _, c: c.update(revision=report.ORIGINAL)),
+        ("mixed releases", lambda _, c: c.update(revision=report.HISTORICAL)),
         ("invalid trace", lambda _, c: c["timings"]["warm_ms"].pop()),
         ("unsupported slice peak reset", lambda _, c: c.update(teardown_peak_bytes=None)),
         ("wrong desktop count", lambda _, c: c["settled"]["desktops"].pop()),
@@ -55,7 +55,7 @@ def main():
             copy.write_text("".join(json.dumps(row) + "\n" for row in rows))
             reject([copy], expected)
         copy.write_text("".join(json.dumps(row) + "\n" for row in original))
-        report.collect([copy])
+        report.collect([copy], report.HISTORICAL)
         reject([source, copy], "duplicate run")
     print(f"PASS original and clean copy accepted, {len(controls) + 1} invalid comparisons rejected")
 

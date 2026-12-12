@@ -22,10 +22,10 @@ host_psi_some_us host_psi_full_us host_available_mib host_swap_growth_mib
 """.split()
 
 
-def summarize(paths):
-    (_, plan), data = report.collect(paths)
+def summarize(paths, control=report.HISTORICAL):
+    (_, plan), data = report.collect(paths, control)
     report.require(plan == "compare", "need complete comparison runs")
-    hosts = [report.collect([path])[1] for path in paths]
+    hosts = [report.collect([path], control)[1] for path in paths]
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("measure desktops workload profile n_per_arm original_p50 candidate_p50 "
                      "original_p95 candidate_p95 original_sd candidate_sd paired_delta_p50 "

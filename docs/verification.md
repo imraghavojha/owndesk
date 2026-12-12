@@ -119,10 +119,10 @@ python3 -B docs/evidence/summarize.py > work/comparison.csv
 cmp docs/evidence/comparison.csv work/comparison.csv
 python3 -B docs/evidence/challenge.py
 python3 -B docs/evidence/idle.py
-python3 -B tests/verify/report.py docs/evidence/*.jsonl.gz --csv > work/all-metrics.csv
+python3 -B tests/verify/report.py docs/evidence/*.jsonl.gz --control 7235f46117b46d11222d0162d95fe602c10c90d2 --csv > work/all-metrics.csv
 for file in docs/evidence/diagnostics/*-study.jsonl.gz; do
     gzip -dc "$file" > work/study.jsonl
-    python3 -B tests/verify/study.py work/study.jsonl || exit 1
+    python3 -B tests/verify/study.py work/study.jsonl --historical || exit 1
 done
 ```
 
@@ -138,7 +138,7 @@ The [AI Engineer page](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-ex
 
 ## Reproduce the resource comparison
 
-Keep both revisions in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
+The original experiment below is pinned to the `cloud/owndesk-verification` branch. Subsequent work on optimization branches uses its tip `3850c0fb7bb1e76729d669172952ab87383b0400` as the control. Keep both revisions in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
 
 ```sh
 ref=cloud/owndesk-verification

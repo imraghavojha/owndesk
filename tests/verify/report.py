@@ -10,7 +10,8 @@ import re
 from statistics import median, stdev
 import sys
 
-ORIGINAL = "7235f46117b46d11222d0162d95fe602c10c90d2"
+ORIGINAL = "3850c0fb7bb1e76729d669172952ab87383b0400"
+HISTORICAL = "7235f46117b46d11222d0162d95fe602c10c90d2"
 DIRECT = {"front", "worker", "launcher", "session", "clipboard"}
 DISPLAY = ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfdesktop", "xfce4-panel")
 REQUIRED = (*DISPLAY, "session", "launcher", "xfconfd", "a11y", "dbus")
@@ -53,7 +54,7 @@ def validate_snapshot(snapshot, n, mode, *, handoff=False):
         require(processes.get("chrome", 0) >= n*2 and processes.get("playwright", 0) >= n, "browser children")
 
 
-def read_run(path):
+def read_run(path, control=ORIGINAL):
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt") as stream:
         rows = [json.loads(line) for line in stream]
@@ -115,7 +116,7 @@ def read_run(path):
             if label in row:
                 part = row[label]
                 require(part["cpu_s"] >= 0 and part["direct_cpu_s"] >= 0 and part["seconds"] > 0, "bad CPU window")
-    require(revisions.get("A") == ORIGINAL and revisions.get("B") != ORIGINAL, "wrong control")
+    require(revisions.get("A") == control and revisions.get("B") != control, "wrong control")
     require("".join(arms[i] for i in range(4)) in ("ABAB", "BABA"), "expected alternating releases")
     return rows, revisions["B"], plan
 
@@ -199,12 +200,12 @@ def values(row):
     return out
 
 
-def collect(paths):
+def collect(paths, control=ORIGINAL):
     all_values = defaultdict(lambda: defaultdict(list))
     seen = set()
     signature = None
     for path in paths:
-        rows, sha, plan = read_run(path)
+        rows, sha, plan = read_run(path, control)
         identity = rows[0]["host_before"]["available_kib"], rows[0]["starts"][0]["cold_ms"]
         require(identity not in seen, "duplicate run")
         seen.add(identity)
@@ -228,11 +229,12 @@ def main():
     parser.add_argument("runs", type=Path, nargs="+", help="one metrics.jsonl or .jsonl.gz per runner")
     parser.add_argument("--csv", action="store_true", help="all metrics, median, p95, sample SD, min and max")
     parser.add_argument("--metric", action="append", help="limit output to named series")
+    parser.add_argument("--control", choices=(ORIGINAL, HISTORICAL), default=ORIGINAL)
     args = parser.parse_args()
-    (revision, plan), data = collect(args.runs)
+    (revision, plan), data = collect(args.runs, args.control)
     if args.metric:
         require(set(args.metric) <= {k[-1] for k in data}, "unsupported or unknown metric")
-    print(f"{len(args.runs)} complete {plan} runs, A={ORIGINAL}, B={revision}, 0 failed samples", file=sys.stderr)
+    print(f"{len(args.runs)} complete {plan} runs, A={args.control}, B={revision}, 0 failed samples", file=sys.stderr)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     if args.csv:
         writer.writerow(["candidate", "count", "mode", "profile", "metric", "arm",

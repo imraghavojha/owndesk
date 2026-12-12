@@ -5,7 +5,7 @@ set -Eeuo pipefail
 if [[ $3 != suite ]]; then export VERIFY_TASK=$3; fi
 export VERIFY_SEED=$4
 first=$5
-base=7235f46117b46d11222d0162d95fe602c10c90d2
+base=$(cd tests/verify && python3 -BS -c 'from report import ORIGINAL; print(ORIGINAL)')
 id
 cat /proc/self/cgroup
 stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"

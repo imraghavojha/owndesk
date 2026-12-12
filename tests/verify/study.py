@@ -71,7 +71,7 @@ log(box.input_value())""")
     return dict(meter.interval(post, end, spent, seconds), pss_kib=end["pss_kib"], actions=120)
 
 
-def summary(path):
+def summary(path, control=ORIGINAL):
     """Print cohort medians only after validating both trial orders."""
     from collections import defaultdict
     import json
@@ -87,7 +87,7 @@ def summary(path):
     revisions = {}
     for r in rows:
         arm, sha = r["arm"], r["revision"]
-        require(revisions.setdefault(arm, sha) == sha and (arm == "A") == (sha == ORIGINAL), "wrong release")
+        require(revisions.setdefault(arm, sha) == sha and (arm == "A") == (sha == control), "wrong release")
         require(r["plan"] == "study" and r["success"] and r["phase"] == "done", "failed study")
         require(r["runner"] == rows[0]["runner"] and len(r["cores"]) == 2 and r["count"] == 1
                 and not r["returning"] and r["idle_s"] == 8 and r["settle_s"] == 6, "configuration changed")
@@ -108,4 +108,5 @@ def summary(path):
 
 if __name__ == "__main__":
     import sys
-    summary(sys.argv[1])
+    from report import HISTORICAL
+    summary(sys.argv[1], HISTORICAL if sys.argv[2:] == ["--historical"] else ORIGINAL)
