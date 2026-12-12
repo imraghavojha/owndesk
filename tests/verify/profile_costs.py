@@ -271,7 +271,14 @@ def wm_costs(lab, stopped):
     xml = Path("config/xfce4/xfconf/xfce-perchannel-xml")
     source = DATA / token(stopped) / xml
     keys, wm = "xfce4-keyboard-shortcuts.xml", "xfwm4.xml"
-    tests = dict(fresh=(), keys=(keys,), wm=(wm,), both=(keys, wm))
+    # Compare initializing only the 14 theme-related properties to initializing the full set.
+    # Hold bindings and the two application defaults constant in this pair.
+    theme_properties = {
+        "theme", "button_layout", "title_alignment", "title_font", "double_click_action", "easy_click",
+        "frame_opacity", "inactive_opacity", "popup_opacity", "borderless_maximize", "titleless_maximize",
+        "show_dock_shadow", "show_frame_shadow", "show_popup_shadow", "use_compositing", "workspace_count",
+    }
+    tests = dict(fresh=(), keys=(keys,), wm=(wm,), theme=(keys, wm), both=(keys, wm))
     result = []
     for case in [*tests, *reversed(tests)]:
         t = lab.new("startup")
@@ -281,6 +288,12 @@ def wm_costs(lab, stopped):
             dest.mkdir(parents=True)
             for filename in tests[case]:
                 shutil.copyfile(source / filename, dest / filename)
+            if case == "theme":
+                tree = ET.parse(dest / wm)
+                general = tree.find("property[@name='general']")
+                general[:] = [p for p in general if p.get("name") in theme_properties]
+                require(len(general) == len(theme_properties), "missing theme setting")
+                tree.write(dest / wm, encoding="UTF-8", xml_declaration=True)
         lab.command(t, "start")
         duration = elapsed(start)
         cost = cpu() - before + (time.process_time() - controller)
