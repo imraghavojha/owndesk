@@ -124,6 +124,10 @@ async def test(lab):
                 verify_desktop(lab.release, t)
                 group = lab.observe(t)
                 item["startup"] = tree(lab, group, started)
+                graphics = str(Path(__file__).with_name("graphics.py"))
+                reply = await lab.ask(session, f"""log(subprocess.check_output(
+                    ['/usr/bin/python3', '-IB', {graphics!r}], text=True, timeout=10))""")
+                item["graphics"] = json.loads(reply)
                 item["guard_ms"] = []
                 for _ in range(10):
                     tick = time.monotonic()
@@ -142,7 +146,12 @@ p.wait_for_function("document.querySelector('input').value == '東京'")""")
             lab.stop(t)
             item["shell_ms"] = cost()
             lab.event(mode, ready_ms=item["ready_ms"], browser_ms=item["browser_ms"])
-    with (RESULTS / "profile.jsonl").open("a") as stream:
+    results = RESULTS / "profile.jsonl"
+    if results.exists():
+        original = json.loads(results.read_text().splitlines()[0])["costs"]
+        for mode in report:
+            require(report[mode]["graphics"] == original[mode]["graphics"], "graphics changed")
+    with results.open("a") as stream:
         print(json.dumps(dict(sha=lab.release.name, costs=report)), file=stream)
 
 
