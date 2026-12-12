@@ -11,6 +11,15 @@ if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
     echo 'Refusing to use an existing account. Start on a fresh VM.' >&2
     exit 1
 fi
+case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile) ;; *) exit 2 ;; esac
+task=${2:-suite}
+seed=${3:-17}
+[[ $seed =~ ^[0-9]{1,9}$ ]]
+case $task in
+    suite) ;;
+    form|calculator|unicode|multi|recovery|office) [[ ${1:-} == gui ]] ;;
+    *) exit 2 ;;
+esac
 desktop=()
 if [[ ${1:-installed} != fast ]]; then
     desktop=(xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar
@@ -46,14 +55,13 @@ revision=$(git rev-parse HEAD)
 checkout=$PWD
 cd /
 "${as_user[@]}" id
-case ${1:-installed} in fast|installed|isolation|profiles|gui|faults|soak|extended|baseline|pair|compare|profile) ;; *) exit 2 ;; esac
 "${as_user[@]}" mkdir -p "$home/.config/systemd/user"
 "${as_user[@]}" tee "$home/.config/systemd/user/verify.service" >/dev/null <<UNIT
 [Service]
 Type=oneshot
 WorkingDirectory=$home/src
 Environment=LANG=C.UTF-8 PATH=/usr/bin:/bin HOME=$home XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
-ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision
+ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision $task $seed
 StandardOutput=append:$home/verify.log
 StandardError=inherit
 UNIT

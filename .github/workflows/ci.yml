@@ -9,10 +9,20 @@ on:
         options: [installed, isolation, profiles, gui, faults, soak, extended, all, baseline, pair, compare, profile]
         default: installed
         required: true
+      task:
+        description: Replay just this GUI task
+        type: choice
+        options: [suite, form, calculator, unicode, multi, recovery, office]
+        default: suite
+      seed:
+        description: First GUI seed
+        type: string
+        default: '17'
 permissions:
   contents: read
 jobs:
   test:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'extended'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -22,24 +32,15 @@ jobs:
           fetch-depth: 0
       - run: tests/verify/ubuntu.sh fast
   installed:
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/cloud/owndesk-verification')
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
         suite: >-
           ${{ fromJSON(
-            (inputs.suite == 'all' || contains(github.event.head_commit.message, '[all]')) && '["installed","isolation","profiles","gui","faults"]' ||
-            inputs.suite && format('["{0}"]', inputs.suite) ||
-            contains(github.event.head_commit.message, '[extended]') && '["extended","faults"]' ||
-            contains(github.event.head_commit.message, '[soak]') && '["soak"]' ||
-            contains(github.event.head_commit.message, '[profile]') && '["profile"]' ||
-            contains(github.event.head_commit.message, '[baseline]') && '["baseline"]' ||
-            contains(github.event.head_commit.message, '[pair]') && '["pair"]' ||
-            contains(github.event.head_commit.message, '[compare]') && '["compare"]' ||
-            contains(github.event.head_commit.message, '[faults]') && '["faults"]' ||
-            contains(github.event.head_commit.message, '[gui]') && '["gui"]' ||
-            contains(github.event.head_commit.message, '[isolation]') && '["isolation"]' ||
-            '["installed"]') }}
+            inputs.suite == 'all' && '["installed","isolation","profiles","gui","faults"]' ||
+            inputs.suite == 'extended' && '["extended","faults"]' ||
+            format('["{0}"]', inputs.suite)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.suite == 'compare' && 120 || (matrix.suite == 'pair' || matrix.suite == 'extended') && 45 || 18 }}
     steps:
@@ -47,7 +48,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: tests/verify/ubuntu.sh ${{ matrix.suite }}
+      - run: tests/verify/ubuntu.sh "$SUITE" "$TASK" "$SEED"
+        env:
+          SUITE: ${{ matrix.suite }}
+          TASK: ${{ inputs.task }}
+          SEED: ${{ inputs.seed }}
       - uses: actions/upload-artifact@v6
         if: always() && matrix.suite != 'installed'
         with:

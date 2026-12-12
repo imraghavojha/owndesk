@@ -2,6 +2,8 @@
 set -euo pipefail
 [[ $(id -un) == odverify && $HOME == /home/odverify && $(git rev-parse HEAD) == "$2" ]]
 [[ $(cat /proc/self/cgroup) == *"/user@$UID.service/"* && ! -e $HOME/.local/share/agent-desktop ]]
+if [[ $3 != suite ]]; then export VERIFY_TASK=$3; fi
+export VERIFY_SEED=$4
 id
 cat /proc/self/cgroup
 stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"

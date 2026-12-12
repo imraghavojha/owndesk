@@ -186,19 +186,29 @@ def main():
     p.add_argument("--events", help="comma-separated minimized replay")
     p.add_argument("--cli", action="store_true", help="also compare the real allocator against a fake manager")
     p.add_argument("--mutations", action="store_true")
+    p.add_argument("--fault", help="replay a named fault in a temporary copy (expects a failure)")
     args = p.parse_args()
     if not 1 <= args.count <= 1_000_000 or not __debug__:
         p.error("positive bounded sequence count and assertions required")
+    if args.fault:
+        from fixture import MUTANTS
+        if args.fault not in MUTANTS:
+            p.error("unknown mutation")
+        args.cli = True
+        if not args.events:
+            args.events = MUTANTS[args.fault][3].replace(" ", ",")
     counts = Counter()
     for seed in range(args.seed, args.seed + args.count):
         events = args.events.split(",") if args.events else generate(seed)
         try:
-            run(events, counts, args.cli)
+            run(events, counts, args.cli, args.fault)
         except AssertionError as exc:
-            minimal = shrink(events, lambda e: failure(e, args.cli) == str(exc))
+            minimal = shrink(events, lambda e: failure(e, args.cli, args.fault) == str(exc))
             print(f"FAIL seed={seed} {exc}\npython3 tests/verify/model.py "
-                  f"{'--cli ' if args.cli else ''}--events {','.join(minimal)}", file=sys.stderr)
+                  f"{'--cli ' if args.cli else ''}{'--fault ' + args.fault + ' ' if args.fault else ''}--events {','.join(minimal)}", file=sys.stderr)
             raise
+    if args.fault:
+        p.error("planted fault survived this replay")
     if args.count >= 100_000 and not args.events:
         for outcome in ("evicted", "rejected", "blocked", "queued", "expired", "cleaned", "timeout", "released"):
             assert counts[outcome] > 0, outcome
