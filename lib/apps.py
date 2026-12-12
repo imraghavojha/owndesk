@@ -220,6 +220,7 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
     classes = None
     deadline = time.monotonic() + timeout
     previous = None
+    first = True
     while time.monotonic() < deadline:
         rows = [row for row in app_windows() if not new_only or row[0] not in before]
         candidates = [row for row in rows if row[2].isdigit() and launched_process(int(row[2]), pid)]
@@ -245,7 +246,8 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
             previous = None
         # Recheck a single candidate promptly. Keep the slower path for
         # missing and ambiguous windows while complex applications load.
-        time.sleep(.05 if previous is not None else .15)
+        time.sleep(.05 if previous is not None else .10 if first else .15)
+        first = False
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 
