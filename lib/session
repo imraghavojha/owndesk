@@ -132,7 +132,10 @@ start_session() {
     touch -- "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
-    Xtigervnc "$DISPLAY" -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
+    # Let glibc return temporary heap allocations after X initialization.
+    # Scope glibc's threshold to the X server, preserving any operator override.
+    MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" \
+        -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
