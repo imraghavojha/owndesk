@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation]
+        options: [installed, isolation, profiles]
         default: installed
         required: true
 permissions:
@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.suite) || '["installed","isolation"]') }}
+        suite: ${{ fromJSON(github.event_name == 'workflow_dispatch' && format('["{0}"]', inputs.suite) || '["installed","isolation","profiles"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:

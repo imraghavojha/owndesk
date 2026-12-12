@@ -16,7 +16,7 @@ case $1 in
         tests/run.sh
 
         ;;
-    installed|isolation)
+    installed|isolation|profiles)
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
         ./install.sh
