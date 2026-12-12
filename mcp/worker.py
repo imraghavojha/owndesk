@@ -20,8 +20,6 @@ from pathlib import Path
 from tempfile import TemporaryFile
 from weakref import WeakSet
 
-from PIL import Image
-
 namespace = {}
 MAX_OUTPUT = 40_000
 images = []
@@ -54,6 +52,7 @@ def png(img):
 
 
 def display(img):
+    from PIL import Image
     if isinstance(img, Image.Image):
         img = png(img)
     if not isinstance(img, bytes) or not img.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -197,7 +196,11 @@ def check_display():
 
 
 def desktop_x11():
+    global bound_client
     check_display()
+    if bound_client is None:
+        from Xlib.display import Display
+        bound_client = Display(bound_display)
     return bound_client
 
 
@@ -438,49 +441,81 @@ def run_code(code):
     return {"text": text, "images": attached, "error": failed}
 
 
+def grab(imageFilename=None, region=None):
+    # PyScreeze's scrot path writes a temporary file in the agent's current directory.
+    from PIL import ImageGrab
+    box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
+    check_display()
+    img = ImageGrab.grab(bbox=box, xdisplay=bound_display)
+    if imageFilename:
+        img.save(imageFilename)
+    return img
+
+
+def pixel(x, y):
+    from Xlib import X
+    from pyscreeze import RGB
+
+    # Our 24-bit TrueColor root stores 0xRRGGBB. Read only the requested pixel.
+    root = desktop_x11().screen().root
+    byteorder = "little" if root.display.info.image_byte_order == X.LSBFirst else "big"
+    size = root.get_geometry()
+    # Preserve Pillow's negative indexing, float truncation and bounds checks.
+    x = range(size.width)[int(x) if isinstance(x, float) else x]
+    y = range(size.height)[int(y) if isinstance(y, float) else y]
+    data = root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffff).data
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    rgb = int.from_bytes(data, byteorder)
+    return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
+
+
+def input_modules():
+    # Window lists and Playwright don't need Tk, MouseInfo or Pillow. Defer
+    # the actual modules, including explicit imports and writable attributes.
+    from importlib import util
+    from importlib.machinery import SourceFileLoader
+
+    class Input(SourceFileLoader):
+        def exec_module(self, module):
+            global bound_client
+            # PyAutoGUI constructs a persistent X connection at import. Bind
+            # it to this worker even if earlier code changed the environment.
+            keys = dict(DISPLAY=bound_display, XAUTHORITY=bound_authority)
+            saved = {key: os.environ.get(key) for key in keys}
+            try:
+                os.environ.update(keys)
+                super().exec_module(module)
+            finally:
+                for key, value in saved.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+            module.screenshot, module.pixel = grab, pixel
+            if self.name == "pyautogui":
+                if bound_client is not None:
+                    bound_client.close()
+                bound_client = module.platformModule._display
+
+    for name in ("pyscreeze", "pyautogui"):
+        spec = util.find_spec(name)
+        spec.loader = util.LazyLoader(Input(name, spec.origin))
+        module = util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules["pyautogui"]
+
+
 def initialize_namespace():
-    global initialized, bound_client
+    global initialized
     if not initialized:
-        import pyautogui
-        import pyscreeze
-        from PIL import ImageGrab
-
-        def grab(imageFilename=None, region=None):
-            # PyScreeze runs scrot and leaves a temporary file in the agent's working directory.
-            box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
-            check_display()
-            img = ImageGrab.grab(bbox=box, xdisplay=bound_display)
-            if imageFilename:
-                img.save(imageFilename)
-            return img
-
-        pyscreeze.screenshot = pyautogui.screenshot = grab
-
-        # Use the same X client as PyAutoGUI input. Our 24-bit TrueColor root
-        # stores 0xRRGGBB. A one-pixel read should not copy the entire display.
-        from Xlib import X
-        bound_client = pyautogui.platformModule._display
-        root = bound_client.screen().root
-        byteorder = "little" if root.display.info.image_byte_order == X.LSBFirst else "big"
-
-        def pixel(x, y):
-            check_display()
-            size = root.get_geometry()
-            # Preserve Pillow's negative indexing, float truncation and bounds checks.
-            x = range(size.width)[int(x) if isinstance(x, float) else x]
-            y = range(size.height)[int(y) if isinstance(y, float) else y]
-            data = root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffff).data
-            # python3-xlib's String8 returns str when this byte sequence is valid UTF-8.
-            if isinstance(data, str):
-                data = data.encode("utf-8")
-            rgb = int.from_bytes(data, byteorder)
-            return pyscreeze.RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
-
-        pyscreeze.pixel = pyautogui.pixel = pixel
+        pyautogui = input_modules()
 
         previous_frame = None
 
         def view(wait=0.5, change_timeout=0):
+            from PIL import Image
             nonlocal previous_frame
             time.sleep(wait)
             deadline = time.monotonic() + change_timeout
@@ -491,7 +526,7 @@ def initialize_namespace():
                 with Image.open(BytesIO(previous_frame)) as old:
                     previous = old.mode, old.size, old.tobytes()
             while True:
-                img = pyautogui.screenshot()
+                img = grab()
                 remaining = deadline - time.monotonic()
                 if remaining <= 0 or previous is None or (img.mode, img.size, img.tobytes()) != previous:
                     previous_frame = png(img)
@@ -509,7 +544,7 @@ def initialize_namespace():
 
         namespace.update(
             __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
-            log=print, screenshot=pyautogui.screenshot, display=display,
+            log=print, screenshot=grab, display=display,
             launch=launch, view=view, paste_text=paste_text,
             browser=browser, windows=windows, ui=ui,
         )

@@ -261,6 +261,27 @@ log('sampled')""")
         await asyncio.sleep(.02)
     assert gone(pid) and lock_free()
 
+    # First use can come from a function, an explicit import or an attribute assignment.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        block, = await call(session, """import sys
+log(windows(), 'tkinter' in sys.modules, 'PIL.Image' in sys.modules)
+def color():
+    return pyautogui.pixel(13, 17)
+""")
+        assert block.text.strip() == "No app windows. False False"
+        block, = await call(session, """import os
+os.environ["XAUTHORITY"] = "/unassigned"
+pyautogui.PAUSE = 0.0123
+log(color())
+""", error=True)
+        assert "private desktop display is unavailable" in block.text
+        block, = await call(session, """import pyautogui as input_module, pyscreeze
+assert input_module is pyautogui and input_module.PAUSE == 0.0123
+assert input_module.screenshot is screenshot is pyscreeze.screenshot
+assert color() == screenshot().getpixel((13, 17)) == pyscreeze.pixel(13, 17)
+log(windows())""")
+        assert block.text == "No app windows.\n"
+
     # A call past the deadline kills the worker group and keeps the desktop.
     async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="4") as session:
         block, = await call(session, "import os, subprocess; value = 1; pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
