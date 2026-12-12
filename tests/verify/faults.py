@@ -159,7 +159,7 @@ async def destination(lab):
 
 async def stale(lab):
     t = lab.new("stale")
-    lab.command(t, "start")
+    old = dict(item.split("=", 1) for item in lab.command(t, "_env").split("\0") if item)
     root = runtime(t)
     previous = (root / "lease").stat()
     display = (root / "display").read_text().splitlines()[0]
@@ -179,6 +179,22 @@ async def stale(lab):
         require(not os.path.samestat(os.fstat(file.fileno()), lock.stat()), "stale X lock survived")
     lab.command(t, "_guard", status=4, AGENT_DESKTOP_EXPECTED_LEASE=f"{previous.st_dev}:{previous.st_ino}",
                 AGENT_DESKTOP_EXPECTED_DISPLAY=display)
+    async with lab.connect(t) as session:
+        # Run exactly the late cleanup an interrupted front would issue.
+        # The display number and authority path both belong to a new session now.
+        await lab.ask(session, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown()")
+        release = lab.release / "mcp/worker.py"
+        subprocess.run([lab.release / "mcp/.venv/bin/python", "-B", release, "release"], env=old,
+                       capture_output=True, timeout=5, check=True)
+        held = await lab.ask(session, """from Xlib.display import Display
+from Xlib import X
+conn = Display()
+log(any(conn.query_keymap()), bool(conn.screen().root.query_pointer().mask & X.Button1Mask))
+conn.close()
+pyautogui.mouseUp()
+pyautogui.keyUp('ctrl')""")
+        lab.event("stale-cleanup", preserved=int(held == "True True"))
+        require(held == "True True", "old cleanup released input on a restarted display")
     lab.stop(t)
 
 
