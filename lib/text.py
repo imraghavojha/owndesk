@@ -45,16 +45,12 @@ def clipboard_owner():
         close_display(display)
 
 
-def gtk_clipboard():
+def save_clipboard():
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, Gtk
-    return Gdk, Gtk, Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-
-
-def save_clipboard():
-    _, _, clipboard = gtk_clipboard()
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
     found, targets = clipboard.wait_for_targets()
     if not found:
         raise RuntimeError("Could not read the previous clipboard targets.")
@@ -70,13 +66,17 @@ def save_clipboard():
 
 
 def hold_clipboard(entries):
-    _, Gtk, _ = gtk_clipboard()
-    # GTK handles selection negotiation and large payloads. GI omits the setter
-    # that accepts arbitrary targets, so bind this part of GTK's C API directly.
+    # Keep GTK's selection negotiation and large transfers. This owner
+    # lives until the next copy, so use its existing GTK bindings throughout.
     class Target(C.Structure):
         _fields_ = [("target", C.c_char_p), ("flags", C.c_uint), ("info", C.c_uint)]
 
     gtk, gdk = C.CDLL("libgtk-3.so.0"), C.CDLL("libgdk-3.so.0")
+    init = bind(gtk, "gtk_init_check", C.c_int, C.c_void_p, C.c_void_p)
+    if not init(None, None):
+        raise RuntimeError("Could not open the desktop display.")
+    run = bind(gtk, "gtk_main", None)
+    quit_loop = bind(gtk, "gtk_main_quit", None)
     atom = bind(gdk, "gdk_atom_intern", C.c_void_p, C.c_char_p, C.c_int)
     get_clipboard = bind(gtk, "gtk_clipboard_get", C.c_void_p, C.c_void_p)
     data_set = bind(gtk, "gtk_selection_data_set", None, C.c_void_p, C.c_void_p,
@@ -93,13 +93,13 @@ def hold_clipboard(entries):
 
     @clear_cb
     def clear(_clipboard, _user_data):
-        Gtk.main_quit()
+        quit_loop()
 
     targets = (Target * len(entries))(*(Target(name.encode(), 0, i) for i, (name, *_data) in enumerate(entries)))
     if not set_targets(get_clipboard(atom(b"CLIPBOARD", False)), targets, len(entries), get_data, clear, None):
         raise RuntimeError("Could not restore the previous clipboard.")
     print("ready", flush=True)
-    Gtk.main()
+    run()
 
 
 def restore_clipboard(entries):
