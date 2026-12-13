@@ -272,7 +272,8 @@ log('sampled')""")
         await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
         assert held() == (True, True)
         env = dict(os.environ, XDG_RUNTIME_DIR=str(tmp / "xdg"), AGENT_DESKTOP_LEASE_ID=old)
-        subprocess.run([sys.executable, "-B", tmp / "mcp/worker.py", "release"], env=env, timeout=5, check=True)
+        subprocess.run([sys.executable, "-B", tmp / "mcp/worker.py", "release"],
+                       input=b"{}", env=env, timeout=5, check=True)
         assert held() == (True, True), "stale cleanup changed new desktop input"
         await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
         assert held() == (False, False)
@@ -336,9 +337,12 @@ log('sampled')""")
         async with client(server, "protocol-test", HOME=str(tmp)) as spare:
             await call(spare, "import os; os._exit(3)", error=True)
         assert held() == (True, True), "failed reader released another worker's gesture"
+        original = observer.query_keymap(), observer.screen().root.query_pointer().mask
         async with client(server, "protocol-test", HOME=str(tmp)) as spare:
             await call(spare, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(button='right')")
-        assert held() == (True, True), "release of a second gesture interrupted the first"
+            assert observer.screen().root.query_pointer().mask & X.Button3Mask
+        assert original == (observer.query_keymap(), observer.screen().root.query_pointer().mask), (
+            "wrong gesture after second client exit")
         await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
     assert held() == (False, False)
 

@@ -39,6 +39,7 @@ if "XDG_CONFIG_HOME" in os.environ:
     chrome_profile = Path(os.environ["XDG_CONFIG_HOME"]).parent / "chrome"
 playwright = chrome = page = None
 crashed_pages = WeakSet()
+owned = set()
 
 
 class DesktopChromeError(RuntimeError):
@@ -403,29 +404,28 @@ def checked(result):
 
 
 def run_batch(code, send):
+    global owned
     try:
         # The first guarded batch moves this worker into the desktop's cgroup.
         result = desktop_command("_guard", *(() if initialized else (str(os.getpid()),)))
         if result.returncode == 4:
             return {"stale": True}
         checked(result)
-        send({"started": True})
         with lease_path.open("rb") as lease_file:
             try:
                 initialize_namespace()
-                before = input_state()
+                # Preserve unfinished gestures from a different client, even
+                # if this call fails or the worker dies halfway through input.
+                keep = (input_state() or set()) - owned
+                send({"started": True, "recovery": {"keep": sorted(keep)}})
                 reply = run_code(code)
                 if reply["error"]:
-                    # Code that failed midway may have left a key or button held down.
                     with suppress(Exception):
-                        release_input()
-                # A read-only batch must not claim a different client's
-                # unfinished gesture. Only the boolean goes to the supervisor.
+                        release_input(keep=keep)
                 after = input_state()
-                if after is None:
-                    reply["held"] = True  # Lost the observation. Attempt guarded recovery.
-                elif not after or after != before:
-                    reply["held"] = bool(after)
+                if after is not None:
+                    owned = after - keep
+                    reply["recovery"] = {"only": sorted(owned)} if owned else None
                 return reply
             finally:
                 os.utime(lease_file.fileno(), None)
@@ -590,20 +590,25 @@ def initialize_namespace():
         initialized = True
 
 
+def held_inputs(connection):
+    # X keycodes start at 8. Buttons 1–3 have distinct codes below that range.
+    from Xlib import X
+    buttons = connection.screen().root.query_pointer().mask
+    down = {i for i, flag in enumerate((X.Button1Mask, X.Button2Mask, X.Button3Mask), 1) if buttons & flag}
+    for index, bits in enumerate(connection.query_keymap()):
+        if bits:
+            down.update(index * 8 + bit for bit in range(8) if bits >> bit & 1)
+    return down
+
+
 def input_state():
-    # A script can also send input through a subprocess or close its X
-    # connection. If we cannot observe the display, err on the side of cleanup.
+    # A failed script can close the worker's own X connection.
     with suppress(Exception):
-        from Xlib import X
-        client = desktop_x11()
-        down = client.screen().root.query_pointer().mask
-        buttons = down & (X.Button1Mask | X.Button2Mask | X.Button3Mask)
-        keys = client.query_keymap()
-        return (buttons, keys) if buttons or any(keys) else ()
+        return held_inputs(desktop_x11())
     return None
 
 
-def release_input():
+def release_input(*, keep=(), only=None):
     """Release the keys and mouse buttons a stopped batch left held down."""
     from Xlib import X
     from Xlib.display import Display
@@ -630,14 +635,11 @@ def release_input():
             return
         if f"{current.st_dev}:{current.st_ino}" != lease:
             return
-        for index, bits in enumerate(connection.query_keymap()):
-            for bit in range(8):
-                if bits >> bit & 1:
-                    fake_input(connection, X.KeyRelease, index * 8 + bit)
-        held = connection.screen().root.query_pointer().mask
-        for button, mask in enumerate((X.Button1Mask, X.Button2Mask, X.Button3Mask), 1):
-            if held & mask:
-                fake_input(connection, X.ButtonRelease, button)
+        down = held_inputs(connection).difference(keep)
+        if only is not None:
+            down.intersection_update(only)
+        for code in sorted(down, reverse=True):
+            fake_input(connection, X.KeyRelease if code >= 8 else X.ButtonRelease, code)
         connection.sync()
 
 
@@ -646,7 +648,7 @@ def main():
         # Cancellation can race the guard or its acknowledgement. The front
         # still holds the batch lock, so recheck control before sending X events.
         if desktop_command("_guard", timeout=3).returncode == 0:
-            release_input()
+            release_input(**json.load(sys.stdin))
         return
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
