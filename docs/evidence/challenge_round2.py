@@ -104,7 +104,7 @@ def challenge_grades():
 
         assert parse(body.splitlines()) == 0
         reject(parse, body.partition("Graded tasks ")[0], "missing task round")
-        reject(parse, body.replace("release e99abd9", "release 7235f46", 1), "release mismatch")
+        reject(parse, body.replace(f"release {round2.CANDIDATE[:7]}", "release 0000000", 1), "release mismatch")
         reject(parse, body.replace("actions=704", "actions=703", 1), "inconsistent grader total")
         reject(parse, body.replace("SAFE form ms=", "SAFE office ms=", 1), "missing GUI task")
     for suite, good, bad, reason in [
