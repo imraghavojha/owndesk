@@ -13,6 +13,21 @@ from runtime import ctl, verify_desktop
 from tasks import catalog, grade
 
 
+# Branch-only one-factor screen. Full installed launch and compatibility
+# comparisons are required separately before considering any option.
+PAINT = {
+    "control": [],
+    "raster1": ["--num-raster-threads=1"],
+    "raster2": ["--num-raster-threads=2"],
+    "size": ["--js-flags=--optimize-for-size"],
+    "saver": ["--js-flags=--memory-saver-mode"],
+    "growth": ["--js-flags=--heap-growing-percent=15"],
+    "small": ["--js-flags=--max-semi-space-size=1"],
+    "medium": ["--js-flags=--max-semi-space-size=4"],
+}
+PLANS["study"] = ((1,), 10, 0)
+
+
 def counters(group):
     psi = (group / "memory.pressure").read_text().splitlines()
     def limit(key):
@@ -151,6 +166,11 @@ async def workload(lab, row, threads, url, records):
             connection = lab.connect(t, desktop_scope=plan == "budget", AGENT_DESKTOP_MAX=str(n))
             session = await stack.enter_async_context(connection)
             sessions.append(session)
+            if plan == "study":
+                opts = PAINT[row["trial"]] + ["about:blank"]
+                info = await lab.ask(session, f"log(launch('chrome', *{opts!r}))")
+                require("chrome" in info.lower() and "[focused]" in info, "wrong browser")
+                row["manual_ms"] = elapsed(first)
             path = HOME / "Downloads" / f"{t}-{previous}.csv"
             require(not path.exists(), "old download")
             tabs = await open_tabs(lab, session, url, i, path, previous)
@@ -246,25 +266,32 @@ log('ok' if not crashes and len(ctx.pages) == 3 else 'lost')
 async def test(lab):
     revision, arm, repeat, plan = sys.argv[2:6]
     runner = environment()
+    if plan == "study":
+        trials = list(PAINT) if arm == "B" else ["control"]
+        if int(repeat) >= 2:
+            trials.reverse()
+    else:
+        trials = [None]
     for n in PLANS[plan][0]:
-        threads = [lab.new("web") for _ in range(n)]
-        with catalog.shop() as (url, records):
-            for returning in (False, True) if plan == "web" else (False,):
-                row = dict(revision=revision, arm=arm, repeat=int(repeat), plan=plan, count=n,
-                           returning=returning, runner=runner, success=False)
-                start = time.monotonic()
-                initial = meter.cpu()
-                try:
-                    await workload(lab, row, threads, url, records)
-                    row["success"] = True
-                except BaseException as exc:
-                    from lab import leaves
-                    row["failures"] = [type(e).__name__ for e in leaves(exc)]
-                    raise
-                finally:
-                    row.update(lifecycle_cpu_s=meter.cpu()-initial, elapsed_ms=elapsed(start))
-                    with (RESULTS / "browser.jsonl").open("a") as log:
-                        print(json.dumps(row, separators=(",", ":")), file=log)
+        for trial in trials:
+            threads = [lab.new("web") for _ in range(n)]
+            with catalog.shop() as (url, records):
+                for returning in (False, True) if plan == "web" else (False,):
+                    row = dict(revision=revision, arm=arm, repeat=int(repeat), plan=plan, count=n,
+                               trial=trial, returning=returning, runner=runner, success=False)
+                    start = time.monotonic()
+                    initial = meter.cpu()
+                    try:
+                        await workload(lab, row, threads, url, records)
+                        row["success"] = True
+                    except BaseException as exc:
+                        from lab import leaves
+                        row["failures"] = [type(e).__name__ for e in leaves(exc)]
+                        raise
+                    finally:
+                        row.update(lifecycle_cpu_s=meter.cpu()-initial, elapsed_ms=elapsed(start))
+                        with (RESULTS / "browser.jsonl").open("a") as log:
+                            print(json.dumps(row, separators=(",", ":")), file=log)
 
 
 if __name__ == "__main__":

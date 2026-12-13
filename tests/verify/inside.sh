@@ -87,7 +87,7 @@ measure() {
             continue
         fi
         local driver=bench
-        case $plan in web|pressure|reclaim|budget|endurance) driver=browser ;; esac
+        case $plan in web|pressure|reclaim|budget|endurance|study) driver=browser ;; esac
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
@@ -100,7 +100,7 @@ measure() {
     elif [[ $plan == web || $plan == pressure || $plan == reclaim || $plan == budget || $plan == endurance ]]; then
         python3 -B tests/verify/browser_report.py "$HOME/results/browser.jsonl" > "$HOME/results/browser.csv"
     elif [[ $plan == study ]]; then
-        python3 -B tests/verify/study.py "$HOME/results/metrics.jsonl"
+        [[ $(wc -l < "$HOME/results/browser.jsonl") == 18 ]]
     elif [[ $plan == agents ]]; then
         "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py --report "$HOME/results/agents.jsonl"
     fi
