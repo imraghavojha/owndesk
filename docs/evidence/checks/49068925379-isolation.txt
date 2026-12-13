@@ -1,0 +1,51 @@
+run 49068925379 job 150937696810 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1018-aws, 2 CPUs
+SAFE grid ms=3.879 count=1
+SAFE auth-read ms=16277.865
+SAFE auth-read ms=16343.899
+SAFE browsers-ok ms=16352.777 count=1 reads=2
+SAFE grid-ok ms=17099.881 count=1 inputs=4
+SAFE grid ms=17100.311 count=2
+SAFE kill-worker ms=18756.413
+SAFE dialogs ms=19224.026
+SAFE file-manager-ok ms=20053.626
+SAFE auth-read ms=21802.271
+SAFE auth-read ms=21937.357
+SAFE auth-read ms=22001.624
+SAFE auth-read ms=22083.618
+SAFE browsers-ok ms=22092.217 count=2 reads=4
+SAFE grid-ok ms=23120.009 count=2 inputs=8
+SAFE grid ms=23120.391 count=4
+SAFE auth-read ms=29471.533
+SAFE auth-read ms=29599.385
+SAFE auth-read ms=29733.841
+SAFE auth-read ms=29844.445
+SAFE auth-read ms=29910.967
+SAFE auth-read ms=29986.294
+SAFE auth-read ms=30059.507
+SAFE auth-read ms=30138.601
+SAFE browsers-ok ms=30147.427 count=4 reads=8
+SAFE grid-ok ms=31819.021 count=4 inputs=16
+SAFE grid ms=31819.723 count=8
+SAFE auth-read ms=46377.267
+SAFE auth-read ms=47165.158
+SAFE auth-read ms=47772.239
+SAFE auth-read ms=48167.947
+SAFE auth-read ms=48296.949
+SAFE auth-read ms=48402.481
+SAFE auth-read ms=48501.217
+SAFE auth-read ms=48601.768
+SAFE auth-read ms=48661.875
+SAFE auth-read ms=48737.711
+SAFE auth-read ms=48809.811
+SAFE auth-read ms=48883.18
+SAFE auth-read ms=48952.201
+SAFE auth-read ms=49025.588
+SAFE auth-read ms=49100.103
+SAFE auth-read ms=49173.77
+SAFE browsers-ok ms=49182.42 count=8 reads=16
+SAFE grid-ok ms=51949.169 count=8 inputs=32
+SAFE queue-ok ms=56038.269 total_ms=716.218 after_stop_ms=504.21
+PASS isolation calls=119 images=15
+PASS installed suite, 1 checks, no skips

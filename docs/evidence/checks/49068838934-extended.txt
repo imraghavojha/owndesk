@@ -1,0 +1,180 @@
+run 49068838934 job 150937416115 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 4 CPUs
+SAFE auth-read ms=7857.146
+PASS upgrade calls=2 images=0
+PASS installed suite, 1 checks, no skips
+PASS simulation sequences=100000 first_seed=0 {'admitted': 512, 'attached': 184807, 'blocked': 39039, 'cleaned': 8306, 'clock': 667025, 'detached': 185974, 'evicted': 34368, 'expired': 3282, 'finish': 19619, 'full': 52341, 'lost-viewer': 19285, 'new': 290277, 'noop': 1625824, 'queued': 55882, 'reattached': 4154, 'rejected': 87040, 'released': 19622, 'restarted': 46350, 'retained': 78485, 'reuse': 347208, 'running': 95278, 'stopped': 67362, 'taken': 133581, 'timeout': 19763}
+PASS CLI differential sequences=200 first_seed=0 {'admitted': 2, 'attached': 355, 'blocked': 68, 'cleaned': 13, 'clock': 1274, 'detached': 385, 'evicted': 69, 'expired': 7, 'finish': 44, 'full': 114, 'lost-viewer': 42, 'new': 574, 'noop': 3266, 'queued': 135, 'reattached': 8, 'rejected': 157, 'released': 49, 'restarted': 96, 'retained': 176, 'reuse': 685, 'running': 207, 'stopped': 136, 'taken': 266, 'timeout': 47}
+REJECTED overbook 0start,1start,2wait (mismatch wait: expected 124, got 0)
+REJECTED take-connected 0start,0attach,+61,1start,2start (mismatch start: expected 1, got 0)
+REJECTED forget-disconnected-human 0start,0take,0disconnect,+1800,0reap (mismatch reap: occupancy)
+REJECTED accept-stale 1start,1stale (mismatch stale: expected 4, got 0)
+REJECTED reap-batch 2start,2begin,+1800,2reap (mismatch reap: occupancy)
+PASS installed suite, 2 checks, no skips
+PASS installed suite, 15 checks, no skips
+SAFE grid ms=3.697 count=1
+SAFE auth-read ms=1943.965
+SAFE auth-read ms=2005.281
+SAFE browsers-ok ms=2013.348 count=1 reads=2
+SAFE grid-ok ms=2760.579 count=1 inputs=4
+SAFE grid ms=2761.249 count=2
+SAFE kill-worker ms=4315.521
+SAFE dialogs ms=4764.94
+SAFE file-manager-ok ms=5595.256
+SAFE auth-read ms=6908.857
+SAFE auth-read ms=7023.631
+SAFE auth-read ms=7099.12
+SAFE auth-read ms=7180.48
+SAFE browsers-ok ms=7188.967 count=2 reads=4
+SAFE grid-ok ms=8212.543 count=2 inputs=8
+SAFE grid ms=8213.641 count=4
+SAFE auth-read ms=13238.45
+SAFE auth-read ms=13366.162
+SAFE auth-read ms=13485.281
+SAFE auth-read ms=13604.969
+SAFE auth-read ms=13677.986
+SAFE auth-read ms=13762.067
+SAFE auth-read ms=13854.042
+SAFE auth-read ms=13938.95
+SAFE browsers-ok ms=13947.282 count=4 reads=8
+SAFE grid-ok ms=15540.055 count=4 inputs=16
+SAFE grid ms=15540.928 count=8
+SAFE auth-read ms=26099.142
+SAFE auth-read ms=26526.074
+SAFE auth-read ms=27470.792
+SAFE auth-read ms=28035.654
+SAFE auth-read ms=28556.237
+SAFE auth-read ms=28749.396
+SAFE auth-read ms=28926.961
+SAFE auth-read ms=29029.341
+SAFE auth-read ms=29084.406
+SAFE auth-read ms=29150.029
+SAFE auth-read ms=29215.585
+SAFE auth-read ms=29281.579
+SAFE auth-read ms=29347.734
+SAFE auth-read ms=29416.172
+SAFE auth-read ms=29482.963
+SAFE auth-read ms=29552.196
+SAFE browsers-ok ms=29560.307 count=8 reads=16
+SAFE grid-ok ms=32521.173 count=8 inputs=32
+SAFE queue-ok ms=36479.248 total_ms=725.821 after_stop_ms=504.008
+PASS isolation calls=119 images=15
+PASS installed suite, 1 checks, no skips
+SAFE mcp-memory ms=5810.736 worker=0 browser=1 start_kib=757 end_kib=813 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=5812.395 worker=1 browser=1 start_kib=40053 end_kib=40065 start_fds=19 end_fds=19 frames=38
+SAFE mcp-memory ms=5819.982 worker=0 browser=1 start_kib=751 end_kib=752 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=5821.366 worker=1 browser=1 start_kib=40073 end_kib=40090 start_fds=19 end_fds=19 frames=38
+SAFE cycle-ok ms=6783.906 cycle=0 keys=266 fds=7 tracked=72
+SAFE cycle-ok ms=10220.231 cycle=1 keys=532 fds=7 tracked=34
+SAFE cycle-ok ms=12938.396 cycle=2 keys=798 fds=7 tracked=34
+SAFE cycle-ok ms=16116.103 cycle=3 keys=1064 fds=7 tracked=34
+SAFE cycle-ok ms=21110.801 cycle=4 keys=1330 fds=7 tracked=64
+SAFE cycle-ok ms=23861.552 cycle=5 keys=1596 fds=7 tracked=34
+SAFE cycle-ok ms=27082.624 cycle=6 keys=1862 fds=7 tracked=34
+SAFE cycle-ok ms=30626.981 cycle=7 keys=2128 fds=7 tracked=34
+SAFE cycle-ok ms=35050.621 cycle=8 keys=2394 fds=7 tracked=63
+SAFE cycle-ok ms=38271.792 cycle=9 keys=2660 fds=7 tracked=34
+SAFE cycle-ok ms=41922.898 cycle=10 keys=2942 fds=7 tracked=34
+SAFE mcp-memory ms=45592.591 worker=0 browser=0 start_kib=743 end_kib=743 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=45594.174 worker=1 browser=0 start_kib=28479 end_kib=28491 start_fds=13 end_fds=13 frames=38
+SAFE mcp-memory ms=45601.116 worker=0 browser=0 start_kib=750 end_kib=751 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=45602.135 worker=1 browser=0 start_kib=28401 end_kib=28415 start_fds=13 end_fds=13 frames=38
+SAFE cycle-ok ms=46004.482 cycle=11 keys=3224 fds=7 tracked=34
+SAFE first-paste ms=48426.808 cycle=0 index=1 correct=1 duration=1412.991
+SAFE first-paste ms=48814.553 cycle=0 index=0 correct=1 duration=1779.613
+SAFE first-paste ms=51583.654 cycle=1 index=0 correct=1 duration=1461.583
+SAFE first-paste ms=51968.046 cycle=1 index=1 correct=1 duration=1814.56
+SAFE first-paste ms=54789.283 cycle=2 index=1 correct=1 duration=1493.826
+SAFE first-paste ms=55166.615 cycle=2 index=0 correct=1 duration=1888.223
+SAFE first-paste ms=57997.016 cycle=3 index=0 correct=1 duration=1498.467
+SAFE first-paste ms=58009.015 cycle=3 index=1 correct=1 duration=1541.995
+SAFE first-paste ms=61150.619 cycle=4 index=0 correct=1 duration=1533.793
+SAFE first-paste ms=61523.473 cycle=4 index=1 correct=1 duration=1880.153
+SAFE first-paste ms=64194.469 cycle=5 index=1 correct=1 duration=1447.037
+SAFE first-paste ms=64535.625 cycle=5 index=0 correct=1 duration=1710.501
+PASS soak calls=268 images=152
+PASS installed suite, 1 checks, no skips
+SAFE form ms=4.611 seed=17
+SAFE form-ok ms=1828.471 actions=8 calls=2 task_ms=1526.633
+SAFE calculator ms=2026.847 seed=17
+SAFE calculator-ok ms=4116.339 actions=7 calls=4 task_ms=1845.827
+SAFE unicode ms=4529.894 seed=17
+SAFE unicode-ok ms=11941.988 actions=238 calls=11 task_ms=7220.506
+SAFE multi ms=12037.701 seed=17
+SAFE multi-ok ms=14672.653 actions=20 calls=6 task_ms=2331.952
+SAFE recovery ms=15092.812 seed=17
+SAFE recovery-ok ms=22847.203 actions=238 calls=13 task_ms=7564.347
+SAFE office ms=23101.443 seed=17
+SAFE calc-initial ms=25683.919 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=37344.681
+SAFE toolbar ms=37652.962 target=1 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=37787.517
+SAFE office-ok ms=39144.02 actions=193 calls=31 task_ms=15630.872
+SAFE form ms=39618.785 seed=18
+SAFE form-ok ms=41392.993 actions=8 calls=2 task_ms=1475.053
+SAFE calculator ms=41589.389 seed=18
+SAFE calculator-ok ms=43683.906 actions=7 calls=4 task_ms=1850.526
+SAFE unicode ms=44092.873 seed=18
+SAFE unicode-ok ms=51500.787 actions=238 calls=11 task_ms=7225.786
+SAFE multi ms=51600.792 seed=18
+SAFE multi-ok ms=54165.474 actions=20 calls=6 task_ms=2273.637
+SAFE recovery ms=54607.2 seed=18
+SAFE recovery-ok ms=62300.993 actions=238 calls=13 task_ms=7504.042
+SAFE office ms=62616.083 seed=18
+SAFE calc-initial ms=65103.101 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=76771.163
+SAFE toolbar ms=77105.378 target=1 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=77245.111
+SAFE office-ok ms=78599.84 actions=193 calls=31 task_ms=15576.926
+SAFE form ms=78632.625 seed=19
+SAFE form-ok ms=80492.85 actions=8 calls=2 task_ms=1559.803
+SAFE calculator ms=80689.786 seed=19
+SAFE calculator-ok ms=82793.795 actions=7 calls=4 task_ms=1852.262
+SAFE unicode ms=83193.005 seed=19
+SAFE unicode-ok ms=90626.964 actions=238 calls=11 task_ms=7246.196
+SAFE multi ms=90701.275 seed=19
+SAFE multi-ok ms=93292.032 actions=20 calls=6 task_ms=2298.302
+SAFE recovery ms=93721.199 seed=19
+SAFE recovery-ok ms=101448.674 actions=238 calls=13 task_ms=7535.322
+SAFE office ms=101730.336 seed=19
+SAFE calc-initial ms=104193.993 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=115863.426
+SAFE toolbar ms=116204.643 target=1 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=116357.31
+SAFE office-ok ms=117700.178 actions=193 calls=31 task_ms=15619.974
+SAFE form ms=117747.308 seed=20
+SAFE form-ok ms=119542.839 actions=8 calls=2 task_ms=1495.37
+SAFE calculator ms=119736.564 seed=20
+SAFE calculator-ok ms=121823.9 actions=7 calls=4 task_ms=1839.622
+SAFE unicode ms=122239.277 seed=20
+SAFE unicode-ok ms=129679.206 actions=238 calls=11 task_ms=7247.053
+SAFE multi ms=129747.639 seed=20
+SAFE multi-ok ms=132353.063 actions=20 calls=6 task_ms=2304.323
+SAFE recovery ms=132773.041 seed=20
+SAFE recovery-ok ms=140496.412 actions=238 calls=13 task_ms=7530.495
+SAFE office ms=140781.052 seed=20
+SAFE calc-initial ms=143241.236 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=154906.765
+SAFE toolbar ms=155251.497 target=1 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=155390.914
+SAFE office-ok ms=156748.938 actions=193 calls=31 task_ms=15556.615
+SAFE graded ms=156797.565 failures=0 actions=2816 sessions=24
+PASS gui calls=268 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=1258.935
+SAFE upgrade-ok ms=1285.887 cold_ms=1281
+SAFE auth-read ms=4194.375
+SAFE auth-read ms=6145.25
+SAFE auth-read ms=7465.623
+SAFE auth-read ms=7645.245
+SAFE auth-read ms=7701.111
+SAFE auth-read ms=9629.221
+SAFE auth-read ms=11152.632
+SAFE auth-read ms=12728.867
+SAFE auth-read ms=14010.926
+SAFE auth-read ms=14137.786
+SAFE auth-read ms=14611.257
+SAFE profiles-ok ms=15215.44 reads=14 changed=1 crashed=1
+PASS profiles calls=14 images=0
+PASS installed suite, 1 checks, no skips

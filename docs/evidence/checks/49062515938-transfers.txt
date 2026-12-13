@@ -1,8 +1,0 @@
-run 49062515938 job 150917208849 success
-Control 3850c0fb7bb1e76729d669172952ab87383b0400
-SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1018-aws, 2 CPUs
-SAFE copies ms=75471.309 cycle=0 total=400 correct=400
-SAFE copies ms=134835.179 cycle=1 total=800 correct=800
-SAFE copies ms=193677.894 cycle=2 total=1200 correct=1200
-PASS transfers calls=1212 images=0
-PASS installed suite, 1 checks, no skips

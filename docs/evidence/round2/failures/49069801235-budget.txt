@@ -1,0 +1,11 @@
+run 49069801235 job 150940480110 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE browser ms=20823.329 step=0 desktops=2 pss_kib=1091923 pressure=940
+SAFE browser ms=37031.95 step=15 desktops=2 pss_kib=1100095 pressure=12861
+PASS browser calls=40 images=4
+PASS installed suite, 1 checks, no skips
+SAFE mcp-error ms=127249.639 timeout=1 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=0 display=0 busy=0 policy=0 query=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE failure ms=127395.445
+BrokenResourceError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

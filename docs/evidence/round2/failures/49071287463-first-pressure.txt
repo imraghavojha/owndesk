@@ -1,0 +1,49 @@
+run 49071287463 job 150945216143 failure
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE first-input ms=25448.847 count=1 competing=0 returning=0 failures=0
+SAFE display-leak ms=30823.403 lock=1 socket=1
+SAFE failure ms=30827.719
+  lab.py:207 run_lab
+  first_input.py:114 test
+  first_input.py:95 series
+  lab.py:188 stop
+  lab.py:181 stopped
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)
+SAFE first-input ms=4357.892 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=8769.22 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=14708.897 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=19625.058 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=32571.874 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=42227.318 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=46338.415 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=50562.928 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=56055.724 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=60980.555 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=72003.043 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=80388.819 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE first-input ms=4658.616 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=8837.972 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=17473.386 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=23335.49 count=2 competing=0 returning=1 failures=0
+SAFE mcp-error ms=38553.337 timeout=1 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=1 display=0 busy=0 policy=0 query=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE first-input-error ms=38590.584 repeat=2 count=4 competing=0 returning=0 limit_bytes=1394606080 index=1 ok=0 acknowledged=0 window=1 page=1 field=1 exact=0 entered=0 visible=1 down=2 up=2 paste=1 beforeinput=1 input=0 blur=0 focus=1 untouched=1
+SAFE display-leak ms=39414.858 lock=1 socket=1
+SAFE failure ms=39419.061
+  lab.py:207 run_lab
+  first_input.py:114 test
+  first_input.py:95 series
+  lab.py:188 stop
+  lab.py:181 stopped
+AssertionError
+SAFE display-leak ms=40425.096 lock=1 socket=1
+  lab.py:211 run_lab
+  lab.py:214 run_lab
+  lab.py:194 cleanup
+  lab.py:188 stop
+  lab.py:181 stopped
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

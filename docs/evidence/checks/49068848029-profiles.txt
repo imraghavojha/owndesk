@@ -1,0 +1,30 @@
+run 49068848029 job 150937446762 success
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1018-aws, 4 CPUs
+SAFE auth-read ms=10485.824
+PASS upgrade calls=2 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=1285.965
+SAFE upgrade-ok ms=1311.804 cold_ms=1307
+SAFE auth-read ms=4090.586
+SAFE auth-read ms=6082.337
+SAFE auth-read ms=7373.387
+SAFE auth-read ms=7547.814
+SAFE auth-read ms=7603.174
+SAFE auth-read ms=9506.627
+SAFE auth-read ms=10986.285
+SAFE auth-read ms=12548.932
+SAFE auth-read ms=13800.764
+SAFE auth-read ms=13922.954
+SAFE auth-read ms=14353.803
+SAFE profiles-ok ms=14891.752 reads=14 changed=1 crashed=1
+PASS profiles calls=14 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=4843.987
+SAFE retained-login ms=5312.671 reads=1
+PASS rollback calls=1 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=1258.689
+SAFE retained-login ms=1727.213 reads=1
+PASS reinstall calls=1 images=0
+PASS installed suite, 1 checks, no skips
