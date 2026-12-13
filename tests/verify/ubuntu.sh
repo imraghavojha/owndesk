@@ -71,6 +71,8 @@ cd /
 Type=oneshot
 WorkingDirectory=$home/src
 Environment=LANG=C.UTF-8 PATH=/usr/bin:/bin HOME=$home XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
+# Some hosted images export the runner's XDG paths through the user manager.
+Environment=XDG_CONFIG_HOME=$home/.config XDG_CACHE_HOME=$home/.cache XDG_DATA_HOME=$home/.local/share XDG_STATE_HOME=$home/.local/state
 ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision $task $seed $order $control
 StandardOutput=append:$home/verify.log
 StandardError=inherit
