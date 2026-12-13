@@ -385,6 +385,7 @@ case $verb in
         # systemctl invocation and check their identities before using the states.
         properties=$(userctl show -p Id -p ActiveState -p Job ${1:+-pControlGroup} "$unit" "$handoff_unit") ||
             die 'Could not query desktop and takeover state.'
+        unlock_desktops
         desktop=${properties%%$'\n\n'*}
         listener=${properties#*$'\n\n'}
         [[ $desktop != "$listener" && $'\n'$desktop$'\n' == *$'\nId='"$unit"$'\n'* &&
@@ -394,7 +395,6 @@ case $verb in
             log 'The private desktop lease or display changed.'
             exit 4
         fi
-        unlock_desktops
         listener=${listener#*ActiveState=}
         require_agent_control "${listener%%$'\n'*}"
         if [[ $# == 1 ]]; then
