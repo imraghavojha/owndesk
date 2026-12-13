@@ -311,6 +311,13 @@ log('sampled')""")
         await asyncio.sleep(.02)
     assert gone(pid) and lock_free()
 
+    # Disconnecting between two successful batches must not leave a
+    # modifier or drag active on the desktop for the next connection.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
+    assert lock_free() and held() == (False, False), "client disconnect left stuck input"
+
     # First use can come from a function, an explicit import or an attribute assignment.
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         block, = await call(session, """import sys

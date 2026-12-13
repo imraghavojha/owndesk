@@ -175,6 +175,31 @@ async def worker_exit(lab):
     lab.stop(t)
 
 
+async def disconnected(lab):
+    """The display survives the client. Verify both sides of a clean disconnect."""
+    from Xlib import X
+
+    t = lab.new("end")
+    lab.command(t, "start")
+    display, _ = verify_desktop(lab.release, t, worker=False)
+    lab.observe(t)
+    with patch.dict(os.environ, XAUTHORITY=str(runtime(t) / "Xauthority")):
+        observer = Display(display)
+    with closing(observer):
+        def held():
+            return any(observer.query_keymap()), bool(observer.screen().root.query_pointer().mask & X.Button1Mask)
+
+        async with lab.connect(t) as session:
+            await lab.ask(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+            require(held() == (True, True), "gesture missing")
+        key, button = held()
+        lab.event("client-exit", key=int(key), button=int(button))
+        require(not key and not button, "client disconnect left stuck input")
+        async with lab.connect(t) as session:
+            require(await lab.ask(session, "log(windows())") == "No app windows.", "reattach")
+    lab.stop(t)
+
+
 async def viewer_timeout(lab):
     """A deadline that expires before the guard must leave takeover input alone."""
     t = lab.new("viewer")
@@ -709,7 +734,7 @@ log(saved.is_closed(), closed == [saved])""") == "True True", "lost Page cleanup
 
 async def test(lab):
     failures = []
-    for scenario in (focus, worker_exit, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
+    for scenario in (focus, worker_exit, disconnected, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
                      calc, calc_import, calc_saved, tabs, page_cleanup):
         lab.event(scenario.__name__)
         try:
