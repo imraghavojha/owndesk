@@ -407,11 +407,19 @@ def run_batch(code, send):
         with lease_path.open("rb") as lease_file:
             try:
                 initialize_namespace()
+                before = input_state()
                 reply = run_code(code)
                 if reply["error"]:
                     # Code that failed midway may have left a key or button held down.
                     with suppress(Exception):
                         release_input()
+                # A read-only batch must not claim a different client's
+                # unfinished gesture. Only the boolean goes to the supervisor.
+                after = input_state()
+                if after is None:
+                    reply["held"] = True  # Lost the observation. Attempt guarded recovery.
+                elif not after or after != before:
+                    reply["held"] = bool(after)
                 return reply
             finally:
                 os.utime(lease_file.fileno(), None)
@@ -574,6 +582,19 @@ def initialize_namespace():
             browser=browser, windows=windows, ui=ui,
         )
         initialized = True
+
+
+def input_state():
+    # A script can also send input through a subprocess or close its X
+    # connection. If we cannot observe the display, err on the side of cleanup.
+    with suppress(Exception):
+        from Xlib import X
+        client = desktop_x11()
+        down = client.screen().root.query_pointer().mask
+        buttons = down & (X.Button1Mask | X.Button2Mask | X.Button3Mask)
+        keys = client.query_keymap()
+        return (buttons, keys) if buttons or any(keys) else ()
+    return None
 
 
 def release_input():

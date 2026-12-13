@@ -288,8 +288,10 @@ log('sampled')""")
         assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
         assert held() == (False, False), "interrupted gesture survived worker death"
 
-        # Another batch owns the display. Losing this idle worker must
-        # not send releases into an unrelated gesture.
+        # Even a worker that last held input must not send releases
+        # while a different batch owns the display.
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
         block, = await call(session, "import os; log(os.getpid())")
         pid = int(block.text)
         with open(client_lock.with_name("batch.lock"), "rb") as other, viewer_input(observer) as active:
@@ -310,6 +312,37 @@ log('sampled')""")
             break
         await asyncio.sleep(.02)
     assert gone(pid) and lock_free()
+
+    # Disconnecting between two successful batches must not leave a
+    # modifier or drag active on the desktop for the next connection.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
+    assert lock_free() and held() == (False, False), "client disconnect left stuck input"
+
+    # A second idle connection closing must not change a gesture that
+    # started after its own last call, even when that call was text only.
+    async with client(server, "protocol-test", HOME=str(tmp)) as active:
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "log(1)")
+            await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True), "idle client released another worker's gesture"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "log(windows())")
+        assert held() == (True, True), "a read was mistaken for a key-down"
+        await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+    assert held() == (False, False)
+
+    # A viewer can take control after the final worker reply. Even with an
+    # earlier interrupted gesture, disconnect must recheck the current guard.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        (tmp / "paused").touch()
+    assert held() == (True, True), "client disconnect released viewer input"
+    (tmp / "paused").unlink()
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+    assert held() == (False, False)
 
     # First use can come from a function, an explicit import or an attribute assignment.
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
