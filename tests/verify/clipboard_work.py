@@ -68,6 +68,13 @@ origin.press('Control+a')
 origin.press('Control+c')
 target = p.locator('textarea')
 target.focus()
+import json
+p.evaluate('''() => {{
+  window.seen = {{}}
+  for (const k of ['keydown','paste','beforeinput','input','blur']) addEventListener(k, e=>{{
+    if (e.isTrusted && (k!='keydown' || e.key=='v')) seen[k]++
+  }},true)
+}}''')
 """)
             display, _ = verify_desktop(lab.release, t, chrome=True)
             groups.append(lab.observe(t))
@@ -82,17 +89,28 @@ target.focus()
         row["phase"] = "paste"
         row["times"] = []
         cpu = meter.cpu()
-        for step in range(6):
+        row["miss"] = []
+        for step in range(20):
             async def paste(s, i):
                 expected = f"Édition {i} 行 {step}"
                 start = time.monotonic()
                 result = await lab.ask(s, f"""
 target.fill('')
 target.focus()
+p.evaluate('() => {{window.seen = {{keydown:0,paste:0,beforeinput:0,input:0,blur:0}}}}')
 paste_text({expected!r})
-log(target.input_value())
+actual = target.input_value()
+log(json.dumps([actual == {expected!r}, not actual, actual.startswith("Shipment"), actual.startswith("Édition"),
+    p.evaluate('document.hasFocus() && document.activeElement.tagName=="TEXTAREA"'),
+    *p.evaluate('Object.values(seen)')]))
 """)
-                require(result == expected, "wrong input")
+                exact, blank, original, steptext, focused, down, paste, beforeinput, entered, blur = json.loads(result)
+                if not exact or [down, paste, beforeinput, entered]!=[1,1,1,1]:
+                    miss = dict(n=i, step=step, exact=int(exact), blank=int(blank), source=int(original),
+                                marker=int(steptext), focused=int(focused), down=down, paste=paste,
+                                before=beforeinput, entered=entered, blur=blur, ms_wait=elapsed(start))
+                    row["miss"].append(miss)
+                    lab.event("miss", **miss)
                 return elapsed(start)
             row["times"].extend(await asyncio.gather(*(paste(s, i) for i,s in enumerate(sessions))))
             grade()
@@ -116,7 +134,7 @@ async def test(lab):
                    runner=runner, success=False)
         try:
             await exercise(lab, row)
-            row.update(success=True, phase="done")
+            row.update(success=not row["miss"], phase="miss" if row["miss"] else "done")
         except BaseException as exc:
             row.update(errors=[type(e).__name__ for e in leaves(exc)])
             raise
@@ -124,6 +142,9 @@ async def test(lab):
             with (RESULTS/"metrics.jsonl").open("a") as out:
                 print(json.dumps(row, separators=(",", ":")), file=out)
 
+
+    require(int(repeat) < 3 or all(json.loads(x)["success"] for x in (RESULTS/"metrics.jsonl").read_text().splitlines()),
+            "observed input misses")
 
 if __name__ == "__main__":
     run_lab(test, "bench")
