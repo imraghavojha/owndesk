@@ -77,6 +77,7 @@ class Snapshot(dict):
         super().__init__(values)
         self.tasks = {}
         self.waited = {}
+        self.types = {}
 
 
 def counters():
@@ -135,6 +136,7 @@ def snapshot(threads, groups):
                 continue
             kind = "shared"
         label = "chrome." + chrome[pid] if kind == "chrome" else kind
+        result.types[(pid, born)] = label
         detail = result["breakdown"].setdefault(label, Counter())
         detail.update(portions)
         detail.update(count=1, kib=pss)

@@ -52,6 +52,11 @@ def chrome_kind(args):
     if not match:
         return "browser"
     kind = match[1]
+    line = " ".join(args)
+    if kind == "renderer" and "--extension-process" in line:
+        return "extension"
+    if kind == "utility" and "network.mojom.NetworkService" in line:
+        return "network"
     return kind if kind in ("gpu-process", "renderer", "utility", "zygote") else "other"
 
 
