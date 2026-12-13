@@ -103,9 +103,10 @@ p.evaluate('''() => {
     addEventListener(type, e => {
       if (!e.isTrusted || (type === 'keydown' && e.key !== 'v')) return
       counts[type]++
-      if (stage === 'read' && type === 'paste') e.clipboardData.getData('text/plain')
-      if (type === stage || (stage === 'read' && type === 'paste')) {
-        const end = performance.now() + 600
+      const reads = (stage === 'read' || stage === 'slow') && type === 'paste'
+      if (reads) e.clipboardData.getData('text/plain')
+      if (type === stage || reads) {
+        const end = performance.now() + (stage === 'slow' ? 3050 : 600)
         while (performance.now() < end) {}
       }
     }, true)
@@ -114,7 +115,7 @@ p.evaluate('''() => {
         verify_desktop(lab.release, t, chrome=True)
         lab.observe(t)
         failures = 0
-        for i, stage in enumerate(("keydown", "paste", "beforeinput", "read", "rich", "limited")):
+        for i, stage in enumerate(("keydown", "paste", "beforeinput", "read", "rich", "limited", "slow")):
             facts = await lab.ask(session, f"""
 stage = {stage!r}
 field = p.locator('div' if stage == 'rich' else 'input')
