@@ -155,6 +155,7 @@ def browser():
     from playwright.sync_api import Error, TimeoutError
 
     for attempt in range(2):
+        ready_seconds = 2
         try:
             if chrome is None or not chrome.is_connected():
                 page = None
@@ -164,6 +165,9 @@ def browser():
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
             if page is None or page.is_closed() or page in crashed_pages:
+                # A newly selected tab can still be loading its first DOM.
+                # Allow the connection timeout here and fail faster on reuse.
+                ready_seconds = 5
                 if not chrome.contexts:
                     raise DesktopChromeError("Chrome has no available browser context. Retry browser().")
                 context = chrome.contexts[0]
@@ -173,7 +177,7 @@ def browser():
                     page = context.new_page()
                 page.on("crash", crashed_pages.add)
             # A call into the renderer pumps queued close and crash events.
-            page.locator(":root").wait_for(state="attached", timeout=2000)
+            page.locator(":root").wait_for(state="attached", timeout=ready_seconds * 1000)
             page.bring_to_front()
             if not chrome.is_connected() or page.is_closed() or page in crashed_pages:
                 raise Error("The selected Chrome tab is no longer available.")
@@ -181,7 +185,9 @@ def browser():
         except Error as error:
             if page is not None and chrome.is_connected() and not page.is_closed() and page not in crashed_pages:
                 if isinstance(error, TimeoutError):
-                    raise DesktopChromeError("The selected Chrome tab did not respond within 2 s. Retry browser().") from error
+                    raise DesktopChromeError(
+                        f"The selected Chrome tab did not respond within {ready_seconds} s. Retry browser()."
+                    ) from error
                 raise
             if attempt:
                 raise
