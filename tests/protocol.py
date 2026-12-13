@@ -346,6 +346,24 @@ log('sampled')""")
         await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
     assert held() == (False, False)
 
+    # A second client is reading while the owner of a held gesture disconnects.
+    async with client(server, "protocol-test", HOME=str(tmp)) as reader:
+        await call(reader, "log(windows())")
+        async with client(server, "protocol-test", HOME=str(tmp)) as active:
+            await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+            mark = tmp / "busy-reader"
+            pending = asyncio.create_task(call(reader,
+                f"open({str(mark)!r}, 'w').close(); time.sleep(.35); log(windows())"))
+            async with asyncio.timeout(3):
+                while not mark.exists():
+                    await asyncio.sleep(.01)
+        await pending
+        for _ in range(100):
+            if held() == (False, False):
+                break
+            await asyncio.sleep(.01)
+        assert held() == (False, False), "orphaned gesture after overlapping read"
+
     # A viewer can take control after the final worker reply. Even with an
     # earlier interrupted gesture, disconnect must recheck the current guard.
     async with client(server, "protocol-test", HOME=str(tmp)) as session:

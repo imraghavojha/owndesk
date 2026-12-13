@@ -221,6 +221,19 @@ async def disconnected(lab):
         async with lab.connect(t) as session:
             await lab.ask(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
         require(held() == (False, False), "release failed")
+        # Closing the owner while another batch reads the desktop must
+        # leave the reader intact and eventually release the gesture.
+        async with lab.connect(t) as reader:
+            await lab.ask(reader, "log(windows())")
+            async with lab.connect(t) as owner:
+                await lab.ask(owner, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+                require(held() == (True, True), "missing gesture")
+                mark = HOME / f"{t}-reader"
+                pending = asyncio.create_task(lab.ask(reader,
+                    f"open({str(mark)!r}, 'w').close(); time.sleep(.4); log(windows())"))
+                await until(mark.is_file)
+            require(await pending == "No app windows.", "reader interrupted")
+            await until(lambda: held() == (False, False), timeout=3)
     lab.stop(t)
 
 
