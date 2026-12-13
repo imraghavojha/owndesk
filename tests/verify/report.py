@@ -54,6 +54,20 @@ def validate_snapshot(snapshot, n, mode, *, handoff=False):
         require(processes.get("chrome", 0) >= n*2 and processes.get("playwright", 0) >= n, "browser children")
 
 
+def validate_lifecycle(row):
+    # These windows do not overlap. Setup, verification, delayed work and cleanup
+    # between the windows also count toward the user-slice total.
+    samples = [row[k] for k in ("idle", "trace", "handoff_idle", "quiet") if k in row]
+    cpu = row["start_cpu_s"] + row["teardown_cpu_s"] + sum(p["cpu_s"] for p in samples)
+    total = row.get("lifecycle_cpu_s", -1)
+    require(math.isfinite(total) and total + .002 >= cpu, "CPU total omits a phase")
+    starts = sum(s["cold_ms"] for s in row["starts"])
+    window_ms = 1000*(row["settle_s"]*(1 + int("handoff_idle" in row)) + sum(p["seconds"] for p in samples))
+    elapsed = row["elapsed_ms"]
+    require(math.isfinite(elapsed) and elapsed + 1 >= starts + sum(row["stop_ms"]) + window_ms,
+            "impossible elapsed time")
+
+
 def read_run(path, control=ORIGINAL):
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rt") as stream:
@@ -100,6 +114,8 @@ def read_run(path, control=ORIGINAL):
         require(all(t["cold_ms"] >= t["activation_ms"] > 0 for t in row["starts"]), "implausible start")
         require(all(t > 0 for t in row["stop_ms"]), "missing stop")
         require(row["start_cpu_s"] > 0 and row["teardown_cpu_s"] > 0, "CPU counters missing")
+        if control != HISTORICAL:  # The first-round archive only measured individual windows.
+            validate_lifecycle(row)
         if mode != "bare":
             require("trace" in row and "post" in row, "incomplete warm trace")
             for read in (["view_ms"] if mode == "idle" else ["windows_ms", "ui_ms", "view_ms"]):
@@ -149,7 +165,8 @@ def values(row):
             add(prefix + "per_desktop_mib", sum(d.values())/1024)
             add(prefix + "direct_per_desktop_mib", sum(d.get(k, 0) for k in DIRECT)/1024)
 
-    for k in ("start_cpu_s", "teardown_cpu_s", "startup_wall_ms", "disconnect_ms", "handoff_ms", "release_ms"):
+    for k in ("start_cpu_s", "teardown_cpu_s", "startup_wall_ms", "disconnect_ms", "handoff_ms", "release_ms",
+              "lifecycle_cpu_s", "elapsed_ms"):
         if k in row:
             add(k, row[k])
     for k, v in row.get("queue", {}).items():

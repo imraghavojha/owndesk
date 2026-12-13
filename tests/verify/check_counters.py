@@ -129,7 +129,7 @@ for i, arm in enumerate("BABA"):
                        cores=[0, 1], hz=100, idle_s=8, settle_s=6, runner=runner, idle=interval_reading,
                        starts=[dict(cold_ms=1000, activation_ms=500)], stop_ms=[1],
                        service=[dict(events=dict(oom_kill=0), peak_bytes=1024000)], settled=snapshot(mode),
-                       teardown_peak_bytes=1024000,
+                       teardown_peak_bytes=1024000, elapsed_ms=40800, startup_wall_ms=1000, lifecycle_cpu_s=1.3,
                        start_cpu_s=.5, teardown_cpu_s=.1)
             if mode != "bare":
                 row.update(timings=dict(warm_ms=[1]*6, view_ms=[2], windows_ms=[1], ui_ms=[1]),
@@ -149,6 +149,9 @@ with TemporaryDirectory() as folder:
                     rows[:-1]+[dict(rows[-1], post=snapshot("chrome", omit="launcher"))],
                     rows[:-1]+[dict(rows[-1], idle=dict(interval_reading, seconds=1))],
                     rows[:-1]+[dict(rows[-1], teardown_peak_bytes=None)],
+                    rows[:-1]+[dict(rows[-1], lifecycle_cpu_s=.8)],
+                    [{k: v for k, v in r.items() if k != "lifecycle_cpu_s"} for r in rows],
+                    rows[:-1]+[dict(rows[-1], elapsed_ms=15000)],
                     rows[:-1]+[dict(rows[-1], trace=dict(interval_reading, cpu_s=-.01))],
                     rows[:-1]+[dict(rows[-1], success=False, phase="trace", failures=["TimeoutError"])]):
         path.write_text("".join(json.dumps(row)+"\n" for row in example))
@@ -234,13 +237,13 @@ def browser_pool():
 
 
 def pressured(i, arm):
-    before = dict(high=0, some_us=0, full_us=0, oom=0, oom_kill=0, swap=0, current=4000)
-    after = dict(before, high=4, some_us=5)
+    before = dict(pgmajfault=12, refault=3, high=0, some_us=0, full_us=0, oom=0, oom_kill=0, swap=0, current=4000)
+    after = dict(before, high=4, some_us=5, pgmajfault=14, refault=8)
     return dict(success=True, phase="done", plan="pressure", repeat=i, arm=arm, count=2, returning=False,
                 revision=ORIGINAL if arm == "A" else "a"*40, runner=runner, high=HIGH, orders=32,
                 steps=16, interval=0, work_ms=[1]*32, starts=[dict(cold_ms=20, tabs_ms=10)]*2, stop_ms=[20]*2,
                 trace=interval_reading.copy(), idle=interval_reading, settled=browser_pool(),
-                before=before, after=after, start_cpu_s=.5, elapsed_ms=56000, teardown_cpu_s=.1,
+                before=before, after=after, start_cpu_s=.5, elapsed_ms=56000, lifecycle_cpu_s=1.3, teardown_cpu_s=.1,
                 retained=browser_pool(), quiet=dict(interval_reading, seconds=30), settle_s=6,
                 teardown_peak_bytes=5024, disconnect_ms=15,
                 service=[dict(events={"oom_kill": 0, "oom": 0}, peak_bytes=4)]*2,
@@ -283,6 +286,8 @@ numbers = dict(measures(sample))
 assert numbers["settled_pss_swap_mib"] == [numbers["settled_whole_mib"][0] + 64/1024]
 assert numbers["settled_chrome_driver_mib"] == [400/1024]
 assert numbers["trace_live_playwright_s"] == [.02]
+assert numbers["pgmajfault"] == [2] and numbers["refault"] == [5]
+assert numbers["lifecycle_cpu_s"] == [1.3]
 
 
 def missing_browser(r):
@@ -306,7 +311,7 @@ for mutate in [missing_browser, impossible_pss, false_pressure,
                lambda r: r["after"].update(swap=-1),
                lambda r: r["checkpoints"][-1]["snapshot"]["breakdown"]["worker"].update(fds=0),
                lambda r: r["quiet"].update(seconds=2), lambda r: r["retained"]["pss_kib"].update(front=0),
-               lambda r: r.update(elapsed_ms=24),
+               lambda r: r.update(elapsed_ms=24), lambda r: r.update(lifecycle_cpu_s=.9),
                lambda r: r.update(orders=31), lambda r: r["work_ms"].pop(), lambda r: r["checkpoints"].pop(),
                lambda r: r["after"].update(some_us=0), lambda r: r["after"].update(high=0),
                lambda r: r["after"].update(oom=1), lambda r: r.update(high=HIGH*2),

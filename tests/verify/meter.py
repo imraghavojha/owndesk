@@ -29,6 +29,22 @@ def memory():
             "some_us": int(psi[0].split("total=")[-1]), "full_us": int(psi[1].split("total=")[-1])}
 
 
+def contention():
+    # Cgroup deltas let us distinguish storage and runnable-queue
+    # stalls from actual task CPU time. Never collect paths or commands.
+    stats = fields(SLICE / "memory.stat")
+    data = {"major_faults": stats["pgmajfault"]}
+    for resource in ("cpu", "memory", "io"):
+        lines = (SLICE / (resource + ".pressure")).read_text().splitlines()
+        for line in lines:
+            kind = line.split()[0]
+            data[resource + "_" + kind + "_us"] = int(line.rsplit("=", 1)[1])
+    usage = fields(SLICE / "cpu.stat")
+    for key in ("usage_usec", "throttled_usec", "nr_throttled"):
+        data[key] = usage[key]
+    return data
+
+
 def slice_memory():
     stat = fields(SLICE / "memory.stat")
     return dict(current=int((SLICE / "memory.current").read_text()),
