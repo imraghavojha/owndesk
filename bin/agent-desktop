@@ -147,6 +147,20 @@ check_args() {
     esac
 }
 
+# Read the unit under the allocation lock. A pending job needs one more
+# query to distinguish a queued stop from a start we can join.
+read_slot() {
+    local info
+    info=$(userctl show -p ActiveState -p Job "$unit") || die 'Cannot query desktop state.'
+    info=$'\n'$info$'\n'
+    [[ $info == *$'\nActiveState='* ]] || die 'Missing desktop state.'
+    if [[ $info != *$'\nJob=\n'* ]] && desktop_stopping; then
+        return 1
+    fi
+    slot_active=false
+    if [[ $info == *$'\nActiveState=active\n'* ]]; then slot_active=true; fi
+}
+
 lock_desktop_slot() {
     local wait_seconds=$1 deadline remaining next_notice=$SECONDS result
     local cap running other
@@ -168,7 +182,7 @@ lock_desktop_slot() {
         else
             lock_desktops
         fi
-        if desktop_stopping; then
+        if ! read_slot; then
             unlock_desktops
             if [[ -n $wait_seconds ]] && (( SECONDS >= deadline )); then
                 log "$timeout_message"
@@ -177,7 +191,7 @@ lock_desktop_slot() {
             sleep 0.2
             continue
         fi
-        if userctl is-active --quiet "$unit"; then return; fi
+        if "$slot_active"; then return; fi
 
         cap=$(desktop_cap)
         running=$(occupied_desktops) || die 'Cannot list desktops from the systemd user manager.'
@@ -224,7 +238,7 @@ start_desktop() {
     else
         printf '%s\n' "$thread_id" > "$state/thread-id"
     fi
-    if ! userctl is-active --quiet "$unit"; then
+    if ! "$slot_active"; then
         local properties tick failure="Could not start the desktop. See journalctl --user -u $unit."
         require_profile_path
         userctl start --no-block "$unit" || die "$failure"
@@ -243,7 +257,7 @@ start_desktop() {
             done
         done
         lock_desktops
-        if desktop_stopping || ! userctl is-active --quiet "$unit"; then die "$failure"; fi
+        if ! read_slot || ! "$slot_active"; then die "$failure"; fi
     fi
     load_display || die "Desktop $token is missing its private display or D-Bus session."
     touch -- "$runtime/lease"

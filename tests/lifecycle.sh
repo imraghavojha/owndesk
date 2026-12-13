@@ -37,6 +37,7 @@ userctl() {
                 while [[ $(<"$file") == activating ]]; do sleep 0.1; done
             fi ;;
         show)
+            if [[ -e $fixture/empty-unit && ${!#} == agent-desktop@*.service ]]; then return 0; fi
             if [[ $* == *'-p Id '* ]]; then
                 printf 'Id=%s\n' "$unit"
                 userctl show -p ActiveState -p Job "$unit"
@@ -238,7 +239,14 @@ touch "$unit.stop"
 status=0
 AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
 [[ $status == 4 ]]
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" start --wait 0 2>/dev/null || status=$?
+[[ $status == 124 ]]
 rm "$unit.stop"
+touch "$fixture/empty-unit"
+if AGENT_DESKTOP_ID=healthy "$cli" start 2>/dev/null; then exit 1; fi
+rm "$fixture/empty-unit"
+echo 'PASS slot selection rejects a pending stop and a missing manager reply'
 echo "$cold" > "$fixture/queued"
 AGENT_DESKTOP_ID=cold timeout 15 "$cli" start > "$fixture/start.log" &
 starter=$!
