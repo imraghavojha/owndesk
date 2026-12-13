@@ -155,7 +155,9 @@ def watch_chrome_insert(text, pid):
     def wait():
         # An input may transform the value, mask it, or cancel the paste.
         # Never repeat the chord. The subscription ends with this helper.
-        GLib.timeout_add(2500, loop.quit)
+        # A responsive X owner can finish serving the data while Chrome
+        # still validates it for three seconds before firing beforeinput.
+        GLib.timeout_add(4000, loop.quit)
         loop.run()
         if bus is not None:
             bus.close()
