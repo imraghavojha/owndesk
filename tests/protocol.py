@@ -377,7 +377,11 @@ log(windows())"""))
     assert held() == (True, True), "client disconnect released viewer input"
     (tmp / "paused").unlink()
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
-        await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+        block, = await call(session, """from Xlib import X, display as xd
+observer = xd.Display()
+log(any(observer.query_keymap()), bool(observer.screen().root.query_pointer().mask & X.Button1Mask))
+observer.close()""")
+        assert block.text == "False False\n", "first batch inherited a disconnected drag"
     assert held() == (False, False)
 
     # First use can come from a function, an explicit import or an attribute assignment.

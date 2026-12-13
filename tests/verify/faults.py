@@ -219,7 +219,11 @@ async def disconnected(lab):
         finally:
             lab.command(t, "release")
         async with lab.connect(t) as session:
-            await lab.ask(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+            state = await lab.ask(session, """from Xlib import X, display as xd
+observer = xd.Display()
+log(any(observer.query_keymap()), bool(observer.screen().root.query_pointer().mask & X.Button1Mask))
+observer.close()""")
+            require(state == "False False", "first batch inherited a disconnected drag")
         require(held() == (False, False), "release failed")
         # Closing the owner while another batch reads the desktop must
         # leave the reader intact and eventually release the gesture.
