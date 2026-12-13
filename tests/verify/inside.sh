@@ -15,7 +15,7 @@ grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
 case $1 in
-    baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak)
+    baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak|transfers)
         slice=/sys/fs/cgroup/user.slice/user-$UID.slice
         read -r quota period < "$slice/cpu.max"
         if [[ $quota == max ]] || (( quota != 2 * period )); then
@@ -111,7 +111,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
+    installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
         tests/client.sh
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version

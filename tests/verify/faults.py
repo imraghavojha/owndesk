@@ -15,6 +15,7 @@ from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
 from runtime import DATA, STATE, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
 from protocol import viewer_input
+from transfers import clipboard, restored
 from Xlib.display import Display
 
 
@@ -672,22 +673,6 @@ async def rich_clipboard(lab):
     t = lab.new("rich")
     lock = DATA / token(t) / "chrome/SingletonLock"
 
-    def read():
-        # Ask the X server from a separate process. Keep all bytes local.
-        env = dict(os.environ, DISPLAY=display, XAUTHORITY=str(runtime(t) / "Xauthority"))
-
-        def get(target):
-            return subprocess.check_output(["xclip", "-o", "-selection", "clipboard", "-target", target],
-                                           stderr=subprocess.DEVNULL, env=env, timeout=5)
-
-        metadata = {"TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS", "INCR",
-                    "DELETE", "INSERT_SELECTION", "INSERT_PROPERTY"}
-        return {k: get(k) for k in get("TARGETS").decode().splitlines() if k not in metadata}
-
-    def grade():
-        current = read()
-        require(all(current.get(k) == v for k, v in saved.items()), "lost clipboard target")
-
     async with lab.connect(t) as s:
         await lab.ask(s, """
 origin = browser()
@@ -705,17 +690,17 @@ target.focus()
         display, bus = verify_desktop(lab.release, t, chrome=True)
         pid = lock.readlink()
         group = lab.observe(t)
-        saved = read()
+        saved = clipboard(t, display)
         require(saved.get("UTF8_STRING") == "Shipment 東京".encode() and b"<strong" in saved.get("text/html", b""),
                 "missing rich copy")
         result = await lab.ask(s, "paste_text('Édition 行'); log(target.input_value())")
         require(result == "Édition 行", "wrong paste")
-        grade()
+        restored(t, display, saved)
     no_locks(t)
     require(not member(group, str(lab.release / "mcp/worker.py")), "worker left behind")
     lab.command(t, "handoff", "synthetic")
     lab.command(t, "handoff-active")
-    grade()
+    restored(t, display, saved)
     lab.command(t, "release")
     async with lab.connect(t) as s:
         result = await lab.ask(s, """
@@ -727,7 +712,7 @@ log(note.locator('textarea').input_value())
         require(result == "Édition 行", "lost pending edit")
         require(lock.readlink() == pid and verify_desktop(lab.release, t, chrome=True) == (display, bus),
                 "replaced session")
-        grade()
+        restored(t, display, saved)
     lab.stop(t)
 
 
