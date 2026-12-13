@@ -128,7 +128,10 @@ class Lab:
             tags = dict(timeout="timeout", paste="paste", focus="focused window",
                         clipboard="clipboard", endpoint="endpoint", mismatch="assertionerror",
                         disconnected="connection closed", worker="worker exited", color="acknowledged input",
-                        display="desktop display", policy="takeover", chrome="chrome")
+                        display="desktop display", policy="takeover", chrome="chrome",
+                        root="tab did not respond", close="close chrome", closed="no longer available",
+                        context="no available browser context", cdp="connect_over_cdp", page="is not defined",
+                        renderer="crashed", launch="failed to launch", blocked="invalid state")
             self.event("mcp-error", **{k: int(v in reason) for k, v in tags.items()})
             for stage in re.findall(r"(?m)^catalog-step ([1-3])$", reason):
                 self.event("catalog-step", stage=int(stage))
