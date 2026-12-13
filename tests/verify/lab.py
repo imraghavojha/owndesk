@@ -15,7 +15,8 @@ import time
 import traceback
 from uuid import uuid4
 
-from runtime import DATA, HOME, RUN, STATE, argv, cgroup, ctl, matches, properties, token, unit, worker_pid
+from runtime import (DATA, HOME, STATE, argv, cgroup, ctl, is_active, matches, properties,
+                     run_cli, runtime, token, unit, worker_pid)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from protocol import client, png
@@ -44,14 +45,6 @@ async def until(predicate, timeout=10):
 
 def group_of(thread):
     return cgroup(properties(unit(thread), "ControlGroup")["ControlGroup"])
-
-
-def is_active(thread):
-    return properties(unit(thread), "ActiveState")["ActiveState"] == "active"
-
-
-def runtime(thread):
-    return RUN / f"agent-desktop-{token(thread)}"
 
 
 def no_locks(thread):
@@ -98,8 +91,7 @@ class Lab:
     def command(self, thread, *args, status=0, timeout=90, **extra):
         require(thread in self.made, "unknown desktop")
         self.event("cli." + args[0].lstrip("_"), thread=self.made.index(thread))
-        env = dict(os.environ, AGENT_DESKTOP_ID=thread, **extra)
-        proc = subprocess.run([self.cli, *args], env=env, capture_output=True, text=True, timeout=timeout)
+        proc = run_cli(self.cli, thread, *args, timeout=timeout, **extra)
         if proc.returncode != status:
             tags = dict(start="Could not start the desktop", view="private display", busy="desktop slots",
                         timeout="Timed out", takeover="Human takeover", stop="Could not stop",
@@ -125,14 +117,15 @@ class Lab:
         if reply.isError and not error:
             # Classify only predeclared symptoms. Never print a reply, URL or input.
             reason = " ".join(b.text for b in reply.content if b.type == "text").casefold()
-            tags = dict(timeout="timeout", paste="paste", focus="focused window",
+            tags = dict(paste="paste", focus="focused window",
                         clipboard="clipboard", endpoint="endpoint", mismatch="assertionerror",
                         disconnected="connection closed", worker="worker exited", color="acknowledged input",
                         display="desktop display", policy="takeover", chrome="chrome",
                         root="tab did not respond", close="close chrome", closed="no longer available",
                         context="no available browser context", cdp="connect_over_cdp", page="is not defined",
                         renderer="crashed", launch="failed to launch", blocked="invalid state")
-            self.event("mcp-error", **{k: int(v in reason) for k, v in tags.items()})
+            self.event("mcp-error", timeout=int("timeout" in reason or "the call ran longer than" in reason),
+                       **{k: int(v in reason) for k, v in tags.items()})
             for stage in re.findall(r"(?m)^catalog-step ([1-3])$", reason):
                 self.event("catalog-step", stage=int(stage))
             if match := re.search(r"(?m)^browser-step ([0-4]) ([01]) (-?1|0) (-?1|0) (-?1|0)$", reason):
@@ -213,12 +206,7 @@ def run_lab(test, name):
         asyncio.run(test(lab))
     except BaseException as exc:
         lab.event("failure")
-        # Exception messages may contain code, URLs or page contents.
-        for inner in leaves(exc):
-            for frame in traceback.extract_tb(inner.__traceback__):
-                if Path(frame.filename).parent == Path(__file__).parent:
-                    print(f'File "{Path(frame.filename).name}", line {frame.lineno}, in {frame.name}')
-            print(type(inner).__name__ + ":")
+        report_failure(exc)
         raise SystemExit(1) from None
     finally:
         lab.save(name)
@@ -232,3 +220,12 @@ def leaves(exc):
             yield from leaves(sub)
     else:
         yield exc
+
+
+def report_failure(exc):
+    # Exception messages may contain code, URLs or page contents.
+    for inner in leaves(exc):
+        for frame in traceback.extract_tb(inner.__traceback__):
+            if Path(frame.filename).is_relative_to(Path(__file__).parent):
+                print(f'File "{Path(frame.filename).name}", line {frame.lineno}, in {frame.name}')
+        print(type(inner).__name__ + ":")

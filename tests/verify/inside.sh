@@ -21,7 +21,7 @@ grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
 case $1 in
-    baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak|transfers)
+    baseline|pair|compare|profile|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak|transfers)
         slice=/sys/fs/cgroup/user.slice/user-$UID.slice
         read -r quota period < "$slice/cpu.max"
         if [[ $quota == max ]] || (( quota != 2 * period )); then
@@ -57,8 +57,14 @@ select_release() {
     [[ $timer -ef $release/systemd/agent-desktop-reaper.timer ]]
 }
 
+run_check() {
+    local driver=$1
+    shift
+    python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" "$release" "$@"
+}
+
 measure() {
-    local plan=$1 src label round failed=0
+    local plan=$1 src label round sha failed=0
     git worktree add --detach "$HOME/original" "$base"
     local order=(A B A B)
     if [[ $first == candidate ]]; then order=(B A B A); fi
@@ -70,32 +76,21 @@ measure() {
         src=$PWD
         if [[ $label == A ]]; then src=$HOME/original; fi
         select_release "$src"
-        if [[ $plan == tasks ]]; then
-            # Use a fresh desktop per task and the same seed in adjacent A/B rounds.
-            printf 'Graded tasks %s, round %d, release %s\n' "$label" "$round" "${release##*/}"
-            VERIFY_SEED=$((10#$VERIFY_SEED + round / 2)) \
-                python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/gui.py "$release" || failed=1
-            mv "$HOME/results/gui.json" "$HOME/results/gui-$round.json"
-            continue
-        fi
-        if [[ $plan == agents ]]; then
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py \
-                "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$((round / 2))"
-            continue
-        fi
-        if [[ $plan == profile ]]; then
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profile_costs.py "$release"
-            continue
-        fi
-        if [[ $plan == first || $plan == first-pressure ]]; then
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/first_input.py \
-                "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan" || failed=1
-            continue
-        fi
-        local driver=bench
-        case $plan in web|pressure|reclaim|budget|endurance) driver=browser ;; esac
-        python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
-            "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
+        sha=$(git -C "$src" rev-parse HEAD)
+        case $plan in
+            tasks)
+                # Fresh desktop per task, same seed in adjacent A/B rounds.
+                printf 'Graded tasks %s, round %d, release %s\n' "$label" "$round" "${release##*/}"
+                VERIFY_SEED=$((10#$VERIFY_SEED + round / 2)) run_check gui || failed=1
+                mv "$HOME/results/gui.json" "$HOME/results/gui-$round.json"
+                ;;
+            agents) run_check agent_eval "$sha" "$label" "$((round / 2))" ;;
+            profile) run_check profile_costs ;;
+            first|first-pressure) run_check first_input "$sha" "$label" "$round" "$plan" || failed=1 ;;
+            web|pressure|reclaim|budget|endurance) run_check browser "$sha" "$label" "$round" "$plan" ;;
+            baseline|pair|compare) run_check bench "$sha" "$label" "$round" "$plan" ;;
+            *) return 2 ;;
+        esac
     done
     if [[ $plan == first || $plan == first-pressure ]]; then
         python3 -B tests/verify/first_report.py --control "$base" "$HOME/results/first.jsonl" > "$HOME/results/first.csv" || failed=1
@@ -105,10 +100,6 @@ measure() {
         python3 -B tests/verify/report.py --control "$base" "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
     elif [[ $plan == web || $plan == pressure || $plan == reclaim || $plan == budget || $plan == endurance ]]; then
         python3 -B tests/verify/browser_report.py --control "$base" "$HOME/results/browser.jsonl" > "$HOME/results/browser.csv"
-    elif [[ $plan == study ]]; then
-        local args=()
-        if [[ $control == main ]]; then args+=(--historical); fi
-        python3 -B tests/verify/study.py "$HOME/results/metrics.jsonl" "${args[@]}"
     elif [[ $plan == agents ]]; then
         "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py --report "$HOME/results/agents.jsonl"
     fi
@@ -116,10 +107,10 @@ measure() {
 
 case $1 in
     fast)
-        shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
+        shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tools/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
+    installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
         tests/client.sh
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
@@ -135,18 +126,15 @@ case $1 in
         }
         trap summary ERR
         case $1 in
-            baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|tasks) measure "$1"; exit ;;
+            baseline|pair|compare|profile|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|tasks) measure "$1"; exit ;;
         esac
         if [[ $1 == profiles || $1 == extended ]]; then
             # Upgrade in place from a stopped, authenticated synthetic profile.
             git worktree add --detach "$HOME/original" "$base"
             select_release "$HOME/original"
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" prepare "$base"
+            run_check profiles prepare "$base"
         fi
         select_release "$PWD"
-        run_check() {
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$1.py" "$release"
-        }
         if [[ $1 == extended ]]; then
             python3 tests/verify/model.py --count 100000
             python3 tests/verify/model.py --cli --count 200 --mutations
@@ -159,7 +147,7 @@ case $1 in
             run_check profiles
             # Roll back with the same installer and a closed, synthetic profile.
             select_release "$HOME/original"
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" rollback
+            run_check profiles rollback
             select_release "$PWD"
             ./install.sh --uninstall
             current=$HOME/.local/lib/owndesk/current
@@ -167,7 +155,7 @@ case $1 in
             for unit in systemd/*; do [[ ! -L $HOME/.config/systemd/user/${unit##*/} ]]; done
             if systemctl --user is-active --quiet agent-desktop-reaper.timer; then exit 1; fi
             select_release "$PWD"
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" reinstall
+            run_check profiles reinstall
         elif [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             tests/e2e.sh "$release"

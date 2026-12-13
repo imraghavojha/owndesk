@@ -11,7 +11,7 @@ if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
     echo 'Refusing to use an existing account. Start on a fresh VM.' >&2
     exit 1
 fi
-case ${1:-installed} in fast|installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents) ;; *) exit 2 ;; esac
+case ${1:-installed} in fast|installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|web|pressure|reclaim|budget|endurance|first|first-pressure|agents) ;; *) exit 2 ;; esac
 if [[ ${1:-} == agents ]]; then python3 -I tests/verify/provider.py check; fi
 control=${5:-optimized}
 [[ $control == optimized || $control == main ]]
@@ -80,7 +80,7 @@ UNIT
 "${as_user[@]}" systemctl --user daemon-reload
 result=0
 case ${1:-installed} in
-    baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak|transfers)
+    baseline|pair|compare|profile|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak|transfers)
         cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
         sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200%
         if [[ $1 == transfers || $1 == soak || $1 == isolation || $1 == gui || $1 == tasks ]]; then

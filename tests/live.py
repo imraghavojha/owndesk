@@ -8,24 +8,17 @@ import subprocess
 import sys
 import threading
 import time
-from hashlib import sha256
 from pathlib import Path
 from uuid import uuid4
 
 from protocol import call, client
+from verify.runtime import DATA, STATE, is_active, run_cli, runtime, thread_env, token
 
 release = Path(sys.argv[1])
 
 server = release / "mcp/server.py"
 CLI = release / "bin/agent-desktop"
-STATE = Path.home() / ".local/state/agent-desktop"
-DATA = Path.home() / ".local/share/agent-desktop"
-RUN = Path(f"/run/user/{os.getuid()}")
 made = []
-
-
-def token(name):
-    return sha256(name.encode()).hexdigest()[:12]
 
 
 def new_id(label):
@@ -35,16 +28,9 @@ def new_id(label):
 
 
 def cli(name, *args, status=0, **extra):
-    env = dict(os.environ, AGENT_DESKTOP_ID=name, **extra)
-    env.pop("T3CODE_THREAD_ID", None)
-    proc = subprocess.run([CLI, *args], env=env, capture_output=True, text=True, timeout=120)
-    assert proc.returncode == status, (args, proc.returncode, proc.stdout, proc.stderr)
+    proc = run_cli(CLI, name, *args, timeout=120, **extra)
+    assert proc.returncode == status, (args[0], proc.returncode, status)
     return proc.stdout.strip(), proc.stderr.strip()
-
-
-def active(name):
-    unit = f"agent-desktop@{token(name)}.service"
-    return subprocess.run(["systemctl", "--user", "is-active", "--quiet", unit]).returncode == 0
 
 
 def text(blocks):
@@ -86,8 +72,7 @@ async def worker_checks():
                 pass
         ok("first call starts the desktop, launches an app, and holds client.lock")
 
-        runtime = RUN / f"agent-desktop-{token(a)}"
-        mode = oct((runtime / "vnc.sock").stat().st_mode & 0o777)
+        mode = oct((runtime(a) / "vnc.sock").stat().st_mode & 0o777)
         listeners = subprocess.check_output(["ss", "-Hltnp"], text=True)
         assert mode == "0o600" and "Xtigervnc" not in listeners, (mode, listeners)
         described, _ = cli(a, "status")
@@ -114,7 +99,7 @@ async def worker_checks():
         video, _ = cli(a, "record", "start")
         await call(s, "pyautogui.moveTo(300, 300, duration=1)")
         cli(a, "stop")
-        assert not active(a)
+        assert not is_active(a)
         frames = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                                           "stream=nb_frames", "-of", "csv=p=0", video], text=True)
         assert int(frames) > 0, frames
@@ -126,7 +111,7 @@ async def worker_checks():
         assert video in journal, "Stopping the desktop did not finish its recording."
         out = text(await call(s, "log(windows())"))
         assert out.startswith("The desktop was restarted."), out
-        assert "Galculator" not in out and active(a)
+        assert "Galculator" not in out and is_active(a)
         ok("after agent-desktop stop, the same session gets a fresh desktop: " + out.splitlines()[0])
     await asyncio.sleep(1)
     with open(lock_file, "rb") as probe:
@@ -138,13 +123,13 @@ async def worker_checks():
 async def eviction_checks(parked):
     one = {"AGENT_DESKTOP_MAX": "1", "AGENT_DESKTOP_EVICT_SECONDS": "4"}
     b = new_id("b")
-    assert active(parked)
+    assert is_active(parked)
     _, err = cli(b, "start", status=1, **one)
     assert "busy" in err, err
     ok("pool of 1 with a just-used parked desktop refuses: " + err.splitlines()[-1][:70])
     await asyncio.sleep(5)
     _, err = cli(b, "start", **one)
-    assert "Stopping unused desktop" in err and not active(parked) and active(b), err
+    assert "Stopping unused desktop" in err and not is_active(parked) and is_active(b), err
     ok("after the grace period a parked desktop is evicted: " + err.splitlines()[0][:90])
 
     c = new_id("c")
@@ -152,12 +137,12 @@ async def eviction_checks(parked):
         await call(s, "log(1)")
         await asyncio.sleep(5)
         _, err = cli(c, "start", status=1, **one)
-        assert "busy" in err and active(b), err
+        assert "busy" in err and is_active(b), err
         ok("a desktop with a connected session is not evicted")
     cli(b, "handoff", "eviction test", **one)
     await asyncio.sleep(5)
     _, err = cli(c, "start", status=1, **one)
-    assert "busy" in err and active(b), err
+    assert "busy" in err and is_active(b), err
     ok("a desktop in a pending handoff is not evicted")
     cli(b, "release")
     cli(b, "stop")
@@ -205,7 +190,7 @@ async def login_checks(port):
 
     cli(login, "release")
     out, err = proc.communicate(timeout=60)
-    assert proc.returncode == 0 and "Saved." in out and not active(login), (proc.returncode, out, err)
+    assert proc.returncode == 0 and "Saved." in out and not is_active(login), (proc.returncode, out, err)
     ok("login: " + out.strip().splitlines()[-1])
 
     seeded = new_id("seeded")
@@ -229,8 +214,8 @@ async def main():
         await login_checks(httpd.server_address[1])
     finally:
         for name in made:
-            subprocess.run([CLI, "release"], env=dict(os.environ, AGENT_DESKTOP_ID=name), capture_output=True)
-            subprocess.run([CLI, "stop"], env=dict(os.environ, AGENT_DESKTOP_ID=name), capture_output=True)
+            subprocess.run([CLI, "release"], env=thread_env(name), capture_output=True)
+            subprocess.run([CLI, "stop"], env=thread_env(name), capture_output=True)
             for root in (DATA, STATE):
                 shutil.rmtree(root / token(name), ignore_errors=True)
 

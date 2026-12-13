@@ -19,6 +19,27 @@ def unit(thread):
     return f"agent-desktop@{token(thread)}.service"
 
 
+def runtime(thread):
+    return RUN / f"agent-desktop-{token(thread)}"
+
+
+def is_active(thread):
+    return properties(unit(thread), "ActiveState")["ActiveState"] == "active"
+
+
+def thread_env(thread, *, t3=False, **extra):
+    env = dict(os.environ, **extra)
+    env.pop("T3CODE_THREAD_ID", None)
+    env.pop("AGENT_DESKTOP_ID", None)
+    env["T3CODE_THREAD_ID" if t3 else "AGENT_DESKTOP_ID"] = thread
+    return env
+
+
+def run_cli(cli, thread, *args, timeout, **options):
+    return subprocess.run([cli, *args], env=thread_env(thread, **options),
+                          capture_output=True, text=True, timeout=timeout)
+
+
 def ctl(*args):
     return subprocess.check_output(["systemctl", "--user", *args], text=True, timeout=10).strip()
 
@@ -91,7 +112,7 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
                    for pid, a in commands.items()), f"wrong or missing {app} in service"
     # Before first use the systemd listener must be waiting for this release's
     # launcher. Once activated, verify the actual interpreter and program.
-    root = RUN / f"agent-desktop-{token(thread)}"
+    root = runtime(thread)
     launchers = []
     for pid, args in commands.items():
         if not args:

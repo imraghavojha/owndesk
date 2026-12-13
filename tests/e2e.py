@@ -1,7 +1,6 @@
 """Acceptance on an idle host with two slots, including takeover through the viewer."""
 
 import asyncio
-from hashlib import sha256
 import os
 from pathlib import Path
 import re
@@ -14,26 +13,20 @@ from uuid import uuid4
 from PIL import Image
 
 from protocol import call, client, png
-from verify.runtime import verify_desktop
+from verify.runtime import DATA, STATE, cgroup, ctl, run_cli, thread_env, token, unit, verify_desktop
 
 release = Path(sys.argv[1])
 server = release / "mcp/server.py"
 ids = [f"owndesk-test-{uuid4().hex}" for _ in range(2)]
-tokens = [sha256(name.encode()).hexdigest()[:12] for name in ids]
-units = [f"agent-desktop@{token}.service" for token in tokens]
-profiles = [Path.home() / ".local/share/agent-desktop" / token for token in tokens]
-states = [Path.home() / ".local/state/agent-desktop" / token for token in tokens]
-
-
-def ctl(*args):
-    return subprocess.check_output(["systemctl", "--user", *args], text=True).strip()
+tokens = [token(thread) for thread in ids]
+units = [unit(thread) for thread in ids]
+profiles = [DATA / name for name in tokens]
+states = [STATE / name for name in tokens]
 
 
 def cli(index, *args, status=0):
-    env = dict(os.environ, T3CODE_THREAD_ID=ids[index])
-    env.pop("AGENT_DESKTOP_ID", None)
-    proc = subprocess.run([release / "bin/agent-desktop", *args], env=env, capture_output=True, text=True, timeout=60)
-    assert proc.returncode == status, (args, proc.returncode, proc.stderr)
+    proc = run_cli(release / "bin/agent-desktop", ids[index], *args, t3=True, timeout=60)
+    assert proc.returncode == status, (args[0], proc.returncode, status)
     return proc.stdout.strip()
 
 
@@ -49,12 +42,19 @@ def type_in_viewer(url):
         page.goto(url)
         canvas = page.locator("canvas").first
         canvas.wait_for(state="visible", timeout=20000)
-        page.wait_for_timeout(2000)
+        # Require the intended desktop and an acknowledgement over the real RFB connection.
+        painted = """expected => {
+            const c = document.querySelector('canvas');
+            if (!c || c.width !== 1280 || c.height !== 800) return false;
+            const rgb = c.getContext('2d').getImageData(640,450,1,1).data;
+            return expected.every((v, i) => Math.abs(rgb[i] - v) < 30);
+        }"""
+        page.wait_for_function(painted, arg=[0, 0, 255], timeout=20000)
         box = canvas.bounding_box()
         # The field sits at (125, 151) on the 1280x800 desktop.
         page.mouse.click(box["x"] + box["width"] * 125 / 1280, box["y"] + box["height"] * 151 / 800)
         page.keyboard.type("owndesk", delay=120)
-        page.wait_for_timeout(1500)
+        page.wait_for_function(painted, arg=[0, 255, 0], timeout=10000)
         browser.close()
 
 
@@ -68,6 +68,9 @@ async def initialize(session, index):
     color = ("red", "blue")[index]
     rgb = ((255, 0, 0), (0, 0, 255))[index]
     html = f"<title>{token}</title><body style='background:{color}'><input autofocus><br><textarea></textarea>"
+    html += """<script>document.querySelector('input').oninput = e => {
+        if (e.target.value === 'owndesk') document.body.style.background = 'lime'
+    }</script>"""
     code = f"""import os, subprocess
 from pathlib import Path
 options = (os.environ.get("NODE_OPTIONS"), os.environ.get("MALLOC_ARENA_MAX"))
@@ -114,7 +117,7 @@ async def run(work):
                 for index, session in enumerate((a, b)):
                     block, = await call(session, "log(subprocess.check_output(['xclip','-o','-selection','clipboard']).decode())")
                     assert block.text.strip() == tokens[index]
-                groups = [Path("/sys/fs/cgroup" + ctl("show", "-p", "ControlGroup", "--value", unit)) for unit in units]
+                groups = [cgroup(ctl("show", "-p", "ControlGroup", "--value", unit)) for unit in units]
                 assert all(path.name == unit for path, unit in zip(groups, units))
             cli(0, "stop")
             assert not groups[0].exists() and groups[1].exists()
@@ -154,8 +157,7 @@ async def run(work):
                        "page = browser(); assert page.locator('input').input_value() == 'owndesk'")
         # The documented takeover: a recording ends first, and the wait returns a screenshot.
         cli(1, "record", "start")
-        env = dict(os.environ, T3CODE_THREAD_ID=ids[1])
-        env.pop("AGENT_DESKTOP_ID", None)
+        env = thread_env(ids[1], t3=True)
         waiter = subprocess.Popen([release / "bin/agent-desktop", "handoff", "--view-only", "--wait", "--timeout", "60", "Second takeover"],
                                   env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         link = waiter.stdout.readline()

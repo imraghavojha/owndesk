@@ -8,7 +8,7 @@ import re
 import shutil
 import time
 
-from lab import HOME, RESULTS, is_active, elapsed, require, run_lab, until
+from lab import HOME, RESULTS, is_active, elapsed, report_failure, require, run_lab, until
 from runtime import pids, verify_desktop
 from tasks import fixtures, grade, policy
 
@@ -286,13 +286,7 @@ async def test(lab):
                 try:
                     actions += await case(lab, task, variant, site)
                 except Exception as exc:
-                    from lab import leaves
-                    import traceback
-                    for inner in leaves(exc):
-                        for frame in traceback.extract_tb(inner.__traceback__):
-                            if Path(frame.filename).is_relative_to(Path(__file__).parent):
-                                print(f'File "{Path(frame.filename).name}", line {frame.lineno}, in {frame.name}')
-                        print(type(inner).__name__ + ":")
+                    report_failure(exc)
                     # Only these tasks use synthetic documents, never login or handoff.
                     thread = lab.made[-1]
                     if is_active(thread) and not (RESULTS / f"{task}.png").exists():

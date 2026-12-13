@@ -211,9 +211,6 @@ async def sample(lab, threads, mode, returning, row):
             post = meter.snapshot(threads, groups)
             row["post"] = post
             row["trace"] = meter.interval(snap, post, trace_cpu, seconds)
-        if mode == "chrome" and row["plan"] == "study":
-            from study import forms
-            row["forms"] = await forms(lab, sessions[0], threads, groups, post)
         if mode == "native" and count == 1:
             row["phase"] = "handoff"
             start = time.monotonic()
@@ -271,13 +268,11 @@ async def test(lab):
     revision, arm, repeat, plan = sys.argv[2:6]
     require(len(os.sched_getaffinity(0)) == 2, "expected two CPUs")
     runner = environment()
-    async def record(threads, mode, returning, trial=None):
+    async def record(threads, mode, returning):
         sample_start = time.monotonic()
         initial = meter.cpu()
         row = dict(revision=revision, arm=arm, repeat=int(repeat), settle_s=SETTLE, idle_s=IDLE,
                    hz=meter.TICKS, cores=runner["cores"], runner=runner, plan=plan, success=False)
-        if trial:
-            row["trial"] = trial
         try:
             await sample(lab, threads, mode, returning, row)
             row["success"] = True
@@ -290,13 +285,6 @@ async def test(lab):
             row.update(lifecycle_cpu_s=meter.cpu()-initial, elapsed_ms=elapsed(sample_start))
             with (RESULTS / "metrics.jsonl").open("a") as log:
                 print(json.dumps(row, separators=(",", ":")), file=log)
-
-    if plan == "study":
-        from study import setting, trials
-        for name, mode in trials(arm, int(repeat)):
-            with setting(name):
-                await record([lab.new("perf")], mode, False, name)
-        return
 
     for n in [1, 2, 4] if plan == "compare" else [1]:
         for mode in ("bare", "idle", "native", "chrome"):

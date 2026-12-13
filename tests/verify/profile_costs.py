@@ -9,7 +9,6 @@ from pathlib import Path
 import random
 import re
 import resource
-import shutil
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -17,9 +16,9 @@ import xml.etree.ElementTree as ET
 from bench import action, first, idle, marker, sample, wait_for_color
 from isolation import COLORS, PROBE
 from lab import HOME, RESULTS, elapsed, require, run_lab
-from meter import TICKS, cpu, interval, role, service, snapshot
+from meter import TICKS, cpu, interval, role, snapshot
 from report import validate_snapshot
-from runtime import DATA, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
+from runtime import DATA, argv, ctl, pids, properties, token, verify_desktop, worker_pid
 
 COORD = HOME / "coordinates"
 
@@ -168,10 +167,9 @@ except Exception:
 
 
 # Run in fresh interpreters on the real display, after the measured work.
-# The module import includes the SDK's schema setup. The worker also binds PyAutoGUI.
+# Measure Python module initialization separately from a real MCP handshake.
 IMPORTS = """
-import gc, json, sys, time
-from ctypes import CDLL
+import json, sys, time
 from runpy import run_path
 
 def stamp():
@@ -179,20 +177,12 @@ def stamp():
         pss = next(int(line.split()[1]) for line in file if line.startswith('Pss:'))
     return (pss, time.process_time_ns(), time.perf_counter_ns())
 
-libc = CDLL(None)
 before = stamp()
 loaded = run_path(sys.argv[1])
 if 'initialize_namespace' in loaded:
     loaded['initialize_namespace']()
 after = stamp()
-gc.collect()
-collected = stamp()
-libc.malloc_trim(0)
-trimmed = stamp()
 print(json.dumps(dict(initial_kib=before[0], loaded_kib=after[0],
-                      collected_kib=collected[0], trimmed_kib=trimmed[0],
-                      collect_ms=round((collected[1]-after[1])/1e6, 3),
-                      trim_ms=round((trimmed[1]-collected[1])/1e6, 3),
                       cpu_ms=round((after[1]-before[1])/1e6, 3),
                       wall_ms=round((after[2]-before[2])/1e6, 3))))
 """
@@ -275,24 +265,6 @@ while {title!r} in windows():
     if time.monotonic() >= end:
         raise TimeoutError('window not closed')
     time.sleep(.02)""")
-    return results
-
-
-async def attachment_trials(lab):
-    # A fresh MCP connection per allocator setting on the same installed
-    # desktop. Don't change the environment of the display or any apps.
-    thread = lab.new("frames")
-    lab.command(thread, "start")
-    group = lab.observe(thread)
-    results = {}
-    for label, settings in (("default", {}), ("trim", {"MALLOC_TRIM_THRESHOLD_": "65536"}),
-                            ("arena", {"MALLOC_ARENA_MAX": "1"})):
-        async with lab.connect(thread, **settings) as session:
-            await lab.ask(session, f"""import os
-assert all(os.environ.get(k) == v for k, v in {settings!r}.items())""")
-            verify_desktop(lab.release, thread)
-            results[label] = await attachment_costs(lab, session, group)
-    lab.stop(thread)
     return results
 
 
@@ -455,48 +427,6 @@ def preferences_digest(thread):
                 commands=digest(keys.find("property[@name='commands']")))
 
 
-def wm_costs(lab, stopped):
-    """Attribute first-use work. Only copy these XML files from a stopped synthetic desktop."""
-    xml = Path("config/xfce4/xfconf/xfce-perchannel-xml")
-    source = DATA / token(stopped) / xml
-    keys, wm = "xfce4-keyboard-shortcuts.xml", "xfwm4.xml"
-    # Compare initializing only the 14 theme-related properties to initializing the full set.
-    # Hold bindings and the two application defaults constant in this pair.
-    theme_properties = {
-        "theme", "button_layout", "title_alignment", "title_font", "double_click_action", "easy_click",
-        "frame_opacity", "inactive_opacity", "popup_opacity", "borderless_maximize", "titleless_maximize",
-        "show_dock_shadow", "show_frame_shadow", "show_popup_shadow", "use_compositing", "workspace_count",
-    }
-    tests = dict(fresh=(), keys=(keys,), wm=(wm,), theme=(keys, wm), both=(keys, wm))
-    result = []
-    for case in [*tests, *reversed(tests)]:
-        t = lab.new("startup")
-        dest = DATA / token(t) / xml
-        start, before, controller = time.monotonic(), cpu(), time.process_time()
-        if tests[case]:
-            dest.mkdir(parents=True)
-            for filename in tests[case]:
-                shutil.copyfile(source / filename, dest / filename)
-            if case == "theme":
-                tree = ET.parse(dest / wm)
-                general = tree.find("property[@name='general']")
-                general[:] = [p for p in general if p.get("name") in theme_properties]
-                require(len(general) == len(theme_properties), "missing theme setting")
-                tree.write(dest / wm, encoding="UTF-8", xml_declaration=True)
-        lab.command(t, "start")
-        duration = elapsed(start)
-        cost = cpu() - before + (time.process_time() - controller)
-        group = lab.observe(t)
-        stamps = properties(unit(t), "ActiveEnterTimestampMonotonic", "InactiveExitTimestampMonotonic")
-        result.append(dict(case=case, start_ms=duration, cpu_ms=round(cost*1000, 3),
-                           service_ms=round(service(group)["cpu_us"]/1000, 3),
-                           activation_ms=(int(stamps["ActiveEnterTimestampMonotonic"]) -
-                                          int(stamps["InactiveExitTimestampMonotonic"]))/1000))
-        verify_desktop(lab.release, t, worker=False)
-        lab.stop(t)
-    return result
-
-
 async def test(lab):
     report = {}
     t = lab.new("profile")
@@ -551,13 +481,11 @@ async def test(lab):
         control = reference["returning"]["saved"]
         lab.event("settings-diff", **{k: int(v != control[k]) for k, v in saved.items()})
         require(saved == control, "saved types changed")
-    trials = wm_costs(lab, t)
-    attachments = await attachment_trials(lab)
     windows = {mode: await idle_windows(lab, mode) for mode in ("native", "chrome")}
     disk = await repeated_profiles(lab)
     with results.open("a") as stream:
-        print(json.dumps(dict(sha=lab.release.name, costs=report, startup_trials=trials,
-                              attachment_trials=attachments, idle_windows=windows, disk_bytes=disk)), file=stream)
+        print(json.dumps(dict(sha=lab.release.name, costs=report,
+                              idle_windows=windows, disk_bytes=disk)), file=stream)
 
 
 if __name__ == "__main__":
