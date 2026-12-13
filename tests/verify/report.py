@@ -10,7 +10,7 @@ import re
 from statistics import median, stdev
 import sys
 
-ORIGINAL = "f1fb3237708ac0e8d4fa7d74d43e2021bc5cb97f"
+ORIGINAL = "ebef69952203c9370e762902596e6aee5f8c754d"
 HISTORICAL = "7235f46117b46d11222d0162d95fe602c10c90d2"
 DIRECT = {"front", "worker", "launcher", "session", "clipboard"}
 DISPLAY = ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfdesktop", "xfce4-panel")

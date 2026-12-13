@@ -229,6 +229,9 @@ def paste(text):
 
 
 def main():
+    # A clipboard owner has no widgets to publish.
+    # The Chrome listener connects to the accessibility bus explicitly.
+    os.environ["NO_AT_BRIDGE"] = "1"
     action = sys.argv[1]
     if action == "_hold":
         hold_clipboard(marshal.load(sys.stdin.buffer))
