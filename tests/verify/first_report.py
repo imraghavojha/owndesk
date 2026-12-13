@@ -23,16 +23,26 @@ def correct(r):
             and r["down"] == r["up"] == 2)
 
 
-def validate(rows):
+def validate(rows, *, interrupted_first=None):
     require(rows, "no starts")
     plan, runner = rows[0]["plan"], rows[0]["runner"]
     require(plan in ("first", "first-pressure") and len(set(runner["cores"])) == 2
             and runner["quota"] == 2 * runner["period"] > 0, "wrong plan or CPU limit")
-    order = "ABAB" if rows[0]["arm"] == "A" else "BABA"
+    first = interrupted_first or rows[0]["arm"]
+    require(first in ("A", "B"), "invalid first arm")
+    order = "ABAB" if first == "A" else "BABA"
     fields = "repeat arm competing count returning index".split()
     expected = [(i, arm, other, n, returning, j)
                 for i, arm in enumerate(order) for other in (False, True)
                 for n in LIMIT_MIB for returning in (False, True) for j in range(n)]
+    if interrupted_first:
+        # inside.sh attempts the next arm even if one round aborts on
+        # teardown. The archive can count a prefix of each failed round.
+        partial = []
+        for round_id in range(len(order)):
+            count = sum(r["repeat"] == round_id for r in rows)
+            partial.extend([step for step in expected if step[0] == round_id][:count])
+        expected = partial
     require([tuple(r[k] for k in fields) for r in rows] == expected, "missing or reordered starts")
     revisions = {}
     for r in rows:
@@ -49,14 +59,19 @@ def validate(rows):
         if not r["index"]:
             series = p, cpu
         require(series == (p, cpu), "inconsistent simultaneous counters")
+        if "cold_ms" in r:
+            require(math.isfinite(r["cold_ms"]) and r["cold_ms"] > 0, "bad attempt time")
         if "failed" in r:
-            require(r["ok"] is False, "reported exception as success")
+            require(r["ok"] is False and re.fullmatch("[A-Za-z0-9_]+", r["failed"]), "invalid exception")
             continue
+        require(all(type(r[k]) is bool for k in FLAGS) and
+                all(type(r[k]) is int and r[k] >= 0 for k in ("down", "up", "paste", "beforeinput", "input")),
+                "invalid event counters")
         require(r["ok"] is correct(r), "wrong first-input grade")
         values = [r[k] for k in STAGES]
-        require(all(math.isfinite(t) and t >= 0 for t in values) and r["cold_ms"] > 0
+        require(all(math.isfinite(t) and t >= 0 for t in values)
                 and abs(sum(values) - r["cold_ms"]) < .1, "missing startup time")
-    return plan, revisions["B"]
+    return plan, revisions.get("B")
 
 
 def summary(paths):

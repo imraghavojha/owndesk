@@ -343,7 +343,8 @@ assert first.validate(starts) == ("first-pressure", "f"*40)
 for change in [dict(input=0), dict(paste=2), dict(up=1), dict(untouched=False), dict(field=False),
                dict(visible=False), dict(entered=False), dict(exact=False), dict(acknowledged=False),
                dict(beforeinput=0), dict(failed="TimeoutError"), dict(limit_bytes=0), dict(cold_ms=2),
-               dict(series_cpu_s=.5), dict(arm="B"), dict(index=2)]:
+               dict(series_cpu_s=.5), dict(arm="B"), dict(index=2), dict(input=True), dict(entered=1),
+               dict(failed="TimeoutError", ok=False, cold_ms=float("nan"))]:
     try:
         first.validate(starts[:-1] + [dict(starts[-1], **change)])
     except ValueError:
@@ -351,3 +352,19 @@ for change in [dict(input=0), dict(paste=2), dict(up=1), dict(untouched=False), 
     raise AssertionError(f"accepted bad first input {change}")
 first.validate(starts[:-1] + [dict(starts[-1], ok=False, acknowledged=False, input=0, entered=False)])
 print("PASS missed, duplicated, misdirected and mistimed first actions rejected")
+
+
+# An interrupted run can be inventoried, never accepted as a complete
+# performance comparison. Omitting an attempt from within a round is invalid.
+interrupted = starts[:20] + starts[28:]
+assert first.validate(interrupted, interrupted_first="B") == ("first-pressure", "f"*40)
+assert first.validate(starts[28:31], interrupted_first="B") == ("first-pressure", None)
+for rows, arm in [(interrupted, None), (interrupted, "A"), (interrupted, "?"),
+                  (starts[:12]+starts[13:], "B"), (starts[:28]+starts[:5], "B"),
+                  (starts[28:29]+starts[:1], "B")]:
+    try:
+        first.validate(rows, interrupted_first=arm)
+    except ValueError:
+        continue
+    raise AssertionError("invalid or incomplete first-input series accepted")
+print("PASS strict first-input comparisons and accounting for interrupted rounds")
