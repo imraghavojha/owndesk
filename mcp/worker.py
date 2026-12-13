@@ -417,6 +417,10 @@ def run_batch(code, send):
         try:
             initialize_namespace()
             previous = (input_state() or set()) - owned
+            if previous:
+                # The owner may have gone away during a takeover. Clear
+                # abandoned inputs before they affect the first new action.
+                previous -= release_input(previous)
             reply = run_code(code)
             if reply["error"]:
                 with suppress(Exception):
@@ -654,20 +658,22 @@ def release_input(only=None):
         # Check the lease after connecting, so we cannot reconnect to a new
         # server between the identity check and releasing its input.
         if not lease or lease_path is None:
-            return
+            return set()
         try:
             current = lease_path.stat()
         except FileNotFoundError:
-            return
+            return set()
         if f"{current.st_dev}:{current.st_ino}" != lease:
-            return
+            return set()
         down = held_inputs(connection)
         if only is not None:
             down.intersection_update(only)
-        for code in sorted(claim(down), reverse=True):
+        released = claim(down)
+        for code in sorted(released, reverse=True):
             fake_input(connection, X.KeyRelease if code >= 8 else X.ButtonRelease, code)
             fcntl.lockf(active_lease(), fcntl.LOCK_UN, 1, code)
         connection.sync()
+        return released
 
 
 def main():
