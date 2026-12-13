@@ -115,14 +115,17 @@ p.evaluate('''([text,read])=>{{
   window.seen={{keydown:0,paste:0,beforeinput:0,input:0,blur:0,
                time:-1,types:0,lag:-1,loaded:-1,ready:-1,match:0,empty:0}}
 }}''', [{expected!r}, {step}%2])
-paste_text({expected!r})
+probe=paste_text({expected!r})
 actual = target.input_value()
 log(json.dumps([actual == {expected!r}, not actual, actual.startswith("Shipment"), actual.startswith("Édition"),
     p.evaluate('document.hasFocus() && document.activeElement.tagName=="TEXTAREA"'),
-    *p.evaluate('Object.values(seen)')]))
+    *p.evaluate('Object.values(seen)'),probe]))
 """)
                 (exact, blank, original, steptext, focused, down, paste, beforeinput, entered, blur,
-                 _, plain, lag, loaded, ready, match, empty) = json.loads(result)
+                 _, plain, lag, loaded, ready, match, empty, probe) = json.loads(result)
+                if probe:
+                    row.setdefault("probe", []).append(dict(n=i,step=step,ms=elapsed(start),ready=ready,loaded=int(loaded),
+                                                   match=int(match),entered=entered,**probe))
                 row.setdefault("details", []).append([int(plain), lag, int(loaded), ready, int(match), int(empty)])
                 if not exact or [down, paste, beforeinput, entered]!=[1,1,1,1]:
                     miss = dict(n=i, step=step, exact=int(exact), blank=int(blank), source=int(original),

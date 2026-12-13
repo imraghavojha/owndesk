@@ -152,11 +152,43 @@ def watch_chrome_insert(text, pid):
         # No event will arrive. Keep the same bound as for a transformed field.
         pass
 
-    def wait():
+    def wait(temporary, first_read):
         # An input may transform the value, mask it, or cancel the paste.
         # Never repeat the chord. The subscription ends with this helper.
-        GLib.timeout_add(2500, loop.quit)
+        token = clipboard_owner()
+        probe = {}
+        reads = first_read.count(b"Waiting for selection request number")
+
+        def inspect():
+            import fcntl, termios, struct
+            from pathlib import Path
+            name = Path(f"/proc/{temporary.pid}/wchan").read_text().strip() if temporary.poll() is None else ""
+            state = ["", "0", "pipe_write", "do_select", "do_poll", "poll_schedule_timeout.constprop.0",
+                     "wait_woken", "ep_poll", "do_epoll_wait", "pipe_read"]
+            size = struct.unpack("I", fcntl.ioctl(temporary.stderr, termios.FIONREAD, b"    "))[0]
+            more = os.read(temporary.stderr.fileno(), size) if size else b""
+            return [int(temporary.poll() is None), int(clipboard_owner()==token), state.index(name) if name in state else -1,
+                    size, more.count(b"Waiting for selection request number")]
+
+        def probe_clip():
+            probe.update(first=reads, before=inspect())
+            try:
+                done = subprocess.run([*XCLIP, "-out", "-target", "UTF8_STRING"], capture_output=True, timeout=.25)
+                probe["result"] = int(done.returncode==0 and done.stdout==text.encode())
+            except subprocess.TimeoutExpired:
+                probe["result"] = -1
+            probe["after"] = inspect()
+
+            def timeout():
+                probe["timeout"] = 1
+                loop.quit()
+            GLib.timeout_add(650, timeout)
+        GLib.timeout_add(2500, probe_clip)
         loop.run()
+        if probe:
+            import json
+            probe["end"] = inspect()
+            print(json.dumps(probe), flush=True)
         if bus is not None:
             bus.close()
 
@@ -184,7 +216,7 @@ def wait_for_paste(temporary, wait):
             match = re.search(rb"Waiting for selection request number (\d+)", line)
             if match and int(match[1]) > 1:
                 if wait:
-                    return wait()
+                    return wait(temporary,chunk)
                 received = True
     raise RuntimeError("The focused window did not finish requesting the paste.")
 

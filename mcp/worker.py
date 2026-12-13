@@ -580,6 +580,7 @@ def initialize_namespace():
                 env=os.environ.copy(), input=text.encode(), capture_output=True,
             )
             checked(result)
+            return json.loads(result.stdout) if result.stdout else {}
 
         namespace.update(
             __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
