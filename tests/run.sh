@@ -35,4 +35,6 @@ xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py
 runtime=$(mktemp -d)
 trap 'rm -rf -- "$runtime"' EXIT
 env -u NO_AT_BRIDGE -u AT_SPI_BUS_ADDRESS XDG_RUNTIME_DIR="$runtime" GIO_USE_VFS=local \
+    xvfb-run -a dbus-run-session -- /usr/bin/python3 -IB tests/clipboard.py
+env -u NO_AT_BRIDGE -u AT_SPI_BUS_ADDRESS XDG_RUNTIME_DIR="$runtime" GIO_USE_VFS=local \
     xvfb-run -a dbus-run-session -- /usr/bin/python3 -IB tests/busy-dialog.py
