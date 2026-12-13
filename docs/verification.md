@@ -9,34 +9,37 @@ Use [the test map](#promise-evidence-and-boundary) to find failure evidence, [th
 On a checkout with GitHub CLI access to this public repository, use the workflow from the branch being checked.
 
 ```sh
-ref=cloud/owndesk-verification
+ref=cloud/owndesk-release-candidate
 gh workflow run ci.yml --ref "$ref" -f suite=installed
 gh workflow run ci.yml --ref "$ref" -f suite=extended
 gh run list --branch "$ref" --workflow ci.yml
 ```
 
-A push or PR runs `tests/run.sh`. A dispatch of `extended` also runs the fast job, a separate installation for faults, and a larger installed job with simulations, differential checks, `tests/e2e.sh`, isolation, soak, four GUI variants and the login exercise. The extended and profile-persistence jobs first create a stopped test profile using the original installed release. These use independent disposable accounts. Failure of either installed job blocks the result. An intentionally unscheduled matrix job provides no evidence.
+A push or PR runs `tests/run.sh`. The `installed` job clones the versioned source bundle into the disposable account and runs `tests/e2e.sh` on the selected release. A successful standalone dispatch also saves the tested source, commit and SHA-256 for seven days. The `extended` dispatch adds the fast job, independent faults and clipboard jobs, and an installed job with simulations, differential checks, e2e, isolation, soak, four GUI variants and the login exercise. An unscheduled job provides no evidence.
+
+For paired suites, `-f control=optimized` selects `3850c0f` (default) and `-f control=main` selects original main at `7235f46`. They are immutable commits, independent of branch movement. The CLI equivalent is `tests/verify/ubuntu.sh compare suite 17 candidate main`. Use the **same** control for the reporter. For original main, pass `--control 7235f46117b46d11222d0162d95fe602c10c90d2` to `report.py`, `browser_report.py` or `first_report.py`. The `profiles` suite also accepts either control, upgrades a stopped authenticated profile, exercises the candidate and then checks rollback, uninstall and reinstall. Every stage requires recognition by the local server and Chrome.
 
 | Goal | One command |
 |---|---|
 | Exact installed rerun on its original SHA and runner image family | `gh run rerun RUN_ID --failed` |
-| Repeat seed 19 of the Calc task alone | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=gui -f task=office -f seed=19` |
-| Grade both releases with the same two sets of six assignments | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=tasks -f seed=31 -f order=original` |
-| Exercise the real allocation, input and takeover races | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=isolation` |
-| Replay process and display faults | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=faults` |
-| Check divergent Chrome profiles | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=profiles` |
-| Repeat 24 reused-ID lifetimes plus 12 fresh browser starts on two cores | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=soak` |
+| Repeat seed 19 of the Calc task alone | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=gui -f task=office -f seed=19` |
+| Grade both releases with the same two sets of six assignments | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=tasks -f seed=31 -f order=original` |
+| Exercise the real allocation, input and takeover races | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=isolation` |
+| Replay process and display faults | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=faults` |
+| Run 1,200 rich clipboard transfers over four concurrent desktops and three starts | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=transfers` |
+| Check divergent Chrome profiles | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=profiles` |
+| Repeat 24 reused-ID lifetimes plus 12 fresh browser starts on two cores | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=soak` |
 | Replay the model and seeded event stream | `python3 tests/verify/model.py --seed 73` |
 | Compare a minimized trace to the real CLI using a stub manager | `python3 tests/verify/model.py --cli --events 0start,0take,0disconnect,+1800,0reap` |
 | Reproduce a planted error in a disposable copy, expecting a nonzero exit | `python3 tests/verify/model.py --fault accept-stale --events 1start,1stale` |
-| Profile both releases, candidate first | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=profile -f order=candidate` |
-| Repeat the allocator and browser driver experiments | `gh workflow run ci.yml --ref cloud/owndesk-verification -f suite=study -f order=original` |
+| Profile both releases, candidate first | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=profile -f order=candidate` |
+| Repeat the allocator and browser driver experiments | `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=study -f order=original` |
 
 On separate clean Ubuntu VMs the equivalent entry points are `tests/verify/ubuntu.sh fast`, `tests/verify/ubuntu.sh installed`, `tests/verify/ubuntu.sh faults` and `tests/verify/ubuntu.sh extended`. A focused GUI replay is `tests/verify/ubuntu.sh gui office 19`. Run as the VM's normal administrator with sudo. The script provisions dependencies and a dedicated login from a bundle of the **committed HEAD**. Include the full original SHA in the checkout for comparison runs. The test user has no access to the checkout's Git remote settings or the caller's environment through the bundle. The machine still has the usual shared filesystem and network.
 
 For an older incident whose GitHub rerun has expired, use the revision in [faults.csv](evidence/faults.csv) on its own disposable VM. For example, on a clean checkout of the branch, `git worktree add --detach ../fault-replay 3828d50 && (cd ../fault-replay && tests/verify/ubuntu.sh faults)` should fail the stale input release check. The same suite on the branch tip should pass. The runner image and signed packages can change over time.
 
-The fast script uses ShellCheck, real Bash and file locks against a fake manager, a pure model, protocol tests on Xvfb and a GTK dialog on Xvfb with its own bus. No assertion about TigerVNC follows from that job. `python3 tests/verify/model.py --count 100000` generates 40 transitions for each seed from 0 to 99,999. The model checks capacity, identity and ownership after each event. `--cli --count 200 --mutations` compares 8,000 generated steps with temporary copies of the real shell allocator, including simulated passage of time and explicit queue polls. It also runs five dedicated traces before and after mutation. A mutation must change exactly one source site and cause an allocator mismatch. Deletion shrinking reruns the same failure and prints the reduced events. Those four million transitions are simulated.
+The fast job uses ShellCheck, real Bash and file locks against a fake manager, a pure model, protocol tests and a binary clipboard test on Xvfb, and a GTK dialog on Xvfb with its own bus. No assertion about TigerVNC follows from that job. `python3 tests/verify/model.py --count 100000` generates 40 transitions for each seed from 0 to 99,999. The model checks capacity, identity and ownership after each event. `--cli --count 200 --mutations` compares 8,000 generated steps with temporary copies of the real shell allocator, including simulated passage of time and explicit queue polls. It also runs five dedicated traces before and after mutation. A mutation must change exactly one source site and cause an allocator mismatch. Deletion shrinking reruns the same failure and prints the reduced events. Those four million transitions are simulated.
 
 An additional fixture run in the workspace used `python3 -B tests/verify/model.py --cli --seed 200 --count 2000`. The 80,000 simulated steps included 680 evictions, 9 queue admissions, 77 expired waits, 78 reattachments and 393 timeouts with no allocator mismatch. A start, guard, stop or poll invokes the real shell with a stub manager. Pure clock steps and inapplicable events do not issue shell commands.
 
@@ -62,8 +65,8 @@ python3 tests/verify/model.py --seed 509 --fault forget-disconnected-human --eve
 `tests/verify/ubuntu.sh` starts a oneshot **test controller** under `user@UID.service`. The normal installer, CLI, reaper timer and release selector are used. No fixture is installed into a production unit. `tests/verify/inside.sh` compares all packaged files against the committed checkout, including the installer's service path substitution. It also checks that the active reaper timer belongs to this release before `tests/e2e.sh` runs. The controller independently inspects systemd properties, cgroup members, executable paths, the service file, VNC socket, display, bus, limits and Chrome's profile owner. `tests/verify/check.py` only forwards fixed diagnostic categories, numeric events and source locations. A skip, no completed checks or a nonzero exit fails the job.
 
 1. The CLI resolves the thread, checks the ID map and takes input and allocation locks. `lib/common.sh` counts live units and queued starts. `lib/session` evicts one eligible lease or the caller queues. Release and takeover use `lib/handoff.sh`. A detached viewer leaves a pending handoff until explicit release.
-2. `agent-desktop@.service` runs `_service-start` in `agent-desktops.slice`. The session builds the per-thread XDG directories, D-Bus activation list, profile and Xauthority. It reserves an X number through service cleanup, starts Xtigervnc, accessibility, XFCE and the Unix-socket launcher, then notifies readiness. `lib/apps.py` starts applications and recording processes inside this cgroup.
-3. `mcp/server.py` exposes one `python` tool over stdio. The front holds the client lock, serializes a batch and obtains `_env`. `mcp/worker.py` checks the lease and display through `_guard` and joins the service cgroup. It acknowledges the batch before executing it. A lost reply after acknowledgment must never cause an automatic retry. Native reads resolve the foreground and window identity on X11, then `mcp/accessibility.py` queries that private AT-SPI bus in a bounded subprocess. `browser()` checks the profile's Chrome PID and fresh debug endpoint before connecting Playwright. `lib/text.py` handles Unicode paste and selection restoration.
+2. `agent-desktop@.service` runs `_service-start` in `agent-desktops.slice`. The session builds the per-thread XDG directories, D-Bus activation list, profile and Xauthority. It reserves an X number through service cleanup, starts Xtigervnc, accessibility, XFCE and a socket listener, then notifies readiness. The first launch or recording replaces `systemd-socket-activate` with `lib/apps.py` in that same process. The launcher starts applications and recording processes inside this cgroup.
+3. The registered Python entry point `mcp/server.py` verifies the thread and uses exec to replace itself with the Rust stdio supervisor built from `mcp/front.rs`. It exposes one `python` tool. The front holds the client lock, serializes a batch and obtains `_env`. `mcp/worker.py` checks the lease and display through `_guard` and joins the service cgroup. It acknowledges the batch before executing it. A lost reply after acknowledgment must never cause an automatic retry. Native reads resolve the foreground and window identity on X11, then `mcp/accessibility.py` queries that private AT-SPI bus in a bounded subprocess. `browser()` checks the profile's Chrome PID and fresh debug endpoint before connecting Playwright. `lib/text.py` handles Unicode paste and selection restoration.
 4. A clean stop requests window close, recording finalization and browser shutdown. Systemd terminates the group. `lib/stop-clean.py` checks for remaining desktop processes. `lib/prune.py` handles expired profiles and caches. Tests check empty groups, released locks, X sockets and old process identities separately from the CLI exit status.
 
 All desktops share a Unix user. The assignment and takeover checks protect ordinary workflows and reject accidental drift in the supported helpers. A program running as that user can still read its files, open X displays or call other tools directly.
@@ -74,17 +77,21 @@ The test names below are relative to [tests](../tests). Each run links to the re
 
 | Promise | Check and evidence | What remains outside the check |
 |---|---|---|
-| One Python tool, lazy startup, persistent variables, text by default | `protocol.py` on Xvfb checks discovery before the first attach, text and PNG blocks, crops, pixel values, a changed frame and truncation. `live.py` checks a real first launch. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48958365742) | The SDK test client does not prove every editor's MCP integration. |
+| One Python tool, lazy startup, persistent variables, text by default | `wire.py` checks protocol negotiation, malformed calls and cancellation with a blocked output pipe. `protocol.py` on Xvfb checks discovery before the first attach, text and PNG blocks, crops, pixel values, a changed frame and truncation. `live.py` checks a real first launch. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48958365742) | The SDK test client does not prove every editor's MCP integration. |
 | One desktop per ID, isolated X11, bus, clipboard, screenshots and input | `verify/isolation.py` races concurrent CLI and MCP starts. Unique colors, GTK entry values, AT-SPI text, saved text and clipboard labels must agree for 1, 2, 4 and 8. Then it opens that many Chrome instances, sets distinct accounts at the same origin and reads them in reverse order. [Two-core grid](https://github.com/imraghavojha/owndesk/actions/runs/48968418864) `verify/faults.py` redirects the process environment on purpose. [Four wrong outcomes](https://github.com/imraghavojha/owndesk/actions/runs/48958050444) and [all four corrected](https://github.com/imraghavojha/owndesk/actions/runs/48958363577) | The checks cover cooperative tools. They cannot enforce a security boundary between arbitrary programs sharing a UID. |
 | No delivery to a newly focused window or a vanished dialog | `verify/faults.py` stalls the old clipboard owner, changes focus and requires zero entering either file, then checks a deliberate retry. [Failure](https://github.com/imraghavojha/owndesk/actions/runs/48955883538) and [replay](https://github.com/imraghavojha/owndesk/actions/runs/48956146564). `busy-dialog.py`, `protocol.py` and `verify/isolation.py` cover covered controls, changing titles, transient focus and closed dialogs. | X11 does not make a focus check and a subsequent keystroke atomic. Custom canvas controls may have no accessibility tree. |
 | Queue the third caller at two busy desktops, honor deadlines, evict only eligible work | `lifecycle.sh`, `verify/model.py` and `verify/fixture.py` test stop, start, pending jobs, leases, client and batch locks and oldest-first eviction. Five copy-only mutations fail. `live.py` and `verify/isolation.py` exercise real locks, a timeout and a successful queue. [Stress](https://github.com/imraghavojha/owndesk/actions/runs/48957951826) | The simulated clock covers the full 30-minute boundary. Installed tests age only synthetic leases. No FIFO guarantee. |
-| A call that dies cannot repeat an acknowledged action or leave a key pressed | `protocol.py` checks deadlines, cancellation and termination. `verify/isolation.py` kills a worker after typing one character and holding Shift and a button. A separate X client checks the keymap and the file must contain the character exactly once. A [delayed release](https://github.com/imraghavojha/owndesk/actions/runs/48967615670) from an obsolete worker also has to [leave the new session alone](https://github.com/imraghavojha/owndesk/actions/runs/48967912357). [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48957018053) | This does not make an arbitrary multi-step script transactional. A human must inspect uncertain application state. |
+| A call that dies cannot repeat an acknowledged action or leave a key pressed | `verify/faults.py` observes held keys and buttons through worker death, client disconnect and viewer takeover. `protocol.py` checks deadlines, cancellation and termination. `verify/isolation.py` kills a worker after typing one character and holding Shift and a button. A separate X client checks the keymap and the file must contain the character exactly once. A [delayed release](https://github.com/imraghavojha/owndesk/actions/runs/48967615670) from an obsolete worker also has to [leave the new session alone](https://github.com/imraghavojha/owndesk/actions/runs/48967912357). [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48957018053) | This does not make an arbitrary multi-step script transactional. A human must inspect uncertain application state. |
 | Human takeover, listener loss, reattachment and explicit release | `e2e.py` types through real noVNC in a separate sandboxed Chrome, disconnects, checks input denial and reattaches. `verify/isolation.py` tests the pending marker after both client and listener exit. `live.py` checks timeout. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48958365742) | Synthetic viewer only. No human, external network or authentication provider. View-only is a client preference. |
 | Valid recording before takeover, interruption and shutdown | `e2e.py`, `live.py` and `verify/faults.py` require decodable frames, kill ffmpeg and validate its replacement. [Invalid file](https://github.com/imraghavojha/owndesk/actions/runs/48955883538), [dead child](https://github.com/imraghavojha/owndesk/actions/runs/48957492404) and [fixed](https://github.com/imraghavojha/owndesk/actions/runs/48957734598) | A killed encoder can lose its unfinished recording. Tests check cleanup and recovery. |
 | Seed only from a stopped login and preserve independent sessions | `lifecycle.sh` checks exclusions and existing destinations. `verify/faults.py` pauses a copy while reopening login. [Overlap](https://github.com/imraghavojha/owndesk/actions/runs/48955883538) and [serialized](https://github.com/imraghavojha/owndesk/actions/runs/48956146564). `verify/profiles.py` uses a local HttpOnly cookie, two diverging profiles, a pre-existing one, one started during login, cache pruning, a browser crash and 14 observed authenticated or anonymous page reads on the candidate. The [original release](https://github.com/imraghavojha/owndesk/actions/runs/48967286290) creates the pre-existing account and a custom XFCE setting first. A [linked destination](https://github.com/imraghavojha/owndesk/actions/runs/48963033601) changed a sibling's preferences. The [replay](https://github.com/imraghavojha/owndesk/actions/runs/48963382227) requires no change and no launch. [Installed](https://github.com/imraghavojha/owndesk/actions/runs/48956614629) | Synthetic cookies cannot cover site-bound device keys, real MFA or a site's revocation policy. |
 | Release resources without losing saved work | `verify/soak.py` reuses two IDs through 12 cycles. It checks old PIDs, cgroups, sockets, locks, open descriptors and every recorded character. A second phase checks the first paste with other editable apps in front. The standalone soak, isolation and GUI jobs are pinned to two cores. The extended suite runs the same checks on the full runner. `verify/faults.py` reclaims a dead X lock. [Worker zombie](https://github.com/imraghavojha/owndesk/actions/runs/48955072661), [replay](https://github.com/imraghavojha/owndesk/actions/runs/48955265981) and [soak](https://github.com/imraghavojha/owndesk/actions/runs/48956090122) | Bounded test. A forced stop cannot save arbitrary unsaved documents. |
+| Concurrent clients do not abandon or interrupt a drag | `tests/protocol.py` and `verify/faults.py` check a failing reader, two gestures, owner death during a read, takeover and the first batch after release. [Miss](https://github.com/imraghavojha/owndesk/actions/runs/49053125750) and [replay](https://github.com/imraghavojha/owndesk/actions/runs/49053220581) | Advisory input ownership assumes cooperative clients. Simultaneous deliberate control of the same key has no independent physical state. |
+| One complete Chrome paste and the original rich selection | `verify/transfers.py` checks trusted events, focus and exact Unicode text in Chrome and reads the saved formats via X11 after each group. `verify/faults.py` holds the page in paste for 3.05 s, checks a limited field and reconnects through takeover. [Misses](https://github.com/imraghavojha/owndesk/actions/runs/49053479907) and [delayed replay](https://github.com/imraghavojha/owndesk/actions/runs/49054109814) | A matching insertion from Chrome ends the wait. A canceled, transformed or unobservable paste can take four seconds. A page blocking longer can still miss input. Always read back before retrying. |
 | Install and uninstall without clobbering profiles or a running release | `lifecycle.sh` tests a fixture install, queued selection, refusal and uninstall. `verify/inside.sh` switches real installed releases between comparison arms. [Matched run](https://github.com/imraghavojha/owndesk/actions/runs/48957450510) | No edits to real Codex or Claude settings. |
 | Complete useful work using only the assigned GUI | `verify/gui.py` and `verify/tasks/` grade a form, Galculator, Unicode editing, web-to-editor transfer, worker interruption and Calc to PDF. [Early failures](https://github.com/imraghavojha/owndesk/actions/runs/48955321206) and [stricter graders](https://github.com/imraghavojha/owndesk/actions/runs/48957331960) | Deterministic scripts check correctness. Model task success remains unmeasured. |
+
+The historical links in the table preserve the first failing cases. The [second-round experiment log](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2-experiments.md) records later failures, including incomplete Chrome input, renderer crashes, busy Calc dialogs, library imports and worker disconnects.
 
 ## Tasks and evidence handling
 
@@ -110,11 +117,15 @@ The last 100 numeric events per installed suite or task round and a fixed allowl
 
 ## Check the archived evidence
 
+### First round
+
+The files directly under `docs/evidence/` compare the earlier control `7235f46` to the first optimization branch. Use its full SHA when reading the original data.
+
 The [run records](evidence/) support an offline review with the Python standard library. Each comparison file is named after its GitHub run and contains a complete alternating series on one VM. The first command below rejects missing or failed samples. The next two reproduce [the comparison CSV](evidence/comparison.csv) byte for byte. Run these from the repository root.
 
 ```sh
 mkdir -p work
-python3 -B tests/verify/report.py docs/evidence/*.jsonl.gz --metric whole_mib --metric cold_ms
+python3 -B tests/verify/report.py docs/evidence/*.jsonl.gz --control 7235f46117b46d11222d0162d95fe602c10c90d2 --metric whole_mib --metric cold_ms
 python3 -B docs/evidence/summarize.py > work/comparison.csv
 cmp docs/evidence/comparison.csv work/comparison.csv
 python3 -B docs/evidence/challenge.py
@@ -136,12 +147,39 @@ The CSV lists sample counts for each arm, pooled p50, nearest-rank p95 and sampl
 
 The [AI Engineer page](https://ai.engineer/talks/O_zcc6Xl12g-all-code-is-slop-except-mine) was unavailable from the workspace. I read the [full English caption transcript](https://github.com/s-hiraoku/hiraoku-software-garden/blob/1b23552bddd6af3ebf989d440c97a9efe900fc11/docs/references/sources/all-code-is-slop/O_zcc6Xl12g_transcript.txt) of Lauren Tan's *All Code Is Slop (Except Mine)* through 17:14. The work applies the talk's sequence of turning corrections into durable checks (03:12), mapping features and giving the system a CLI (10:20), testing properties against a model (10:54–11:46), making states explicit (13:03) and establishing verification before automation (15:28). Here those ideas led to replayable lifecycle traces, real fault injection and independent observations of user-visible results.
 
-## Reproduce the resource comparison
+## Browser and pressure checks
 
-The original experiment below is pinned to the `cloud/owndesk-verification` branch. Subsequent work on optimization branches uses its tip `3850c0fb7bb1e76729d669172952ab87383b0400` as the control. Keep both revisions in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
+Use `gh workflow run ci.yml --ref cloud/owndesk-release-candidate -f suite=web -f order=original` and repeat with `-f order=candidate`. Replace `web` with a suite name from this table. Each dispatch gets its own Ubuntu VM. The test user, including the controller, runs with two logical CPUs on distinct cores and a two-CPU quota. Installation verifies the packaged code, selected service files and active timer. A missing capability fails the workload.
+
+| Suite | Work sampled on each VM | What can fail |
+|---|---|---|
+| `first` | 112 concurrent cold inputs across 1, 2 and 4 displays, fresh and returning, with and without a competing editor | The field, window and page must all have focus. A Unicode marker belongs to just one display. Exactly one trusted paste, beforeinput and input must arrive, with two key-downs and two key-ups. The GTK editor must stay empty. |
+| `first-pressure` | Same 112 attempts, with `MemoryHigh` active before the starts. The one, two and four desktop slice thresholds are 440, 740 and 1,330 MiB, or 460, 790 and 1,450 with the editor | Each series must actually cross its threshold and stall. A new read after an error observes the field and event counts without repeating the action. |
+| `web` | 1, 2 and 4 desktops with three tabs apiece, four orders per desktop on both fresh and returning profiles. 112 orders per release on each VM | Each exact order, receipt, saved draft and download must match. Verify the rendered chart and reload both saved states after 30 s of quiet. Repeat visits use the same origin and profiles. |
+| `pressure` | Two desktops, 16 orders each, 840 MiB desktop slice high threshold with swap permitted | A test without actual reclaim pressure fails. Read PSS and SwapPss together. |
+| `reclaim` | As above, 920 MiB high threshold and no swap for desktop services | The reader checks both limits, memory stalls, swap use and OOM events. The MCP supervisors run outside the slice and remain in the reported totals. |
+| `budget` | As above, 1,000 MiB high threshold with no swap. The two MCP supervisors start in transient scopes inside the same slice | Verify supervisor placement through cgroups and require both supervisors for the whole measured interval. |
+| `endurance` | One pair of two live desktops. Each desktop places 97 orders, one every 20 s over 32 minutes | Check the transaction sequence, live Chrome children and PSS at checkpoints. Query actual XFCE settings every eight minutes and verify final state after the idle period. |
+
+`MemoryHigh` triggers reclaim and throttling. It allows usage above the threshold. It differs from the pool's hard limit. In the three order stress suites, desktops and tabs open before reclaim starts, then the limit remains through settling, idle, orders, quiet and verification. Lifecycle CPU includes start and stop. In the first-input suites, clients negotiate the tool before the simultaneous calls. Use `compare` for cold latency that includes client startup and tool discovery.
+
+The local catalog has a 480-row table, cross-site iframe, filtered search, modal order form, browser-managed CSV download, canvas chart computed by a web worker, localStorage and IndexedDB. The test keeps Playwright references to all three tabs. The server checks ordering by desktop independently of the browser. The observer grades download bytes and rendered colors. `faults` also checks a real Chrome PDF, service worker, popup, editable content, native AT-SPI controls, survival of unsaved work after a neighboring renderer crash, reselection of a busy tab and Page cleanup after a window closes. These fixtures cover local interaction and rendering. They cannot measure behavior on arbitrary remote sites, account providers or extensions.
+
+Download `evidence-SUITE` into a separate subdirectory per run. Keep unrelated comparisons in separate directories. For example, after collecting web samples under `work/web` and simultaneous starts under `work/first-pressure`, run
 
 ```sh
-ref=cloud/owndesk-verification
+python3 -B tests/verify/browser_report.py work/web/*/browser.jsonl
+python3 -B tests/verify/first_report.py work/first-pressure/*/first.jsonl
+```
+
+The browser report rejects incomplete or failed comparisons. The first-input report shows both attempts and verified successes and exits nonzero for misses. Partial results stay in the run inventory. Never infer success from an empty job, missing artifact or unrun sample.
+
+## Reproduce the resource comparison
+
+The control in this round is the previous optimized release, `3850c0fb7bb1e76729d669172952ab87383b0400` from `cloud/owndesk-verification`. Keep both revisions in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
+
+```sh
+ref=cloud/owndesk-release-candidate
 gh workflow run ci.yml --ref "$ref" -f suite=compare -f order=original
 gh workflow run ci.yml --ref "$ref" -f suite=compare -f order=candidate
 gh run list --branch "$ref" --workflow ci.yml
@@ -155,7 +193,7 @@ python3 tests/verify/report.py work/*/metrics.jsonl --metric whole_mib --metric 
 python3 tests/verify/report.py work/*/metrics.jsonl --csv > work/samples.csv
 ```
 
-`baseline` runs the original once for diagnosis. `pair` is a short alternating run at one desktop. `compare` uses 96 samples on **each** fresh VM. It switches the installed release four times, A/B/A/B or B/A/B/A. Each arm covers 1, 2 and 4 desktops, fresh and returning profiles and four workloads. A is `7235f46117b46d11222d0162d95fe602c10c90d2`. B is the requested checkout. An installation occurs before each arm. No desktop, worker or browser starts before its timer. The same test driver runs both. Profiles are unique to the arm, condition and round, with the fresh sample's state retained for its returning sample.
+`baseline` runs the original once for diagnosis. `pair` is a short alternating run at one desktop. `compare` uses 96 samples on **each** fresh VM. It switches the installed release four times, A/B/A/B or B/A/B/A. Each arm covers 1, 2 and 4 desktops, fresh and returning profiles and four workloads. A is `3850c0fb7bb1e76729d669172952ab87383b0400`. B is the requested checkout. An installation occurs before each arm. No desktop, worker or browser starts before its timer. The same test driver runs both. Profiles are unique to the arm, condition and round, with the fresh sample's state retained for its returning sample.
 
 - **Bare** times the CLI, then captures and decodes a nonblank full desktop. There is no MCP client.
 - **Idle** starts MCP, discovers the tool, starts the desktop and requires the exact empty app list. Its six warm calls read the window list.
@@ -164,13 +202,13 @@ python3 tests/verify/report.py work/*/metrics.jsonl --csv > work/samples.csv
 
 For multi-desktop measurements, cold starts are sequential into a growing pool, and warm inputs run concurrently across the entire pool. The separate isolation job races starts. Every desktop settles for at least six seconds after the last start. Then the runner samples eight seconds of idle CPU. The trace also includes text reads and one explicit full-screen view per client. A native or Chrome warm time includes PyAutoGUI's ordinary pause. The first VM-wide startup can pay for uncached system libraries. It remains in the sample. All timing is wall time unless labeled CPU seconds.
 
-The per-user cgroup is limited to two logical CPUs on distinct cores and 200% CPU quota. The desktop slice and individual units retain the installer limits. Readings include the following.
+The per-user cgroup is limited to two logical CPUs on distinct cores with a quota of two CPU seconds per second. The desktop slice and individual units retain the installer limits. Readings include the following.
 
 | Series | Scope |
 |---|---|
 | `whole_mib` | Sum of proportional set size from `smaps_rollup`, including the desktop stack, browser children, MCP processes and shared user services. Excludes the test driver. |
 | `per_desktop_mib` | One service group plus its MCP front and any associated listener. Shared overhead is reported separately as `shared_mib`. |
-| `direct_mib` | OwnDesk code in the Python front, worker, launcher, session shell and clipboard holder. The Node Playwright driver is reported separately. |
+| `direct_mib` | OwnDesk code in the stdio front, worker, launcher, session shell and clipboard holder. The Node Playwright driver is reported separately. |
 | `stack_mib` | All per-desktop costs including X, XFCE and Playwright, excluding the GTK probe, Chrome and shared user overhead. `display_mib` is just Xvnc, session manager, settings, window manager, panel and desktop. |
 | `idle_cpu_s`, `trace_cpu_s`, `start_cpu_s` | Whole user slice CPU deltas less the controller's own process CPU. Includes helpers and work done in other processes. The controller's subprocesses can add a small overhead. |
 | `*_direct_cpu_s` | Direct live thread scheduling time plus waited-for child CPU in clock ticks. Linux counters cannot assign every exited thread or helper to phase boundaries. `direct_pre_idle_cpu_s` includes settling. `*_schedules` is dispatch count, a proxy for wakeups. |
@@ -192,7 +230,11 @@ From `e1d4635` onward, the same diagnostic also covers two full minutes after th
 
 The same diagnostic repeats the four-browser workload once on fresh profiles and three more times after stopping and restarting those profiles. It groups allocated bytes by file category after each stop and checks the result against the total under the desktop data directories. Only aggregate counters are retained. In the `profile.jsonl` artifact, `idle_windows` holds the observation intervals and `disk_bytes` holds these category totals.
 
-## Optional agent experiment
+## Agent evaluation
+
+The [second-round report](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) covers the pre-release GPT-6 Luna Medium trials relayed through the installed MCP interface. These used fresh subagents and independent final-state checks. The elapsed measurements include relay delays.
+
+### Optional paid provider
 
 **Unverified.** The offline control in `tests/verify/check_agent.py` does not contact any model. No model or budget is inferred from the historical benchmark. The real adapter is manual only and refuses CI. It sends synthetic task instructions, tool definitions, returned text and requested images to the named Responses API model. Use only a separately authorized model with medium reasoning support and an approved cost ceiling.
 

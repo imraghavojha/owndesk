@@ -27,6 +27,8 @@ agent thread → python tool → its own TigerVNC + XFCE desktop ← you, in a b
 
 ## Install
 
+For **0.1.0-rc.1** use the [manual XPS guide](docs/xps.md) to verify the source bundle, back up stopped profiles, install or roll back. The generic clone below follows the default branch. Use the pinned bundle for the candidate.
+
 Ubuntu 24.04 with a systemd user session, and Google Chrome from its `.deb`.
 
 ```sh
@@ -41,7 +43,7 @@ export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to
 ./install.sh --print-register
 ```
 
-The installer compiles a small stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
+The installer compiles a small Rust stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
 
 Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
 
@@ -61,9 +63,11 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 
 ## Verification
 
-See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [two-core results](docs/results.md) and [experiment log](docs/experiments.md) cover desktop resource use and latency.
+See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [first-round results](docs/results.md) and [experiment log](docs/experiments.md) cover earlier desktop resource use and latency. The [candidate review record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) accompanies the tested source after verification.
 
 ## Why one Python tool
+
+These historical model trials predate the release candidate.
 
 | Design | Passes of 30 | Median input tokens per run |
 |---|---:|---:|
