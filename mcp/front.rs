@@ -43,6 +43,20 @@ struct Active {
     retried: bool,
 }
 
+#[derive(PartialEq)]
+enum Handshake {
+    New,
+    Negotiated,
+    Ready,
+}
+
+// A pipe and the last input state only make sense for the child that owns them.
+struct Worker {
+    child: Child,
+    writer: SyncSender<Vec<u8>>,
+    held: bool,
+}
+
 struct Server {
     root: PathBuf,
     python: PathBuf,
@@ -50,13 +64,11 @@ struct Server {
     invalid: String,
     limit: Duration,
     client: Option<File>,
-    negotiated: bool,
-    ready: bool,
+    handshake: Handshake,
     queue: VecDeque<Request>,
     current: Option<Active>,
-    agent: Option<Child>,
+    worker: Option<Worker>,
     launcher: Option<(Child, Instant)>,
-    writer: Option<SyncSender<Vec<u8>>>,
     lease: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
     notice: Option<&'static str>,
@@ -64,7 +76,6 @@ struct Server {
     events: SyncSender<Event>,
     output: Sender<Json>,
     unflushed: usize,
-    held: bool,
 }
 
 impl Server {
@@ -146,8 +157,10 @@ impl Server {
         }
         let params = &message["params"];
         let Some(id) = message.get("id").cloned() else {
-            if method == Some("notifications/initialized") {
-                self.ready = self.negotiated;
+            if method == Some("notifications/initialized")
+                && self.handshake == Handshake::Negotiated
+            {
+                self.handshake = Handshake::Ready;
             } else if method == Some("notifications/cancelled") {
                 let target = &params["requestId"];
                 if self.current.as_ref().is_some_and(|r| r.call.id == *target) {
@@ -175,7 +188,7 @@ impl Server {
         }
         match method.unwrap() {
             "ping" => self.response(id, json!({})),
-            "initialize" if !self.negotiated => {
+            "initialize" if self.handshake == Handshake::New => {
                 let requested = params["protocolVersion"].as_str();
                 if requested.is_none()
                     || !params["clientInfo"].is_object()
@@ -183,7 +196,7 @@ impl Server {
                 {
                     return self.reject(id, -32602, "Invalid initialization");
                 }
-                self.negotiated = true;
+                self.handshake = Handshake::Negotiated;
                 self.response(
                     id,
                     json!({
@@ -193,7 +206,9 @@ impl Server {
                     }),
                 );
             }
-            _ if !self.ready => self.reject(id, -32600, "Initialize the MCP session first"),
+            _ if self.handshake != Handshake::Ready => {
+                self.reject(id, -32600, "Initialize the MCP session first")
+            }
             "tools/list" => {
                 let tool: Json = serde_json::from_str(include_str!("tool.json")).unwrap();
                 self.response(id, json!({"tools":[tool]}));
@@ -262,12 +277,12 @@ impl Server {
     }
 
     fn submit(&mut self) {
-        if let Some(writer) = &self.writer {
+        if let Some(worker) = &self.worker {
             let mut frame =
                 serde_json::to_vec(&json!({"code":self.current.as_ref().unwrap().call.code}))
                     .unwrap();
             frame.push(b'\n');
-            if writer.try_send(frame).is_err() {
+            if worker.writer.try_send(frame).is_err() {
                 self.lost();
             }
             return;
@@ -364,7 +379,6 @@ impl Server {
         // The supervisor must remain available for deadlines, pings and cancellation.
         let mut stdin = worker.stdin.take().unwrap();
         let (write, requests) = sync_channel::<Vec<u8>>(1);
-        self.writer = Some(write);
         thread::spawn(move || {
             while let Ok(frame) = requests.recv() {
                 if stdin.write_all(&frame).is_err() {
@@ -372,7 +386,11 @@ impl Server {
                 }
             }
         });
-        self.agent = Some(worker);
+        self.worker = Some(Worker {
+            child: worker,
+            writer: write,
+            held: false,
+        });
         let sender = self.events.clone();
         let epoch = self.epoch;
         thread::spawn(move || {
@@ -405,12 +423,10 @@ impl Server {
             kill_group(launcher.id());
             let _ = launcher.wait();
         }
-        self.writer.take();
-        if let Some(mut worker) = self.agent.take() {
-            kill_group(worker.id());
-            let _ = worker.wait();
+        if let Some(Worker { mut child, .. }) = self.worker.take() {
+            kill_group(child.id());
+            let _ = child.wait();
             self.notice = Some(RESET);
-            self.held = false;
             if recover {
                 if let Ok(mut child) = self
                     .python()
@@ -438,7 +454,7 @@ impl Server {
         // An idle worker can die between a keyDown and the next batch.
         // Only recover under our own batch lock. The recovery worker
         // checks the original lease and human control again before X input.
-        let idle_lock = if self.current.is_none() && self.held {
+        let idle_lock = if self.current.is_none() && self.worker.as_ref().is_some_and(|w| w.held) {
             self.lock("batch.lock", libc::LOCK_EX | libc::LOCK_NB).ok()
         } else {
             None
@@ -474,7 +490,7 @@ impl Server {
             return self.lost();
         }
         if let Some(held) = msg["held"].as_bool() {
-            self.held = held;
+            self.worker.as_mut().unwrap().held = held;
         }
         let mut text = msg["text"].as_str().unwrap().to_string();
         if let Some(notice) = self.notice.take() {
@@ -551,13 +567,11 @@ fn main() -> io::Result<()> {
         invalid: argv[4].to_string_lossy().into_owned(),
         limit: Duration::from_secs_f64(secs.min(86400. * 365.)),
         client: None,
-        negotiated: false,
-        ready: false,
+        handshake: Handshake::New,
         queue: VecDeque::new(),
         current: None,
-        agent: None,
+        worker: None,
         launcher: None,
-        writer: None,
         environment: vec![],
         lease: None,
         notice: None,
@@ -565,7 +579,6 @@ fn main() -> io::Result<()> {
         events: send.clone(),
         output,
         unflushed: 0,
-        held: false,
     };
     if server.state.is_dir() {
         server.client = server.lock("client.lock", libc::LOCK_SH).ok();

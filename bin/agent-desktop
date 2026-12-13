@@ -150,15 +150,17 @@ check_args() {
 # Read the unit under the allocation lock. A pending job needs one more
 # query to distinguish a queued stop from a start we can join.
 read_slot() {
-    local info
-    info=$(userctl show -p ActiveState -p Job "$unit") || die 'Cannot query desktop state.'
-    info=$'\n'$info$'\n'
-    [[ $info == *$'\nActiveState='* ]] || die 'Missing desktop state.'
-    if [[ $info != *$'\nJob=\n'* ]] && desktop_stopping; then
+    local slot_properties=${1:-}
+    if (( $# == 0 )); then
+        slot_properties=$(userctl show -p ActiveState -p Job "$unit") || die 'Cannot query desktop state.'
+    fi
+    slot_properties=$'\n'$slot_properties$'\n'
+    [[ $slot_properties == *$'\nActiveState='* ]] || die 'Missing desktop state.'
+    if [[ $slot_properties != *$'\nJob=\n'* ]] && desktop_stopping; then
         return 1
     fi
     slot_active=false
-    if [[ $info == *$'\nActiveState=active\n'* ]]; then slot_active=true; fi
+    if [[ $slot_properties == *$'\nActiveState=active\n'* ]]; then slot_active=true; fi
 }
 
 lock_desktop_slot() {
@@ -262,7 +264,7 @@ start_desktop() {
     load_display || die "Desktop $token is missing its private display or D-Bus session."
     touch -- "$runtime/lease"
     if [[ $verb == _env ]]; then
-        AGENT_DESKTOP_LEASE_ID=$(stat -c '%d:%i' -- "$runtime/lease")
+        AGENT_DESKTOP_LEASE_ID=$(desktop_lease)
         export AGENT_DESKTOP_LEASE_ID
     fi
 }
@@ -304,18 +306,13 @@ join_desktop_cgroup() {
 }
 
 require_current_desktop() {
-    local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-} properties=${1:-}
-    if (( $# == 0 )); then
-        properties=$(userctl show -p ActiveState -p Job "$unit") || die "Cannot query $unit."
-    fi
-    # Only a pending job needs the second call that distinguishes stop from start.
-    if [[ $'\n'$properties$'\n' != *$'\nActiveState=active\n'* ]] ||
-        { [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] && desktop_stopping; } || ! load_display; then
+    local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-}
+    if ! read_slot "$@" || ! "$slot_active" || ! load_display; then
         die 'No running private desktop. Inspect the desktop state before retrying.'
     fi
     [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
         die "Desktop token collision or missing ID map for $token"
-    current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
+    current_lease=$(desktop_lease) || die 'The private desktop stopped.'
     [[ -z $expected || $current_lease == "$expected" ]] ||
         die 'The private desktop restarted. Inspect the current desktop state before retrying.'
     touch -c -- "$runtime/lease"
@@ -448,7 +445,7 @@ else
 fi
 [[ -n $current_lease ]] || start_desktop
 if [[ $verb == handoff ]] && "$handoff_wait"; then
-    current_lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
+    current_lease=$(desktop_lease) || die 'The private desktop stopped.'
 fi
 unlock_desktops
 case $verb in

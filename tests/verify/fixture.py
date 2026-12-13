@@ -9,19 +9,20 @@ from tempfile import TemporaryDirectory
 
 from model import THREADS, TOKENS
 
-# Mutate only the copy under TemporaryDirectory. Require an exact source match and a specific mismatch.
+# Override one behavior in the disposable copy. The control runs the same
+# trace with the real cap, lease identity, handoff and file locks.
+def ignore_lock(kind):
+    return f'flock() {{ [[ /proc/$BASHPID/fd/${{!#}} -ef "${{state:-}}/{kind}.lock" ]] || command flock "$@"; }}'
+
+
 MUTANTS = {
-    "overbook": ("bin/agent-desktop", "${#occupied[@]} < cap", "${#occupied[@]} <= cap",
-                 "0start 0attach 1start 1attach 2wait"),
-    "take-connected": ("lib/session", 'flock -xn "$client_lock" || exit 0', ":",
-                       "2attach 0start 0attach +61 1start 2start"),
-    "forget-disconnected-human": ("lib/session", "desktop_stopping || handoff_pending",
-                                  "desktop_stopping || handoff_active",
+    "overbook": ("desktop_cap() { echo 3; }", "0start 0attach 1start 1attach 2wait"),
+    "take-connected": (ignore_lock("client"), "2attach 0start 0attach +61 1start 2start"),
+    "forget-disconnected-human": ('handoff_pending() { handoff_active "$@"; }',
                                   "0start 0take 0disconnect +1800 1start 0reap"),
-    "accept-stale": ("bin/agent-desktop", '|| $current_lease == "$expected"', "|| 1 == 1",
+    "accept-stale": ('desktop_lease() { echo "$AGENT_DESKTOP_EXPECTED_LEASE"; }',
                      "1start 1stop 1start 1stale"),
-    "reap-batch": ("lib/session", "flock $patience 9 || exit 0", ":",
-                   "2start 2begin +1800 2reap"),
+    "reap-batch": (ignore_lock("batch"), "2start 2begin +1800 2reap"),
 }
 
 STUB = '''
@@ -83,13 +84,8 @@ def fixture(fault):
             (root / name).mkdir()
         for name in ("bin/agent-desktop", "lib/common.sh", "lib/handoff.sh", "lib/session"):
             shutil.copy(source / name, root / name)
-        if fault:
-            name, before, after, _ = MUTANTS[fault]
-            path = root / name
-            code = path.read_text()
-            assert code.count(before) == 1, f"stale mutation: {fault}"
-            path.write_text(code.replace(before, after))
-        for name, text in (("common.sh", STUB), ("handoff.sh", TAKE)):
+        change = MUTANTS[fault][0] if fault else ""
+        for name, text in (("common.sh", STUB + change), ("handoff.sh", TAKE)):
             with (root / "lib" / name).open("a") as stream:
                 stream.write("\n" + text)
         yield Driver(root, stack)

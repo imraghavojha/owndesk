@@ -219,7 +219,7 @@ def main():
             p.error("unknown mutation")
         args.cli = True
         if not args.events:
-            args.events = MUTANTS[args.fault][3].replace(" ", ",")
+            args.events = MUTANTS[args.fault][1].replace(" ", ",")
     counts = Counter()
     for seed in range(args.seed, args.seed + args.count):
         events = args.events.split(",") if args.events else generate(seed)
@@ -240,7 +240,7 @@ def main():
           f"first_seed={args.seed} {dict(sorted(counts.items()))}", flush=True)
     if args.mutations:
         from fixture import MUTANTS
-        for name, (_, _, _, steps) in MUTANTS.items():
+        for name, (_, steps) in MUTANTS.items():
             events = steps.split()
             assert failure(events, True) is None, f"unmodified control failed: {name}"
             reason = failure(events, True, name)

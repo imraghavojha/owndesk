@@ -331,6 +331,8 @@ seed_chrome_profile() (
     mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
 )
 
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 case $1 in
     _service-start)
         select_desktop "$2"

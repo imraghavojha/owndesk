@@ -36,12 +36,16 @@ def connect(version):
                 return reply
 
         try:
+            send("notifications/initialized")  # Out of order. No access to tools.
+            assert send("tools/list", serial="early")["error"]["code"] == -32600
+            assert send("initialize", {}, "bad")["error"]["code"] == -32602
             hello = send("initialize", dict(clientInfo=dict(name="wire", version="1"),
                                             capabilities={}, protocolVersion=version), 0)["result"]
             assert hello["protocolVersion"] == (version if version in VERSIONS else VERSIONS[-1])
             assert hello["serverInfo"]["name"] == "pyautogui" and hello["serverInfo"]["version"]
             assert hello["capabilities"]["tools"] == {"listChanged": False}
             assert not set(hello["capabilities"]) - {"experimental", "tools"}
+            assert send("tools/list", serial="pending")["error"]["code"] == -32600
             send("notifications/initialized")
             yield send
             # Discovery, malformed calls and pings must never try to allocate a real desktop.

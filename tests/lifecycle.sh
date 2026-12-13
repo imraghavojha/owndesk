@@ -86,8 +86,7 @@ bash -euo pipefail <<'BUS_FIXTURE'
         printf '[D-BUS Service]\n Name = %s \t\n' "$alias" > "$XDG_DATA_HOME/dbus-1/services/$alias.service"
     done
     printf 'Name=org.freedesktop.secrets\r\n' > "$XDG_DATA_HOME/dbus-1/services/alias.service"
-    source lib/common.sh
-    eval "$(sed -n '/^seed_session_bus() {/,/^}/p' lib/session)"
+    source lib/session
     seed_session_bus
     [[ $runtime/dbus-services/files.service -ef $XDG_DATA_HOME/dbus-1/services/files.service ]]
     [[ $runtime/dbus-services/reader.service -ef $XDG_RUNTIME_DIR/dbus-1/services/reader.service ]]
@@ -571,8 +570,7 @@ ln -s /etc/hostname "$source_profile/Default/linked"
 touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
 seed() { # TOKEN
     bash -c 'set -euo pipefail
-        source "$fixture/lib/common.sh"
-        eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
+        source "$fixture/lib/session"
         select_desktop "$1"
         seed_chrome_profile "$(login_desktop_token)" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
 }

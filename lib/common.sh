@@ -39,6 +39,8 @@ select_desktop() {
     handoff_unit=agent-desktop-handoff@$token.service
 }
 
+desktop_lease() { stat -c '%d:%i' -- "$runtime/lease"; }
+
 # SingletonLock and SingletonSocket are normally links. Only reject links along
 # the path where OwnDesk writes the per-thread Chrome preferences.
 require_profile_path() {
@@ -65,7 +67,7 @@ handoff_pending() {
     if handoff_active "$@"; then return 0; fi
     [[ -e $runtime/last-handoff ]] || return 1
     id=$(<"$runtime/last-handoff")
-    lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
+    lease=$(desktop_lease) || die 'The private desktop stopped.'
     [[ ! $id =~ ^[a-f0-9]{32}$ || ! -r $state/handoff-releases/$id ||
         $(<"$state/handoff-releases/$id") != "$lease" ]]
 }

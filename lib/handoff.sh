@@ -150,7 +150,7 @@ release_handoff() {
     if [[ -r $runtime/last-handoff ]]; then id=$(current_handoff_id); fi
     if [[ $id =~ ^[a-f0-9]{32}$ ]]; then
         mkdir -p -- "$state/handoff-releases"
-        lease=$(stat -c '%d:%i' -- "$runtime/lease" 2>/dev/null) || lease=''
+        lease=$(desktop_lease 2>/dev/null) || lease=''
     fi
     stop_handoff
     if [[ $id =~ ^[a-f0-9]{32}$ ]]; then printf '%s\n' "$lease" > "$state/handoff-releases/$id"; fi
