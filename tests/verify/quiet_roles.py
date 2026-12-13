@@ -50,14 +50,14 @@ async def observe(lab, threads, groups, row, kind):
 
 
 async def exercise(lab, row):
-    threads = [lab.new("quiet") for _ in range(4)]
+    threads = [lab.new("web") for _ in range(4)]
     with catalog.shop() as (url, records):
         async with AsyncExitStack() as stack:
             sessions = []
             for i,t in enumerate(threads):
                 s = await stack.enter_async_context(lab.connect(t, AGENT_DESKTOP_MAX="4"))
                 sessions.append(s)
-                await open_tabs(lab, s, url, i, HOME / "Downloads" / f"{t}.csv", 0)
+                await open_tabs(lab, s, url, i, HOME / "Downloads" / f"{t}-0.csv", 0)
                 verify_desktop(lab.release, t, chrome=True)
             groups = [lab.observe(t) for t in threads]
             for step in range(4):
