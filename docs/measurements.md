@@ -1,6 +1,6 @@
-# OwnDesk on two cores
+# First-round OwnDesk measurements on two cores
 
-See the [summary and limitations](results.md), [method](verification.md#reproduce-the-resource-comparison) and [paired measurements](evidence/comparison.csv).
+See [current release measurements](release-measurements.md) or the first-round [summary and limitations](results.md), [method](verification.md#reproduce-the-resource-comparison) and [paired measurements](evidence/comparison.csv).
 
 ## Reading the measurements
 

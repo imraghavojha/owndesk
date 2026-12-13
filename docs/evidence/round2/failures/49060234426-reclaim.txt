@@ -1,0 +1,24 @@
+run 49060234426 job 150909833879 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e99abd9f8c0c345c74220965e6445e0fdee9ea88 on 7.0.0-1020-azure, 2 CPUs
+SAFE browser ms=34649.002 step=0 desktops=2 pss_kib=1037382 pressure=6440
+SAFE browser ms=55504.01 step=15 desktops=2 pss_kib=1039090 pressure=21692
+PASS browser calls=40 images=4
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=117630.122 step=0 desktops=2 pss_kib=1121025 pressure=406443
+SAFE browser ms=272196.377 step=15 desktops=2 pss_kib=1133487 pressure=594648
+PASS browser calls=40 images=4
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=24276.691 step=0 desktops=2 pss_kib=1039320 pressure=6893
+SAFE browser ms=47710.773 step=15 desktops=2 pss_kib=1029460 pressure=25219
+PASS browser calls=40 images=4
+PASS installed suite, 1 checks, no skips
+SAFE mcp-error ms=127803.634 timeout=0 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=0 display=0 policy=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE failure ms=128218.761
+  lab.py:118 connect
+  browser.py:177 workload
+  browser.py:96 transact
+  lab.py:142 ask
+  lab.py:29 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

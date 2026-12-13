@@ -73,7 +73,7 @@ All desktops share a Unix user. The assignment and takeover checks protect ordin
 
 ## Promise, evidence and boundary
 
-The test names below are relative to [tests](../tests). Each run links to the revision it tested. The table includes original failures and their successful replays. See [the experiment log](experiments.md) for the release decisions and [the comparison](results.md) for final results.
+The test names below are relative to [tests](../tests). Each run links to the revision it tested. The table includes original failures and their successful replays. See [the experiment log](experiments.md) for the release decisions and [the first comparison](results.md) for the earlier release. See [candidate results](round2.md) for the frozen build.
 
 | Promise | Check and evidence | What remains outside the check |
 |---|---|---|
@@ -116,6 +116,35 @@ mcp/.venv/bin/python -B tests/verify/check_grading.py
 The last 100 numeric events per installed suite or task round and a fixed allowlist of reports can be uploaded for seven days. A failed deterministic task may retain one synthetic screenshot per task up to 1 MiB. No login, handoff or profile screenshots, recordings, URLs, browser data, journal text, raw command arguments or model responses are uploaded. The shell profiler records timestamp, process identity and source coordinates locally and exports only aggregate times. Never enable shell xtrace or print failed subprocess output for login or takeover. The branch keeps aggregate resource measurements and diagnostic counters for review after artifacts expire.
 
 ## Check the archived evidence
+
+### Release candidate
+
+The [review](round2.md) names the exact source commit and [measured control builds](evidence/history/README.md). The evidence was added **after** the freeze. Use the review branch for these offline commands. To regenerate the installable bundle from the same checkout, pass the frozen SHA explicitly. An Actions dispatch on the later documentation commit would package that later revision.
+
+```sh
+mkdir -p work
+tools/source-bundle.sh work/rc-source e99abd9f8c0c345c74220965e6445e0fdee9ea88
+echo '06ce8c64275684311b9081b1ca2922c84815aa6e2f05141b80c0cede617c88b0  work/rc-source/owndesk-0.1.0-rc.1.bundle' | sha256sum -c -
+python3 -B docs/evidence/round2.py check
+python3 -B docs/evidence/challenge_round2.py
+python3 -B docs/evidence/round2.py attempts > work/attempts.csv
+cmp docs/evidence/round2/attempts.csv work/attempts.csv
+python3 -B docs/evidence/grades.py > work/grades.csv
+cmp docs/evidence/checks/grades.csv work/grades.csv
+```
+
+The [run inventory](evidence/round2/runs.csv) gives the SHA-256 of each **uncompressed** JSONL payload. Files are in `docs/evidence/round2/SUITE/RUN_ID.jsonl.gz`. The reader checks the inventory digest, file set, release identities and grades. A consistency check can pass with accurately recorded product failures. Inspect [attempts](evidence/round2/attempts.csv) for CI results, observed rows, misses, missing rows and inclusion. The `unrun` column counts planned rows that never reached the artifact. For example, an arm can abort while attempting the first start, before it can write a row. An incomplete VM contributes no timing comparison. Complete first-input sequences retain their misses. The first-input timing distribution for the `cold_ms` metric covers correct interactions. The `attempted_ms` row also includes measured unsuccessful attempts. The task reader checks each seed, release, final grade and action total against [retained events](evidence/checks/). It cannot regrade a deleted desktop offline. Rerun the installed suite for that.
+
+To inspect a single comparison or produce the full CSV for either control, use the plan name in the inventory. Each summary is independent. An individual first-input report exits nonzero for missed inputs. A suite with no complete match has no timing distribution and exits nonzero. Preserve the diagnostic on stderr.
+
+```sh
+python3 -B docs/evidence/round2.py compare --control main > work/main.csv
+python3 -B docs/evidence/round2.py compare --control optimized > work/optimized.csv
+python3 -B docs/evidence/round2.py web --control optimized > work/optimized-web.csv
+python3 -B docs/evidence/round2.py first-pressure --control main > work/main-first-pressure.csv
+```
+
+The same commands accept `profile`, `first`, `endurance`, `pressure`, `budget` and `reclaim`. The [experiment record](round2-experiments.md) also includes failures on the way to the final version. [Historical Luna results](evidence/history/luna.csv) refer to separate, earlier builds and use their own per-task grading.
 
 ### First round
 
@@ -176,7 +205,7 @@ The browser report rejects incomplete or failed comparisons. The first-input rep
 
 ## Reproduce the resource comparison
 
-The control in this round is the previous optimized release, `3850c0fb7bb1e76729d669172952ab87383b0400` from `cloud/owndesk-verification`. Keep both revisions in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
+The default control is the previous optimized release, `3850c0fb7bb1e76729d669172952ab87383b0400` from `cloud/owndesk-verification`. Use `-f control=main` to select the original `7235f46117b46d11222d0162d95fe602c10c90d2` and pass that SHA to the report with `--control`. Keep the control and candidate in the same repository. Start two fresh public Ubuntu runners with opposite first releases.
 
 ```sh
 ref=cloud/owndesk-release-candidate
@@ -193,7 +222,7 @@ python3 tests/verify/report.py work/*/metrics.jsonl --metric whole_mib --metric 
 python3 tests/verify/report.py work/*/metrics.jsonl --csv > work/samples.csv
 ```
 
-`baseline` runs the original once for diagnosis. `pair` is a short alternating run at one desktop. `compare` uses 96 samples on **each** fresh VM. It switches the installed release four times, A/B/A/B or B/A/B/A. Each arm covers 1, 2 and 4 desktops, fresh and returning profiles and four workloads. A is `3850c0fb7bb1e76729d669172952ab87383b0400`. B is the requested checkout. An installation occurs before each arm. No desktop, worker or browser starts before its timer. The same test driver runs both. Profiles are unique to the arm, condition and round, with the fresh sample's state retained for its returning sample.
+`baseline` runs the original once for diagnosis. `pair` is a short alternating run at one desktop. `compare` uses 96 samples on **each** fresh VM. It switches the installed release four times, A/B/A/B or B/A/B/A. Each arm covers 1, 2 and 4 desktops, fresh and returning profiles and four workloads. A is the selected control. B is the requested checkout. An installation occurs before each arm. No desktop, worker or browser starts before its timer. The same test driver runs both. Profiles are unique to the arm, condition and round, with the fresh sample's state retained for its returning sample.
 
 - **Bare** times the CLI, then captures and decodes a nonblank full desktop. There is no MCP client.
 - **Idle** starts MCP, discovers the tool, starts the desktop and requires the exact empty app list. Its six warm calls read the window list.

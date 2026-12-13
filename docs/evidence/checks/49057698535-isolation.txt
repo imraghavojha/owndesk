@@ -1,0 +1,51 @@
+run 49057698535 job 150901680683 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e99abd9f8c0c345c74220965e6445e0fdee9ea88 on 7.0.0-1020-azure, 2 CPUs
+SAFE grid ms=4.012 count=1
+SAFE auth-read ms=8125.146
+SAFE auth-read ms=8194.698
+SAFE browsers-ok ms=8204.776 count=1 reads=2
+SAFE grid-ok ms=9059.254 count=1 inputs=4
+SAFE grid ms=9059.969 count=2
+SAFE kill-worker ms=10908.545
+SAFE dialogs ms=11362.368
+SAFE file-manager-ok ms=12215.467
+SAFE auth-read ms=13905.073
+SAFE auth-read ms=14009.058
+SAFE auth-read ms=14076.0
+SAFE auth-read ms=14149.102
+SAFE browsers-ok ms=14157.121 count=2 reads=4
+SAFE grid-ok ms=15203.118 count=2 inputs=8
+SAFE grid ms=15203.98 count=4
+SAFE auth-read ms=21948.321
+SAFE auth-read ms=22065.598
+SAFE auth-read ms=22164.003
+SAFE auth-read ms=22271.519
+SAFE auth-read ms=22332.919
+SAFE auth-read ms=22405.323
+SAFE auth-read ms=22483.506
+SAFE auth-read ms=22564.751
+SAFE browsers-ok ms=22574.976 count=4 reads=8
+SAFE grid-ok ms=24253.292 count=4 inputs=16
+SAFE grid ms=24254.087 count=8
+SAFE auth-read ms=39823.102
+SAFE auth-read ms=40644.362
+SAFE auth-read ms=41365.275
+SAFE auth-read ms=41745.479
+SAFE auth-read ms=41874.677
+SAFE auth-read ms=41970.356
+SAFE auth-read ms=42071.039
+SAFE auth-read ms=42180.615
+SAFE auth-read ms=42243.717
+SAFE auth-read ms=42316.901
+SAFE auth-read ms=42390.515
+SAFE auth-read ms=42463.728
+SAFE auth-read ms=42539.656
+SAFE auth-read ms=42620.775
+SAFE auth-read ms=42701.772
+SAFE auth-read ms=42781.745
+SAFE browsers-ok ms=42790.809 count=8 reads=16
+SAFE grid-ok ms=46389.226 count=8 inputs=32
+SAFE queue-ok ms=50539.086 total_ms=755.494 after_stop_ms=522.836
+PASS isolation calls=119 images=15
+PASS installed suite, 1 checks, no skips

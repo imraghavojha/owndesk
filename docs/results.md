@@ -1,8 +1,8 @@
-# OwnDesk verification results
+# First-round OwnDesk verification results
 
 **All ten two-core comparisons completed, with 960 valid samples, no failed samples and no timeouts.** One fresh, idle desktop with MCP attached used 211.5 → 151.8 MiB. Its first correct result took 3,629 → 1,132 ms at p50 and 3,998 → 1,345 ms at p95. The 90% memory stretch goal was missed. Three workload conditions had higher median idle CPU. See [tradeoffs](#tradeoffs-and-variation) and [the measured floor](#measured-idle-floor).
 
-The [installed checks](#correctness-on-the-installed-release) saw no wrong-thread deliveries, lost saved sessions or active evictions on the candidate. Both releases passed the 24 matched, independently graded GUI assignments. There was no real-model evaluation.
+The [installed checks](#correctness-on-the-installed-release) saw no wrong-thread deliveries, lost saved sessions or active evictions on the candidate. Both releases passed the 24 matched, independently graded GUI assignments. The first round used deterministic task drivers. See the [release review](round2.md) for the later live trials.
 
 [Full tables](measurements.md) · [CSV](evidence/comparison.csv) · [How to reproduce](verification.md) · [Failure and experiment log](experiments.md)
 
@@ -91,7 +91,7 @@ On `50d9aa8` there were **zero observed cross-thread deliveries, lost saved sess
 
 Earlier failures remain in the [experiment log](experiments.md) and [fault records](evidence/faults.csv). For example, the old front could leave a terminated worker unreaped until another request arrived. An early task run recorded four failures waiting for that cleanup. Separate tests now check idle reaping and recovery of the saved file. Both releases recovered the documents. Removing Chrome's remaining input grace also failed under contention and was reverted.
 
-All task results here come from deterministic scripts on synthetic inputs. The shared Unix account does not isolate malicious code. A focus change and X11 input cannot be made atomic by the helper. The bounded soak cannot exclude slow leaks. There was no approved budget for real model calls. The [optional model evaluation](verification.md#optional-agent-experiment) remains unverified. Historical model scores do not enter these results.
+All task results here come from deterministic scripts on synthetic inputs. The shared Unix account does not isolate malicious code. A focus change and X11 input cannot be made atomic by the helper. The bounded soak cannot exclude slow leaks. There was no approved budget for real model calls. The [optional paid provider](verification.md#optional-paid-provider) remains unverified. Historical model scores do not enter these results.
 
 ## Alternating runs
 

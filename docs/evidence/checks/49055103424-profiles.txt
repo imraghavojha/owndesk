@@ -1,0 +1,30 @@
+run 49055103424 job 150893128130 success
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e99abd9f8c0c345c74220965e6445e0fdee9ea88 on 7.0.0-1020-azure, 4 CPUs
+SAFE auth-read ms=7746.072
+PASS upgrade calls=2 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=1250.061
+SAFE upgrade-ok ms=1273.241 cold_ms=1270
+SAFE auth-read ms=3963.305
+SAFE auth-read ms=5879.498
+SAFE auth-read ms=7142.682
+SAFE auth-read ms=7300.47
+SAFE auth-read ms=7349.228
+SAFE auth-read ms=9059.84
+SAFE auth-read ms=10420.141
+SAFE auth-read ms=11803.354
+SAFE auth-read ms=13001.911
+SAFE auth-read ms=13122.408
+SAFE auth-read ms=13541.962
+SAFE profiles-ok ms=14063.653 reads=14 changed=1 crashed=1
+PASS profiles calls=14 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=4780.936
+SAFE retained-login ms=5750.294 reads=1
+PASS rollback calls=1 images=0
+PASS installed suite, 1 checks, no skips
+SAFE auth-read ms=1220.882
+SAFE retained-login ms=1689.066 reads=1
+PASS reinstall calls=1 images=0
+PASS installed suite, 1 checks, no skips

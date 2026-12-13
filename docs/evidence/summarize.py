@@ -22,7 +22,7 @@ host_psi_some_us host_psi_full_us host_available_mib host_swap_growth_mib
 """.split()
 
 
-def summarize(paths, control=report.HISTORICAL):
+def summarize(paths, control=report.HISTORICAL, measures=MEASURES):
     (_, plan), data = report.collect(paths, control)
     report.require(plan == "compare", "need complete comparison runs")
     hosts = [report.collect([path], control)[1] for path in paths]
@@ -30,7 +30,7 @@ def summarize(paths, control=report.HISTORICAL):
     writer.writerow(("measure desktops workload profile n_per_arm original_p50 candidate_p50 "
                      "original_p95 candidate_p95 original_sd candidate_sd paired_delta_p50 "
                      "hosts_lower hosts_equal hosts_higher").split())
-    for name in MEASURES:
+    for name in measures:
         keys = sorted(k for k in data if k[-1] == name)
         report.require(keys, f"missing {name}")
         for key in keys:

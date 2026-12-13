@@ -1,0 +1,70 @@
+run 49055091298 job 150893087814 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e99abd9f8c0c345c74220965e6445e0fdee9ea88 on 7.0.0-1020-azure, 4 CPUs
+SAFE focus ms=4.366
+SAFE paste-interrupted ms=3020.928 first=0 other=0 rejected=1
+SAFE focus-ok ms=3667.855
+SAFE worker_exit ms=3667.889
+SAFE agent-gesture ms=4899.782 key=0 button=0
+SAFE worker_exit-ok ms=5695.544
+SAFE disconnected ms=5695.583
+SAFE client-exit ms=6822.978 key=0 button=0
+SAFE disconnected-ok ms=9513.177
+SAFE viewer_timeout ms=9513.211
+SAFE viewer-input ms=13731.736 key=1 button=1
+SAFE viewer_timeout-ok ms=14158.283
+SAFE delayed_paste ms=14158.32
+SAFE delayed-input ms=18079.975 case=0 helper_ms=1135 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=18939.942 case=1 helper_ms=805 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=19780.458 case=2 helper_ms=802 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=21224.319 case=3 helper_ms=804 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=21480.889 case=4 helper_ms=217 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=25743.366 case=5 helper_ms=4223 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=29040.128 case=6 helper_ms=3254 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed_paste-ok ms=29341.543
+SAFE launch_locks ms=29341.58
+SAFE launch_locks-ok ms=32511.897
+SAFE recording ms=32511.934
+SAFE retained-recorder ms=34837.376 zombie=0
+SAFE interrupted-video ms=35823.99 invalid_left=0 decoded=1
+SAFE recording-ok ms=36066.432
+SAFE destination ms=36066.47
+SAFE destination-link ms=36098.925 launched=0 changed=0
+SAFE destination-ok ms=36971.531
+SAFE seeding ms=36971.566
+SAFE login-race ms=42756.137 overlapping=0
+SAFE seeding-ok ms=43141.477
+SAFE stale ms=43141.513
+SAFE stale-cleanup ms=46405.73 preserved=1
+SAFE stale-ok ms=46604.899
+SAFE routing ms=46604.933
+SAFE ambient-x11 ms=49449.989 wrong_screen=0 wrong_file=0 stuck=0 other_released=0
+SAFE routing-ok ms=49951.851
+SAFE reaping ms=49951.89
+SAFE reaping-ok ms=51182.328
+SAFE xcrash ms=51182.364
+SAFE after-xcrash ms=52828.131 lock=0 socket=0 runtime=0 group=0
+SAFE xcrash-ok ms=53155.299
+SAFE calc ms=53155.335
+SAFE calc-read ms=56770.929 moved=0 button=1 available=1 points=132 sheet=1 lines=136
+SAFE calc-read ms=58411.82 moved=1 button=1 available=1 points=123 sheet=1 lines=127
+SAFE calc-ok ms=59051.968
+SAFE calc_import ms=59052.007
+SAFE sheet-focus ms=90776.456 shown=1 focused=1 correct=1 cells=27 export=1 length=136
+SAFE sheet-width ms=92055.514 focused=1 shown=1 cells=27 lines=136
+SAFE calc_import-ok ms=92387.433
+SAFE calc_saved ms=92387.467
+SAFE sheet-focus ms=106822.685 shown=1 focused=1 correct=1 cells=27 export=1 length=136
+SAFE sheet-width ms=108076.768 focused=1 shown=1 cells=27 lines=136
+SAFE calc_saved-ok ms=108411.631
+SAFE tabs ms=108411.67
+SAFE web-controls-ok ms=113549.804
+SAFE tabs-ok ms=114323.113
+SAFE page_cleanup ms=114323.174
+SAFE page_cleanup-ok ms=117114.783
+SAFE tab_reselection ms=117114.821
+SAFE tab_reselection-ok ms=122366.479
+SAFE rich_clipboard ms=122366.514
+SAFE rich_clipboard-ok ms=125950.004
+PASS faults calls=130 images=3
+PASS installed suite, 1 checks, no skips

@@ -1,6 +1,6 @@
-# Verification and performance decisions
+# First-round verification and performance decisions
 
-The clean starting point was [`7235f46117b46d11222d0162d95fe602c10c90d2`](https://github.com/imraghavojha/owndesk/tree/7235f46117b46d11222d0162d95fe602c10c90d2). All changes are on `cloud/owndesk-verification`. Each linked run identifies its checkout and public runner. The [test map](verification.md) describes coverage and limits. The [matched results](results.md) use the same workload on both arms. The small trials below isolate mechanisms and guide decisions. Their effects overlap.
+The [second round](round2-experiments.md) continues this record. The clean starting point was [`7235f46117b46d11222d0162d95fe602c10c90d2`](https://github.com/imraghavojha/owndesk/tree/7235f46117b46d11222d0162d95fe602c10c90d2). The first optimized release is on `cloud/owndesk-verification`. Each linked run identifies its checkout and public runner. The [test map](verification.md) describes coverage and limits. The [matched results](results.md) use the same workload on both arms. The small trials below isolate mechanisms and guide decisions. Their effects overlap.
 
 For a review of the retained changes, start with [where the time and memory went](#where-the-time-and-memory-went), [the MCP memory trials](#additional-trials-on-the-remaining-memory-cost) and [the browser driver tradeoff](#driver-memory-and-cpu). The tables below follow development in order and include rejected trials.
 

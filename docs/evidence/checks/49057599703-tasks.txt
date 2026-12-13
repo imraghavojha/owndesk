@@ -1,0 +1,83 @@
+run 49057599703 job 150901365006 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e99abd9f8c0c345c74220965e6445e0fdee9ea88 on 7.0.0-1018-aws, 2 CPUs
+Graded tasks A, round 0, release 3850c0f
+SAFE form ms=5.03 seed=430821
+SAFE form-ok ms=15812.265 actions=8 calls=2 task_ms=15433.125
+SAFE calculator ms=15928.771 seed=430821
+SAFE calculator-ok ms=18674.902 actions=7 calls=4 task_ms=2433.983
+SAFE unicode ms=18933.187 seed=430821
+SAFE unicode-ok ms=27181.159 actions=238 calls=11 task_ms=7997.615
+SAFE multi ms=27442.307 seed=430821
+SAFE multi-ok ms=31411.634 actions=20 calls=6 task_ms=3604.219
+SAFE recovery ms=31577.671 seed=430821
+SAFE recovery-ok ms=40169.063 actions=238 calls=13 task_ms=8337.737
+SAFE office ms=40590.352 seed=430821
+SAFE calc-initial ms=43807.587 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=55782.471
+SAFE toolbar ms=56141.04 target=0 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=56351.866
+SAFE office-ok ms=57774.175 actions=193 calls=32 task_ms=16765.949
+SAFE graded ms=58111.805 failures=0 actions=704 sessions=6
+PASS gui calls=68 images=1
+PASS installed suite, 1 checks, no skips
+Graded tasks B, round 1, release e99abd9
+SAFE form ms=4.841 seed=430821
+SAFE form-ok ms=1923.34 actions=8 calls=2 task_ms=1611.718
+SAFE calculator ms=2110.487 seed=430821
+SAFE calculator-ok ms=4227.071 actions=7 calls=4 task_ms=1867.096
+SAFE unicode ms=4613.805 seed=430821
+SAFE unicode-ok ms=12333.896 actions=238 calls=11 task_ms=7529.428
+SAFE multi ms=12622.806 seed=430821
+SAFE multi-ok ms=15319.47 actions=20 calls=6 task_ms=2391.645
+SAFE recovery ms=15727.471 seed=430821
+SAFE recovery-ok ms=23719.131 actions=238 calls=13 task_ms=7801.544
+SAFE office ms=23735.974 seed=430821
+SAFE calc-initial ms=26218.885 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=38205.684
+SAFE toolbar ms=38592.3 target=1 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=38726.493
+SAFE office-ok ms=40073.105 actions=193 calls=31 task_ms=15989.612
+SAFE graded ms=40253.805 failures=0 actions=704 sessions=6
+PASS gui calls=67 images=0
+PASS installed suite, 1 checks, no skips
+Graded tasks A, round 2, release 3850c0f
+SAFE form ms=4.698 seed=430822
+SAFE form-ok ms=3031.947 actions=8 calls=2 task_ms=2654.098
+SAFE calculator ms=3147.636 seed=430822
+SAFE calculator-ok ms=5895.415 actions=7 calls=4 task_ms=2433.264
+SAFE unicode ms=6152.241 seed=430822
+SAFE unicode-ok ms=14411.586 actions=238 calls=11 task_ms=8003.461
+SAFE multi ms=14662.718 seed=430822
+SAFE multi-ok ms=18606.6 actions=20 calls=6 task_ms=3578.44
+SAFE recovery ms=18782.741 seed=430822
+SAFE recovery-ok ms=27402.859 actions=238 calls=13 task_ms=8315.709
+SAFE office ms=27792.811 seed=430822
+SAFE calc-initial ms=30634.656 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=42565.976
+SAFE toolbar ms=42924.92 target=0 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=43126.907
+SAFE office-ok ms=44602.184 actions=193 calls=32 task_ms=16348.124
+SAFE graded ms=44812.398 failures=0 actions=704 sessions=6
+PASS gui calls=68 images=1
+PASS installed suite, 1 checks, no skips
+Graded tasks B, round 3, release e99abd9
+SAFE form ms=4.559 seed=430822
+SAFE form-ok ms=1897.468 actions=8 calls=2 task_ms=1584.277
+SAFE calculator ms=2085.717 seed=430822
+SAFE calculator-ok ms=4186.962 actions=7 calls=4 task_ms=1853.724
+SAFE unicode ms=4589.374 seed=430822
+SAFE unicode-ok ms=12270.796 actions=238 calls=11 task_ms=7491.683
+SAFE multi ms=12598.375 seed=430822
+SAFE multi-ok ms=15335.295 actions=20 calls=6 task_ms=2381.66
+SAFE recovery ms=15701.715 seed=430822
+SAFE recovery-ok ms=23634.76 actions=238 calls=13 task_ms=7741.185
+SAFE office ms=23710.443 seed=430822
+SAFE calc-initial ms=26228.517 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE sheet-saved ms=38187.163
+SAFE toolbar ms=38576.653 target=1 save=1 export=1 calc=1 mousepad=0 galculator=0 search=0 dialog=0 warning=0 pdf=1
+SAFE pdf-dialog ms=38717.143
+SAFE office-ok ms=40073.217 actions=193 calls=31 task_ms=16008.994
+SAFE graded ms=40228.622 failures=0 actions=704 sessions=6
+PASS gui calls=67 images=0
+PASS installed suite, 1 checks, no skips
