@@ -5,7 +5,11 @@ set -Eeuo pipefail
 if [[ $3 != suite ]]; then export VERIFY_TASK=$3; fi
 export VERIFY_SEED=$4
 first=$5
-base=$(cd tests/verify && python3 -BS -c 'from report import ORIGINAL; print(ORIGINAL)')
+control=$6
+base=$(cd tests/verify && python3 -BS -c 'from report import ORIGINAL, HISTORICAL
+import sys
+print({"main": HISTORICAL, "optimized": ORIGINAL}[sys.argv[1]])' "$control")
+echo "Control $base"
 id
 cat /proc/self/cgroup
 stat -c "%A %U %G %n" "/run/user/$UID" "/run/user/$UID/systemd/private" "/run/user/$UID/bus"
@@ -92,15 +96,17 @@ measure() {
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
     if [[ $plan == first || $plan == first-pressure ]]; then
-        python3 -B tests/verify/first_report.py "$HOME/results/first.jsonl" > "$HOME/results/first.csv" || failed=1
+        python3 -B tests/verify/first_report.py --control "$base" "$HOME/results/first.jsonl" > "$HOME/results/first.csv" || failed=1
     fi
     (( failed == 0 )) || return 1
     if [[ $plan == compare || $plan == pair ]]; then
-        python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
+        python3 -B tests/verify/report.py --control "$base" "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
     elif [[ $plan == web || $plan == pressure || $plan == reclaim || $plan == budget || $plan == endurance ]]; then
-        python3 -B tests/verify/browser_report.py "$HOME/results/browser.jsonl" > "$HOME/results/browser.csv"
+        python3 -B tests/verify/browser_report.py --control "$base" "$HOME/results/browser.jsonl" > "$HOME/results/browser.csv"
     elif [[ $plan == study ]]; then
-        python3 -B tests/verify/study.py "$HOME/results/metrics.jsonl"
+        local args=()
+        if [[ $control == main ]]; then args+=(--historical); fi
+        python3 -B tests/verify/study.py "$HOME/results/metrics.jsonl" "${args[@]}"
     elif [[ $plan == agents ]]; then
         "$release/mcp/.venv/bin/python" -B tests/verify/agent_eval.py --report "$HOME/results/agents.jsonl"
     fi
@@ -133,7 +139,7 @@ case $1 in
             # Upgrade in place from a stopped, authenticated synthetic profile.
             git worktree add --detach "$HOME/original" "$base"
             select_release "$HOME/original"
-            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" prepare
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" prepare "$base"
         fi
         select_release "$PWD"
         run_check() {
@@ -147,6 +153,19 @@ case $1 in
             run_check soak
             VERIFY_REPEATS=4 run_check gui
             run_check profiles
+        elif [[ $1 == profiles ]]; then
+            run_check profiles
+            # Roll back with the same installer and a closed, synthetic profile.
+            select_release "$HOME/original"
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" rollback
+            select_release "$PWD"
+            ./install.sh --uninstall
+            current=$HOME/.local/lib/owndesk/current
+            [[ ! -e $current && ! -L $current ]]
+            for unit in systemd/*; do [[ ! -L $HOME/.config/systemd/user/${unit##*/} ]]; done
+            if systemctl --user is-active --quiet agent-desktop-reaper.timer; then exit 1; fi
+            select_release "$PWD"
+            python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B tests/verify/profiles.py "$release" reinstall
         elif [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             tests/e2e.sh "$release"

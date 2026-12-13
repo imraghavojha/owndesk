@@ -4,11 +4,10 @@ import csv
 import gzip
 import json
 import math
-from pathlib import Path
 import re
 import sys
 
-from report import ORIGINAL, require, stats
+from report import ORIGINAL, paired_runs, require, stats
 
 # Targets for one, two and four simultaneous starts, with and without
 # a competing GTK input. MemoryHigh applies to the desktop slice alone.
@@ -23,7 +22,7 @@ def correct(r):
             and r["down"] == r["up"] == 2)
 
 
-def validate(rows, *, interrupted_first=None):
+def validate(rows, *, control=ORIGINAL, interrupted_first=None):
     require(rows, "no starts")
     plan, runner = rows[0]["plan"], rows[0]["runner"]
     require(plan in ("first", "first-pressure") and len(set(runner["cores"])) == 2
@@ -49,7 +48,7 @@ def validate(rows, *, interrupted_first=None):
         arm, n, rev = r["arm"], r["count"], r["revision"]
         require(r["runner"] == runner and r["plan"] == plan, "configuration changed")
         require(re.fullmatch("[a-f0-9]{40}", rev) and revisions.setdefault(arm, rev) == rev
-                and (arm == "A") == (rev == ORIGINAL), "wrong release")
+                and (arm == "A") == (rev == control), "wrong release")
         high = LIMIT_MIB[n][r["competing"]] << 20 if plan == "first-pressure" else None
         p, cpu = r["pressure"], r["series_cpu_s"]
         require(r["limit_bytes"] == high and math.isfinite(cpu) and cpu > 0, "wrong resources")
@@ -74,14 +73,14 @@ def validate(rows, *, interrupted_first=None):
     return plan, revisions.get("B")
 
 
-def summary(paths):
+def summary(paths, control=ORIGINAL):
     seen, signatures = set(), set()
     groups = defaultdict(list)
     failures = 0
     for path in paths:
         with (gzip.open if path.suffix == ".gz" else open)(path, "rt") as stream:
             rows = list(map(json.loads, stream))
-        signatures.add(validate(rows))
+        signatures.add(validate(rows, control=control))
         key = tuple(r.get("cold_ms") for r in rows)
         require(key not in seen, "duplicate VM")
         seen.add(key)
@@ -90,7 +89,7 @@ def summary(paths):
             groups[r["count"], r["competing"], r["returning"], r["arm"]].append(r)
     require(len(signatures) == 1, "missing, mixed or unmatched runs")
     plan, revision = signatures.pop()
-    print(f"{len(seen)} {plan} runs, A={ORIGINAL}, B={revision}, {failures} missed", file=sys.stderr)
+    print(f"{len(seen)} {plan} runs, A={control}, B={revision}, {failures} missed", file=sys.stderr)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow("desktops competing profile arm attempts missed metric n p50 p95 sd min max".split())
     for (n, competing, returning, arm), rows in sorted(groups.items()):
@@ -110,4 +109,5 @@ def summary(paths):
 
 
 if __name__ == "__main__":
-    sys.exit(int(bool(summary([Path(p) for p in sys.argv[1:]]))))
+    args = paired_runs(__doc__)
+    sys.exit(int(bool(summary(args.runs, args.control))))

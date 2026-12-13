@@ -13,6 +13,9 @@ if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
 fi
 case ${1:-installed} in fast|installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents) ;; *) exit 2 ;; esac
 if [[ ${1:-} == agents ]]; then python3 -I tests/verify/provider.py check; fi
+control=${5:-optimized}
+[[ $control == optimized || $control == main ]]
+if [[ $control == main && ${1:-installed} == agents ]]; then exit 2; fi
 order=${4:-original}
 [[ $order == original || $order == candidate ]]
 task=${2:-suite}
@@ -49,12 +52,15 @@ sudo loginctl enable-linger "$account"
 sudo systemctl start "user@$uid.service"
 as_user=(sudo -u "$account" env -i HOME="$home" USER="$account" LOGNAME="$account" PATH=/usr/bin:/bin
          LANG=C.UTF-8 XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus")
-# Copy just committed objects, never the checkout's .git/config, remote credentials or runner environment.
-git bundle create - HEAD | "${as_user[@]}" tee "$home/source.bundle" >/dev/null
-"${as_user[@]}" git init -q "$home/src"
-"${as_user[@]}" git -C "$home/src" fetch -q "$home/source.bundle" HEAD
-"${as_user[@]}" git -C "$home/src" checkout -q --detach FETCH_HEAD
+# Ship the exact source tested. Exclude the runner environment and local Git config.
+tools/source-bundle.sh release
 revision=$(git rev-parse HEAD)
+[[ $(cat release/COMMIT) == "$revision" ]]
+(cd release && sha256sum -c -- *.sha256)
+"${as_user[@]}" tee "$home/source.bundle" < "release/owndesk-$(cat VERSION).bundle" >/dev/null
+"${as_user[@]}" git clone --quiet "$home/source.bundle" "$home/src"
+"${as_user[@]}" git -C "$home/src" fsck --strict --full
+"${as_user[@]}" git -C "$home/src" checkout -q --detach "$revision"
 checkout=$PWD
 cd /
 "${as_user[@]}" id
@@ -64,7 +70,7 @@ cd /
 Type=oneshot
 WorkingDirectory=$home/src
 Environment=LANG=C.UTF-8 PATH=/usr/bin:/bin HOME=$home XDG_RUNTIME_DIR=/run/user/$uid DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$uid/bus
-ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision $task $seed $order
+ExecStart=$home/src/tests/verify/inside.sh ${1:-installed} $revision $task $seed $order $control
 StandardOutput=append:$home/verify.log
 StandardError=inherit
 UNIT
@@ -87,7 +93,7 @@ esac
 if "${as_user[@]}" test -d "$home/results"; then
     mkdir -p "$checkout/reports"
     # Fixed allowlist. Nothing from the user journal, runtime, browser data or evidence directories.
-    for name in isolation.json profiles.json upgrade.json faults.json soak.json transfers.json gui.json gui-{0..3}.json metrics.jsonl first.jsonl browser.jsonl profile.jsonl agents.jsonl \
+    for name in isolation.json profiles.json upgrade.json rollback.json reinstall.json faults.json soak.json transfers.json gui.json gui-{0..3}.json metrics.jsonl first.jsonl browser.jsonl profile.jsonl agents.jsonl \
             {form,calculator,unicode,multi,recovery,office}.png; do
         file=$home/results/$name
         if "${as_user[@]}" test -f "$file" && ! "${as_user[@]}" test -L "$file"; then

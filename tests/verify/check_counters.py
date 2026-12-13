@@ -13,7 +13,7 @@ from unittest.mock import patch
 import meter
 import observe
 from meter import Snapshot, TICKS, interval
-from report import REQUIRED, MODES, ORIGINAL, read_run, stats, validate_snapshot
+from report import REQUIRED, MODES, ORIGINAL, HISTORICAL, read_run, stats, validate_snapshot
 
 a = Snapshot(host={"some_us": 5})
 b = Snapshot(host={"some_us": 6})
@@ -140,6 +140,16 @@ for i, arm in enumerate("BABA"):
             rows.append(row)
 with TemporaryDirectory() as folder:
     path = Path(folder) / "metrics.jsonl"
+    against_main = [dict(r, revision=HISTORICAL) if r["arm"] == "A" else r for r in rows]
+    path.write_text("".join(json.dumps(r)+"\n" for r in against_main))
+    assert read_run(path, HISTORICAL)[1] == "f"*40
+    for control, records in ((ORIGINAL, against_main), (HISTORICAL, [dict(r, lifecycle_cpu_s=0) for r in against_main])):
+        path.write_text("".join(json.dumps(r)+"\n" for r in records))
+        try:
+            read_run(path, control)
+        except ValueError:
+            continue
+        raise AssertionError("wrong comparison or missing lifecycle time accepted")
     swapped = rows.copy()
     swapped[-1], swapped[-2] = swapped[-2], swapped[-1]
     adjacent = [dict(r, arm="ABBA"[r["repeat"]],
@@ -253,6 +263,8 @@ def pressured(i, arm):
 
 rows = [pressured(i, arm) for i, arm in enumerate("ABAB")]
 assert validate(rows) == ("pressure", "a"*40)
+assert validate([dict(r, revision=HISTORICAL) if r["arm"] == "A" else r for r in rows],
+                control=HISTORICAL) == ("pressure", "a"*40)
 for plan in ("reclaim", "budget"):
     case = deepcopy(rows)
     for row in case:
@@ -340,6 +352,8 @@ starts = [dict(revision=ORIGINAL if arm == 'A' else 'f'*40, runner=runner, plan=
           for i, arm in enumerate("BABA") for other in (False, True) for n in (1, 2, 4)
           for ret in (False, True) for j in range(n)]
 assert first.validate(starts) == ("first-pressure", "f"*40)
+assert first.validate([dict(r, revision=HISTORICAL) if r["arm"] == "A" else r for r in starts],
+                      control=HISTORICAL) == ("first-pressure", "f"*40)
 for change in [dict(input=0), dict(paste=2), dict(up=1), dict(untouched=False), dict(field=False),
                dict(visible=False), dict(entered=False), dict(exact=False), dict(acknowledged=False),
                dict(beforeinput=0), dict(failed="TimeoutError"), dict(limit_bytes=0), dict(cold_ms=2),

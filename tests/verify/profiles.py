@@ -13,7 +13,7 @@ import sys
 from threading import Thread
 import time
 
-from report import ORIGINAL
+from report import HISTORICAL, ORIGINAL
 from lab import HOME, is_active, require, run_lab, until
 from runtime import DATA, token, verify_desktop
 
@@ -104,7 +104,9 @@ async def login(lab, site):
 
 async def prepare(lab):
     original = lab.new("pre-existing")
-    require(len(lab.release.name) >= 7 and ORIGINAL.startswith(lab.release.name) and not PRIOR.exists(), "wrong original")
+    base = sys.argv[3]
+    require(base in (HISTORICAL, ORIGINAL) and len(lab.release.name) >= 7 and
+            base.startswith(lab.release.name) and not PRIOR.exists(), "wrong original")
     with local_site(original) as site:
         async with lab.connect(original) as session:
             await read(lab, session, site, "original", "/set/original")
@@ -182,8 +184,25 @@ p.get_by_role('heading', name='changed').wait_for()""")
         lab.event("profiles-ok", reads=len(site[1]), changed=1, crashed=1)
 
 
+async def recheck(lab):
+    # Do not seed, copy or set a cookie during this check. Both the server
+    # and the browser must recognize the same original stopped profile.
+    original = PRIOR.read_text()
+    require(re.fullmatch("odv-pre-existing-[0-9a-f]{12}", original) and profile(original).is_dir(),
+            "missing original")
+    lab.made.append(original)
+    with local_site(original) as site:
+        async with lab.connect(original) as session:
+            await read(lab, session, site, "original")
+            verify_desktop(lab.release, original, chrome=True)
+        lab.stop(original)
+    lab.event("retained-login", reads=1)
+
+
 if __name__ == "__main__":
-    if sys.argv[2:] == ["prepare"]:
+    if sys.argv[2:3] == ["prepare"]:
         run_lab(prepare, "upgrade")
+    elif sys.argv[2:] in (["rollback"], ["reinstall"]):
+        run_lab(recheck, sys.argv[2])
     else:
         run_lab(test, "profiles")

@@ -86,6 +86,8 @@ def read_run(path, control=ORIGINAL):
               if not (plan == "pair" and mode == "bare" and returning)]
     require([(r["repeat"], condition(r)) for r in rows] == [(i, k) for i in range(4) for k in wanted],
             f"incomplete or reordered run with {len(rows)} rows")
+    # Only the exact first-round archive predates whole-lifecycle accounting.
+    archive = {r["revision"] for r in rows} == {HISTORICAL, "50d9aa8aba7aa702f6b5ce653a6f84c5ca6bdd1e"}
     revisions = {}
     arms = {}
     for row in rows:
@@ -114,7 +116,7 @@ def read_run(path, control=ORIGINAL):
         require(all(t["cold_ms"] >= t["activation_ms"] > 0 for t in row["starts"]), "implausible start")
         require(all(t > 0 for t in row["stop_ms"]), "missing stop")
         require(row["start_cpu_s"] > 0 and row["teardown_cpu_s"] > 0, "CPU counters missing")
-        if control != HISTORICAL:  # The first-round archive only measured individual windows.
+        if not archive:
             validate_lifecycle(row)
         if mode != "bare":
             require("trace" in row and "post" in row, "incomplete warm trace")
@@ -239,6 +241,13 @@ def stats(samples):
     n = len(samples)
     return (n, median(samples), sorted(samples)[math.ceil(.95*n)-1], stdev(samples) if n > 1 else None,
             min(samples), max(samples))
+
+
+def paired_runs(description):
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("runs", type=Path, nargs="+")
+    parser.add_argument("--control", choices=(ORIGINAL, HISTORICAL), default=ORIGINAL)
+    return parser.parse_args()
 
 
 def main():

@@ -9,6 +9,11 @@ on:
         options: [installed, isolation, profiles, gui, tasks, faults, soak, transfers, extended, all, baseline, pair, compare, profile, study, web, pressure, reclaim, budget, endurance, first, first-pressure]
         default: installed
         required: true
+      control:
+        description: Installed control for paired benchmarks and profile upgrade
+        type: choice
+        options: [optimized, main]
+        default: optimized
       order:
         description: First release for matched runs
         type: choice
@@ -53,12 +58,20 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - run: tests/verify/ubuntu.sh "$SUITE" "$TASK" "$SEED" "$ORDER"
+      - run: tests/verify/ubuntu.sh "$SUITE" "$TASK" "$SEED" "$ORDER" "$CONTROL"
         env:
           SUITE: ${{ matrix.suite }}
           ORDER: ${{ inputs.order }}
+          CONTROL: ${{ inputs.control }}
           TASK: ${{ inputs.task }}
           SEED: ${{ inputs.seed }}
+      - uses: actions/upload-artifact@v6
+        if: success() && inputs.suite == 'installed'
+        with:
+          name: owndesk-source
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v6
         if: always() && matrix.suite != 'installed'
         with:

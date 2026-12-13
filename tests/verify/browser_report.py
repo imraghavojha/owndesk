@@ -3,12 +3,11 @@ import csv
 import gzip
 import json
 import math
-from pathlib import Path
 import re
 from statistics import median
 import sys
 
-from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_lifecycle, validate_snapshot
+from report import DIRECT, DISPLAY, ORIGINAL, paired_runs, require, stats, validate_lifecycle, validate_snapshot
 
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
 HIGH = 840 << 20
@@ -37,7 +36,7 @@ def check_snapshot(snap, n):
     require(snap["breakdown"]["chrome.renderer"]["count"] >= 3*n, "missing renderers")
 
 
-def validate(rows):
+def validate(rows, *, control=ORIGINAL):
     require(rows and all(r["success"] and r["phase"] == "done" for r in rows), "failed or empty")
     plan = rows[0]["plan"]
     sizes, steps, period = PLANS[plan]
@@ -52,7 +51,7 @@ def validate(rows):
     for r in rows:
         n, arm, sha = r["count"], r["arm"], r["revision"]
         require(re.fullmatch(r"[a-f0-9]{40}", sha) and revisions.setdefault(arm, sha) == sha
-                and (sha == ORIGINAL) == (arm == "A"), "wrong release")
+                and (sha == control) == (arm == "A"), "wrong release")
         runner = r["runner"]
         require(r["plan"] == plan and runner == rows[0]["runner"] and len(set(runner["cores"])) == 2
                 and runner["quota"] == 2*runner["period"] > 0, "runner or workload changed")
@@ -161,14 +160,14 @@ def measures(r):
     yield "growth_mib", [(sum(checkpoints[-1]["pss_kib"].values())-sum(checkpoints[0]["pss_kib"].values()))/1024]
 
 
-def collect(paths):
+def collect(paths, control=ORIGINAL):
     signatures = set()
     seen = set()
     output = {}
     for path in paths:
         with (gzip.open if path.suffix == ".gz" else open)(path, "rt") as file:
             rows = [json.loads(line) for line in file]
-        signatures.add(validate(rows))
+        signatures.add(validate(rows, control=control))
         require(len(signatures) == 1, "mixed releases or plans")
         identity = rows[0]["starts"][0]["cold_ms"], rows[0]["host_before"]["available_kib"]
         require(identity not in seen, "duplicate VM")
@@ -181,9 +180,9 @@ def collect(paths):
     return signatures.pop(), output
 
 
-def summary(paths):
-    (plan, revision), samples = collect(paths)
-    print(f"{len(paths)} complete {plan} runs, A={ORIGINAL}, B={revision}", file=sys.stderr)
+def summary(paths, control=ORIGINAL):
+    (plan, revision), samples = collect(paths, control)
+    print(f"{len(paths)} complete {plan} runs, A={control}, B={revision}", file=sys.stderr)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(("desktops profile metric n_per_arm baseline_p50 candidate_p50 "
                      "baseline_p95 candidate_p95 baseline_sd candidate_sd median_paired_delta "
@@ -199,4 +198,5 @@ def summary(paths):
 
 
 if __name__ == "__main__":
-    summary([Path(p) for p in sys.argv[1:]])
+    args = paired_runs(__doc__)
+    summary(args.runs, args.control)
