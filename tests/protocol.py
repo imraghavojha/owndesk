@@ -31,10 +31,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @asynccontextmanager
-async def client(server, thread, **extra):
+async def client(server, thread, *, desktop_scope=False, **extra):
     env = dict(os.environ, T3CODE_THREAD_ID=thread, **extra)
     env.pop("AGENT_DESKTOP_ID", None)
-    params = StdioServerParameters(command=sys.executable, args=["-Bu", str(server)], env=env)
+    command = [sys.executable, "-Bu", str(server)]
+    if desktop_scope:
+        # Charge MCP startup to the same test pool as the desktop. Moving
+        # a running PID would leave its earlier allocations outside it.
+        command[:0] = ["systemd-run", "--user", "--quiet", "--scope", "--slice=agent-desktops.slice", "--"]
+    params = StdioServerParameters(command=command[0], args=command[1:], env=env)
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
         yield session

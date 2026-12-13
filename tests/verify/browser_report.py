@@ -11,8 +11,10 @@ import sys
 from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_snapshot
 
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
-PLANS = {"web": ((1, 2, 4), 4, 0), "pressure": ((2,), 16, 0), "endurance": ((2,), 97, 20)}
 HIGH = 840 << 20
+NO_SWAP = {"reclaim", "budget"}
+LIMITS = {"pressure": HIGH, "reclaim": 920 << 20, "budget": 1000 << 20}
+PLANS = {"web": ((1, 2, 4), 4, 0), "endurance": ((2,), 97, 20), **dict.fromkeys(LIMITS, ((2,), 16, 0))}
 QUIET = 30
 
 
@@ -76,13 +78,19 @@ def validate(rows):
         require(not delta["oom_kill"] and not delta["oom"] and
                 all(not s["events"]["oom_kill"] and not s["events"]["oom"] and s["peak_bytes"] > 0
                     for s in r["service"]), "OOM")
-        require(r["high"] == (HIGH if plan == "pressure" else None), "different pressure target")
+        require(r["high"] == LIMITS.get(plan), "different pressure target")
         counters = [r["before"], *(c["memory"] for c in r["checkpoints"]), r["after"]]
         for a, b in zip(counters, counters[1:]):
             require(all(b[k] >= a[k] >= 0 for k in ("high", "some_us", "full_us", "oom", "oom_kill")),
                     "non-monotonic memory counter")
         require(all(v["current"] > 0 and v["swap"] >= 0 for v in counters), "invalid resident or swap count")
-        if plan == "pressure":
+        if plan in NO_SWAP:
+            require(all(c["swap"] == 0 for c in counters) and
+                    all(c["swap_max"] == 0 and c["limit"] == LIMITS[plan] for c in counters[1:]),
+                    "no-swap reclaim not enforced")
+            for shot in (r["settled"], r["retained"], *(point["snapshot"] for point in r["checkpoints"])):
+                require(shot["fronts_in_pool"] == (n if plan == "budget" else 0), "MCP in wrong slice")
+        if plan in LIMITS:
             require(all(counters[-2][k] > counters[0][k] for k in ("some_us", "high")),
                     "no reclaim during workload")
         check_snapshot(r["retained"], n)

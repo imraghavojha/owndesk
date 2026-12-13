@@ -15,7 +15,7 @@ grep -m1 'model name' /proc/cpuinfo
 grep -E 'MemTotal|SwapTotal' /proc/meminfo
 dpkg-query -W python3 systemd
 case $1 in
-    baseline|pair|compare|profile|study|web|pressure|endurance|first|first-pressure|agents|isolation|gui|tasks|soak)
+    baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|isolation|gui|tasks|soak)
         slice=/sys/fs/cgroup/user.slice/user-$UID.slice
         read -r quota period < "$slice/cpu.max"
         if [[ $quota == max ]] || (( quota != 2 * period )); then
@@ -87,7 +87,7 @@ measure() {
             continue
         fi
         local driver=bench
-        case $plan in web|pressure|endurance) driver=browser ;; esac
+        case $plan in web|pressure|reclaim|budget|endurance) driver=browser ;; esac
         python3 tests/verify/check.py "$release/mcp/.venv/bin/python" -B "tests/verify/$driver.py" \
             "$release" "$(git -C "$src" rev-parse HEAD)" "$label" "$round" "$plan"
     done
@@ -97,7 +97,7 @@ measure() {
     (( failed == 0 )) || return 1
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
-    elif [[ $plan == web || $plan == pressure || $plan == endurance ]]; then
+    elif [[ $plan == web || $plan == pressure || $plan == reclaim || $plan == budget || $plan == endurance ]]; then
         python3 -B tests/verify/browser_report.py "$HOME/results/browser.jsonl" > "$HOME/results/browser.csv"
     elif [[ $plan == study ]]; then
         python3 -B tests/verify/study.py "$HOME/results/metrics.jsonl"
@@ -111,7 +111,7 @@ case $1 in
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
-    installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|endurance|first|first-pressure|agents)
+    installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
         tests/client.sh
         dpkg-query -W tigervnc-standalone-server xfce4-session xfwm4 google-chrome-stable libreoffice-calc
         google-chrome --version
@@ -127,7 +127,7 @@ case $1 in
         }
         trap summary ERR
         case $1 in
-            baseline|pair|compare|profile|study|web|pressure|endurance|first|first-pressure|agents|tasks) measure "$1"; exit ;;
+            baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents|tasks) measure "$1"; exit ;;
         esac
         if [[ $1 == profiles || $1 == extended ]]; then
             # Upgrade in place from a stopped, authenticated synthetic profile.

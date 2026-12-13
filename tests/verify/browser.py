@@ -8,20 +8,27 @@ import time
 from bench import SETTLE, environment, idle
 from lab import HOME, RESULTS, elapsed, require, run_lab, until
 import meter
-from browser_report import HIGH, PLANS, QUIET, check_snapshot
+from browser_report import LIMITS, NO_SWAP, PLANS, QUIET, check_snapshot
 from runtime import ctl, verify_desktop
 from tasks import catalog, grade
 
 
 def counters(group):
     psi = (group / "memory.pressure").read_text().splitlines()
+    def limit(key):
+        v = (group / key).read_text().strip()
+        return None if v == "max" else int(v)
+
+    stat = meter.fields(group / "memory.stat")
     return dict(meter.fields(group / "memory.events"), current=int((group / "memory.current").read_text()),
+                limit=limit("memory.high"), swap_max=limit("memory.swap.max"),
+                pgmajfault=stat["pgmajfault"], refault=stat["workingset_refault_file"],
                 swap=int((group / "memory.swap.current").read_text()),
                 some_us=int(psi[0].split("total=")[-1]), full_us=int(psi[1].split("total=")[-1]))
 
 
 @contextmanager
-def pressure(group, high):
+def pressure(group, high, *, no_swap=False):
     if high is None:
         yield
         return
@@ -29,12 +36,20 @@ def pressure(group, high):
     # Never modify the host, the hard caps or the user's other slices.
     name = "agent-desktops.slice"
     require(group.name == name and (group / "memory.high").read_text().strip() == "max", "unexpected threshold")
+    reset = ["MemoryHigh=infinity"]
     try:
+        if no_swap:
+            # Lowering memory.high can reclaim synchronously. Disable swap first.
+            require((group / "memory.swap.max").read_text().strip() == "max", "unexpected swap policy")
+            reset.append("MemorySwapMax=infinity")
+            ctl("set-property", "--runtime", name, "MemorySwapMax=0")
+            require(int((group / "memory.swap.max").read_text()) == 0 and counters(group)["swap"] == 0,
+                    "swap was already used")
         ctl("set-property", "--runtime", name, f"MemoryHigh={high}")
         require(int((group / "memory.high").read_text()) == high, "reclaim limit not active")
         yield
     finally:
-        ctl("set-property", "--runtime", name, "MemoryHigh=infinity")
+        ctl("set-property", "--runtime", name, *reset)
 
 
 async def open_tabs(lab, session, url, i, path, previous):
@@ -133,7 +148,8 @@ async def workload(lab, row, threads, url, records):
         cpu = meter.cpu()
         for i, t in enumerate(threads):
             first = time.monotonic()
-            session = await stack.enter_async_context(lab.connect(t, AGENT_DESKTOP_MAX=str(n)))
+            connection = lab.connect(t, desktop_scope=plan == "budget", AGENT_DESKTOP_MAX=str(n))
+            session = await stack.enter_async_context(connection)
             sessions.append(session)
             path = HOME / "Downloads" / f"{t}-{previous}.csv"
             require(not path.exists(), "old download")
@@ -145,8 +161,9 @@ async def workload(lab, row, threads, url, records):
             verify_desktop(lab.release, t, chrome=True)
         pool = groups[0].parent
         before = counters(pool)
-        row.update(before=before, high=HIGH if plan == "pressure" else None)
-        with pressure(pool, row["high"]):
+        require(not meter.DRIVER.is_relative_to(pool), "test controller inside desktop pool")
+        row.update(before=before, high=LIMITS.get(plan))
+        with pressure(pool, row["high"], no_swap=plan in NO_SWAP):
             row["phase"] = "settle"
             snap, row["idle"] = await idle(lab, threads, groups)
             row["settled"] = snap
@@ -211,7 +228,7 @@ log('ok' if not crashes and len(ctx.pages) == 3 else 'lost')
             row.update(after=after, service=[meter.service(g) for g in groups], orders=n*steps,
                        disk_running=meter.disk(threads))
             require(after["oom"] == before["oom"] and after["oom_kill"] == before["oom_kill"], "OOM")
-            if plan == "pressure":
+            if plan in LIMITS:
                 require(after["high"] > before["high"] and after["some_us"] > before["some_us"], "no pressure")
         row["phase"] = "teardown"
         closing = time.monotonic()
