@@ -23,6 +23,8 @@ def counters(group):
     return dict(meter.fields(group / "memory.events"), current=int((group / "memory.current").read_text()),
                 limit=limit("memory.high"), swap_max=limit("memory.swap.max"),
                 pgmajfault=stat["pgmajfault"], refault=stat["workingset_refault_file"],
+                fault={k:stat[k] for k in ("anon","shmem","file","file_mapped","kernel","pagetables","active_file",
+                         "inactive_file","workingset_activate_file","pgfault","pgscan","pgsteal","slab")},
                 swap=int((group / "memory.swap.current").read_text()),
                 some_us=int(psi[0].split("total=")[-1]), full_us=int(psi[1].split("total=")[-1]))
 
@@ -167,6 +169,7 @@ async def workload(lab, row, threads, url, records):
             row["phase"] = "settle"
             snap, row["idle"] = await idle(lab, threads, groups)
             row["settled"] = snap
+            row["restricted"] = counters(pool)
             check_snapshot(snap, n)
             row.update(phase="trace")
             start = time.monotonic()

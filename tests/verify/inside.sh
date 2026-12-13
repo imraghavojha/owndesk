@@ -95,6 +95,8 @@ measure() {
         python3 -B tests/verify/first_report.py "$HOME/results/first.jsonl" > "$HOME/results/first.csv" || failed=1
     fi
     (( failed == 0 )) || return 1
+    LC_ALL=C grep -aqF gc_memory_reducer_start_delay_ms /opt/google/chrome/chrome
+    echo Verified-gc_memory_reducer_start_delay_ms
     if [[ $plan == compare || $plan == pair ]]; then
         python3 -B tests/verify/report.py "$HOME/results/metrics.jsonl" --metric whole_mib --metric cold_ms
     elif [[ $plan == web || $plan == pressure || $plan == reclaim || $plan == budget || $plan == endurance ]]; then

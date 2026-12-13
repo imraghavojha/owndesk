@@ -31,7 +31,7 @@ for browser in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chr
             --disable-sync --disable-gpu --disable-component-update \
             --disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints \
             --hide-crash-restore-bubble --ozone-platform=x11 \
-            --force-renderer-accessibility \
+            --js-flags=--gc-memory-reducer-start-delay-ms=5000 --force-renderer-accessibility \
             --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 "$@"
     fi
 done
