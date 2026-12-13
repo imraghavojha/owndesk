@@ -378,7 +378,9 @@ case $verb in
     release) release_handoff; exit 0 ;;
     wait-release) wait_release "${2:-}"; exit 0 ;;
     _guard)
-        lock_desktops -w 5 || die 'Could not lock desktop allocation.'
+        # This check only reads allocation state. Guards for other desktops
+        # can overlap. The input lock still protects this desktop and its lease.
+        lock_desktops -s -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
             die 'The worker must supply the private desktop lease.'
         # We hold both input and allocation locks. Fetch both units in one

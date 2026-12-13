@@ -38,6 +38,11 @@ userctl() {
             fi ;;
         show)
             if [[ $* == *'-p Id '* ]]; then
+                if [[ -e $fixture/check-locks ]]; then
+                    if flock -nx "$manager_runtime/agent-desktops.lock" true ||
+                        flock -ns "$state/input.lock" true; then return 1; fi
+                    touch "$fixture/guard-checked"
+                fi
                 printf 'Id=%s\n' "$unit"
                 userctl show -p ActiveState -p Job "$unit"
                 [[ ! -e $fixture/no-listener ]] || return 0
@@ -233,6 +238,16 @@ status=0
 env -u AGENT_DESKTOP_ID AGENT_DESKTOP_TOKEN="$healthy" T3CODE_THREAD_ID=cold "$cli" _guard 2>/dev/null || status=$?
 [[ $status == 4 ]]
 echo 'PASS a token hint cannot override the thread ID under the guard'
+# Another display can check its allocation concurrently. During the check
+# the allocator cannot write, and even a reader cannot take this input lock.
+touch "$fixture/check-locks"
+exec 8>"$fixture/agent-desktops.lock"
+flock -s 8
+AGENT_DESKTOP_ID=healthy timeout 3 "$cli" _guard
+exec 8>&-
+[[ -e $fixture/guard-checked ]]
+rm "$fixture/check-locks"
+echo 'PASS concurrent guard reads exclude allocation writes and same-display input'
 # A stop job can already be queued while ActiveState is still active.
 touch "$unit.stop"
 status=0
