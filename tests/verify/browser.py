@@ -69,7 +69,7 @@ assert region.input_value() == 'East'
 log(p.locator('output').inner_text())
 log('catalog-step 2')
 sales = ctx.new_page()
-sales.goto({url + '/sales?' + path.stem!r})
+assert sales.goto({url + '/sales?' + path.stem!r}).ok
 sales.get_by_text('{sum(10+(n*37)%379 for n in range(100))} orders').wait_for()
 log('catalog-step 3')
 sales.get_by_role('link', name='Download sales').click()

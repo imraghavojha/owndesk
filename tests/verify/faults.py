@@ -634,6 +634,72 @@ async def calc_saved(lab):
     await calc_import(lab, dialog=False)
 
 
+async def rich_clipboard(lab):
+    """Disconnect the agent with a pending edit and an independent rich clipboard."""
+    from lab import no_locks
+
+    t = lab.new("rich")
+    lock = DATA / token(t) / "chrome/SingletonLock"
+
+    def read():
+        # Ask the X server from a separate process. Keep all bytes local.
+        env = dict(os.environ, DISPLAY=display, XAUTHORITY=str(runtime(t) / "Xauthority"))
+
+        def get(target):
+            return subprocess.check_output(["xclip", "-o", "-selection", "clipboard", "-target", target],
+                                           stderr=subprocess.DEVNULL, env=env, timeout=5)
+
+        metadata = {"TARGETS", "TIMESTAMP", "MULTIPLE", "SAVE_TARGETS", "INCR",
+                    "DELETE", "INSERT_SELECTION", "INSERT_PROPERTY"}
+        return {k: get(k) for k in get("TARGETS").decode().splitlines() if k not in metadata}
+
+    def grade():
+        current = read()
+        require(all(current.get(k) == v for k, v in saved.items()), "lost clipboard target")
+
+    async with lab.connect(t) as s:
+        await lab.ask(s, """
+origin = browser()
+origin.set_content('<div contenteditable><strong>Shipment 東京</strong></div>')
+note = origin.context.new_page()
+note.set_content('<textarea></textarea>')
+origin.bring_to_front()
+rich = origin.locator('div')
+rich.press('Control+a')
+rich.press('Control+c')
+note.bring_to_front()
+target = note.locator('textarea')
+target.focus()
+""")
+        display, bus = verify_desktop(lab.release, t, chrome=True)
+        pid = lock.readlink()
+        group = lab.observe(t)
+        saved = read()
+        require(saved.get("UTF8_STRING") == "Shipment 東京".encode() and b"<strong" in saved.get("text/html", b""),
+                "missing rich copy")
+        result = await lab.ask(s, "paste_text('Édition 行'); log(target.input_value())")
+        require(result == "Édition 行", "wrong paste")
+        grade()
+    no_locks(t)
+    require(not member(group, str(lab.release / "mcp/worker.py")), "worker left behind")
+    lab.command(t, "handoff", "synthetic")
+    lab.command(t, "handoff-active")
+    grade()
+    lab.command(t, "release")
+    async with lab.connect(t) as s:
+        result = await lab.ask(s, """
+pages = browser().context.pages
+assert len(pages) == 2
+note, = (p for p in pages if p.locator('textarea').count())
+log(note.locator('textarea').input_value())
+""")
+        require(result == "Édition 行", "lost pending edit")
+        require(lock.readlink() == pid and verify_desktop(lab.release, t, chrome=True) == (display, bus),
+                "replaced session")
+        grade()
+    lab.stop(t)
+
+
 async def tabs(lab):
     # Run separately so the forced renderer exit never distorts the
     # performance trace or its profile writes, process counts and shutdown.
@@ -784,7 +850,7 @@ log(saved.is_closed(), closed == [saved])""") == "True True", "lost Page cleanup
 async def test(lab):
     failures = []
     for scenario in (focus, worker_exit, disconnected, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
-                     calc, calc_import, calc_saved, tabs, page_cleanup, tab_reselection):
+                     calc, calc_import, calc_saved, tabs, page_cleanup, tab_reselection, rich_clipboard):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
