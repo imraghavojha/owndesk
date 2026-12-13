@@ -1,0 +1,53 @@
+run 49065492817 job 150926717224 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1020-azure, 2 CPUs
+SAFE first-input-error ms=149289.583 repeat=0 count=4 competing=1 returning=1 limit_bytes=1520435200 index=1 ok=0 acknowledged=0 window=1 page=1 field=1 exact=0 entered=0 visible=1 down=2 up=2 paste=1 beforeinput=1 input=0 blur=0 focus=1 untouched=1
+SAFE first-input ms=151619.856 count=4 competing=1 returning=1 failures=7
+SAFE failure ms=151620.081
+  lab.py:206 run_lab
+  first_input.py:117 test
+  lab.py:30 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)
+SAFE first-input ms=3639.918 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=6883.233 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=11753.059 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=15862.933 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=27147.708 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=35365.085 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=39021.01 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=41916.041 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=46916.76 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=51409.931 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=61929.057 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=70398.819 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE first-input ms=7470.97 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=14544.536 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=23604.478 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=31723.589 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=49000.01 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=61833.187 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=69350.748 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=76551.266 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=85556.837 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=94417.477 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=111190.483 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=124747.982 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE first-input ms=3028.336 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=5855.23 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=10538.933 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=14774.898 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=24521.46 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=32766.816 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=36022.746 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=39653.46 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=44459.396 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=48772.588 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=58389.188 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=66938.784 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips

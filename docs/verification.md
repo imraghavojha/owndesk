@@ -59,6 +59,28 @@ events=$(PYTHONPATH=tests/verify python3 -B -c 'from model import generate; prin
 python3 tests/verify/model.py --seed 509 --fault forget-disconnected-human --events "$events"
 ```
 
+### Reproduce the X connection failure
+
+The same updated protocol test run against two clean source trees caught the historical error. After a deliberately interrupted Ctrl-drag and a closed PyAutoGUI display, the headless Xvfb observer saw the inputs released, then queried the window list in a new batch. The old worker failed that read with `Xlib.error.ConnectionClosedError`. The repaired one reported no windows and passed the rest of the suite. This checks the text path's independence. PyAutoGUI itself may still require a new worker if its display was deliberately closed.
+
+On a **disposable test account** with the fast job prerequisites, use a full clone that contains both commits. The first command is expected to fail at that particular assertion. Run the second even after the expected failure. This replay uses Xvfb. The separate installed suite covers TigerVNC.
+
+```bash
+mkdir -p work
+replay_window_read() (
+  set -eu -o pipefail
+  dir=$(mktemp -d work/window-read.XXXXXXXX)
+  git archive "$1" bin config lib mcp tests | tar xf - -C "$dir"
+  git show b1ab44b:tests/protocol.py > "$dir/tests/verify-close.py"
+  cd "$dir"
+  ./mcp/build-venv.sh
+  tests/client.sh
+  xvfb-run -a -s '-screen 0 1280x800x24' mcp/.venv/bin/python -B tests/verify-close.py
+)
+replay_window_read e99abd9
+replay_window_read b1ab44b
+```
+
 ## What actually runs
 
 `tests/verify/ubuntu.sh` starts a oneshot **test controller** under `user@UID.service`. The normal installer, CLI, reaper timer and release selector are used. No fixture is installed into a production unit. `tests/verify/inside.sh` compares all packaged files against the committed checkout, including the installer's service path substitution. It also checks that the active reaper timer belongs to this release before `tests/e2e.sh` runs. The controller independently inspects systemd properties, cgroup members, executable paths, the service file, VNC socket, display, bus, limits and Chrome's profile owner. `tests/verify/check.py` only forwards fixed diagnostic categories, numeric events and source locations. A skip, no completed checks or a nonzero exit fails the job.
@@ -118,14 +140,14 @@ The last 100 numeric events per installed suite or task round and a fixed allowl
 
 ### Release candidate
 
-This checkout carries the archived **rc.1** measurements. For the tested **rc.2** commit, checksum and updated measurement commands use the [post-verification record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md). The bundle cannot include a report on its own digest or the runs performed after its creation.
+The [previous archive](https://github.com/imraghavojha/owndesk/blob/a97466f4a64435547cd519615723c492514cc28c/docs/round2.md) gives the earlier rc.1 commands and results. The following commands apply to rc.2.
 
 The [review](round2.md) names the exact source commit and [measured control builds](evidence/history/README.md). The evidence was added **after** the freeze. Use the review branch for these offline commands. To regenerate the installable bundle from the same checkout, pass the frozen SHA explicitly. An Actions dispatch on the later documentation commit would package that later revision.
 
 ```sh
 mkdir -p work
-tools/source-bundle.sh work/rc-source e99abd9f8c0c345c74220965e6445e0fdee9ea88
-echo '06ce8c64275684311b9081b1ca2922c84815aa6e2f05141b80c0cede617c88b0  work/rc-source/owndesk-0.1.0-rc.1.bundle' | sha256sum -c -
+tools/source-bundle.sh work/rc-source b1ab44bf2ba7a0723cea3ba22642bb6720d38d54
+echo '970de0a669b96dd8d8db004ccfdc9e448955d1b36625d0b02067a0532979628f  work/rc-source/owndesk-0.1.0-rc.2.bundle' | sha256sum -c -
 python3 -B docs/evidence/round2.py check
 python3 -B docs/evidence/challenge_round2.py
 python3 -B docs/evidence/round2.py attempts > work/attempts.csv
@@ -261,7 +283,7 @@ The per-user cgroup is limited to two logical CPUs on distinct cores with a quot
 | `host_psi_*`, `host_available_mib`, `host_swap_growth_mib`, `disk_*_mib` | Host memory stall deltas in microseconds, available memory, change in used swap, and net allocated blocks under the selected desktop data, state and runtime directories. |
 | `cold_ms`, `warm_ms`, `queue_ms`, `stop_ms` | Start to first checked result, action to visible result or text response, queue admission to readiness, and explicit stop after client disconnect. `disconnect_ms` measures the disconnects separately. |
 
-A short-lived observer outside the measured slice reads numeric counters for **only** the disposable UID's cgroup. Chrome's renderer sandbox can deny those PSS reads to the user. The observer takes no user-supplied paths, process IDs or commands and exits with the test controller. The report rejects failed, missing or reordered samples, nonalternating arms, unsupported slice peak reset, mixed releases, changed limits and unreconciled desktop totals. The slice peak requires a kernel with per-file cgroup v2 peak reset support, as on these hosted Ubuntu runners. Use the original CI failure and partial artifact to investigate an incomplete run. A truncated run cannot establish a speed or memory improvement. CSV includes the sample count, median, nearest-rank p95, sample standard deviation, minimum and maximum. Fewer than 20 observations make p95 the maximum. Multiple observations on one VM are correlated.
+A short-lived observer outside the measured slice reads numeric counters for **only** the disposable UID's cgroup. Chrome's renderer sandbox can deny those PSS reads to the user. The observer takes no user-supplied paths, process IDs or commands and exits with the test controller. The process inventory and memory reads are sequential. An exit between them increments the `vanished` counter and can leave a transient process out of that PSS reading. A missing required process or unreadable memory is a hard failure. The report rejects failed, missing or reordered samples, nonalternating arms, unsupported slice peak reset, mixed releases, changed limits and unreconciled desktop totals. The slice peak requires a kernel with per-file cgroup v2 peak reset support, as on these hosted Ubuntu runners. Use the original CI failure and partial artifact to investigate an incomplete run. A truncated run cannot establish a speed or memory improvement. CSV includes the sample count, median, nearest-rank p95, sample standard deviation, minimum and maximum. Fewer than 20 observations make p95 the maximum. Multiple observations on one VM are correlated.
 
 The `profile` suite runs outside the timed comparisons. It records shell source coordinates and inclusive time, process starts, memory mappings, Python import cost, GTK visuals, and screenshot copy and encoding costs. It compares effective XFCE settings and persisted property values and types on the real installations. On a returning worker after native and browser work it compares all decoded bytes of five flat and five high-entropy full frames and records supervisor and worker PSS before and after a text-only response. Six GTK launches exercise the application helpers separately. See [retired trials](#retired-trials) for the earlier clean-connection probe and allocator permutations.
 

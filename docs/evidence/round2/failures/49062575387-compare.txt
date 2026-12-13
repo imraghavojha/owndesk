@@ -1,0 +1,14 @@
+run 49062575387 job 150917397749 failure
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1020-azure, 2 CPUs
+SAFE bare ms=19.367 count=1 returning=0
+SAFE settled ms=15677.765 pss_kib=92684 cpu_s=0.003329 processes=17
+SAFE display-leak ms=16106.823 lock=1 socket=1
+SAFE failure ms=16107.956
+  lab.py:206 run_lab
+  bench.py:293 test
+  bench.py:277 record
+  bench.py:246 sample
+  lab.py:180 stopped
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

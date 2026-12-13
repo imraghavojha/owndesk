@@ -1,0 +1,49 @@
+run 49065490847 job 150926711143 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1020-azure, 2 CPUs
+SAFE first-input ms=5795.334 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=12252.148 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=20036.103 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=28618.414 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=45491.673 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=56768.395 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=61685.698 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=65585.693 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=72750.972 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=80291.759 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=95559.197 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=107413.011 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE display-leak ms=8805.357 lock=1 socket=1
+SAFE failure ms=8810.107
+  lab.py:206 run_lab
+  first_input.py:114 test
+  first_input.py:95 series
+  lab.py:187 stop
+  lab.py:180 stopped
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)
+SAFE first-input ms=5551.868 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=9625.237 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=17132.937 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=23731.736 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=41711.897 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=57976.153 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=63264.026 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=67560.681 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=77005.706 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=84647.781 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=99015.136 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=109094.427 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE display-leak ms=8753.861 lock=1 socket=1
+SAFE failure ms=8758.879
+  lab.py:206 run_lab
+  first_input.py:114 test
+  first_input.py:95 series
+  lab.py:187 stop
+  lab.py:180 stopped
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

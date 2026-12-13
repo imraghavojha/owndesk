@@ -1,0 +1,10 @@
+run 49062505824 job 150917171868 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1020-azure, 4 CPUs
+PASS simulation sequences=1000 first_seed=0 {'admitted': 5, 'attached': 1876, 'blocked': 381, 'cleaned': 82, 'clock': 6707, 'detached': 1915, 'evicted': 346, 'expired': 38, 'finish': 188, 'full': 527, 'lost-viewer': 187, 'new': 2904, 'noop': 16190, 'queued': 599, 'reattached': 38, 'rejected': 846, 'released': 191, 'restarted': 471, 'retained': 807, 'reuse': 3437, 'running': 962, 'stopped': 673, 'taken': 1278, 'timeout': 212}
+PASS CLI differential sequences=3 first_seed=0 {'attached': 3, 'blocked': 1, 'clock': 11, 'detached': 5, 'evicted': 2, 'full': 2, 'lost-viewer': 1, 'new': 8, 'noop': 46, 'queued': 4, 'rejected': 3, 'released': 1, 'restarted': 1, 'retained': 6, 'reuse': 20, 'running': 4, 'taken': 4, 'timeout': 1}
+REJECTED overbook 0start,1start,2wait (mismatch wait: expected 124, got 0)
+REJECTED take-connected 0start,0attach,+61,1start,2start (mismatch start: expected 1, got 0)
+REJECTED forget-disconnected-human 0start,0take,0disconnect,+1800,0reap (mismatch reap: occupancy)
+REJECTED accept-stale 1start,1stale (mismatch stale: expected 4, got 0)
+REJECTED reap-batch 2start,2begin,+1800,2reap (mismatch reap: occupancy)

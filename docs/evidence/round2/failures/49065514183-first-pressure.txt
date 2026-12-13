@@ -1,0 +1,53 @@
+run 49065514183 job 150926786363 failure
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1018-aws, 2 CPUs
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE first-input ms=3631.144 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=7422.987 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=12336.281 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=16698.118 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=24808.153 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=32109.818 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=36194.632 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=39969.691 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=44593.758 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=49450.532 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=57733.751 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=66211.165 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE first-input ms=4371.256 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=8593.1 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=14183.923 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=20014.088 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=29637.943 count=4 competing=0 returning=0 failures=0
+SAFE mcp-error ms=40776.659 timeout=1 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=1 display=0 policy=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE first-input-error ms=40873.732 repeat=2 count=4 competing=0 returning=1 limit_bytes=1394606080 index=1 ok=0 acknowledged=0 window=1 page=1 field=1 exact=0 entered=0 visible=1 down=2 up=2 paste=1 beforeinput=1 input=0 blur=0 focus=1 untouched=1
+SAFE first-input ms=42813.382 count=4 competing=0 returning=1 failures=1
+SAFE first-input ms=47772.89 count=1 competing=1 returning=0 failures=1
+SAFE first-input ms=51925.645 count=1 competing=1 returning=1 failures=1
+SAFE first-input ms=57976.422 count=2 competing=1 returning=0 failures=1
+SAFE first-input ms=64245.756 count=2 competing=1 returning=1 failures=1
+SAFE first-input ms=74505.92 count=4 competing=1 returning=0 failures=1
+SAFE first-input ms=84004.118 count=4 competing=1 returning=1 failures=1
+SAFE failure ms=84004.366
+  lab.py:206 run_lab
+  first_input.py:117 test
+  lab.py:30 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)
+SAFE first-input ms=3492.982 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=7466.647 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=11639.04 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=16180.01 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=24010.801 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=31249.654 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=35351.284 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=39018.384 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=43900.366 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=48388.179 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=56706.498 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=64872.995 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips

@@ -1,0 +1,17 @@
+run 49064502979 job 150923535121 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1020-azure, 2 CPUs
+SAFE browser ms=25870.919 step=0 desktops=2 pss_kib=1042739 pressure=10186
+SAFE browser ms=57035.043 step=15 desktops=2 pss_kib=1029227 pressure=40939
+PASS browser calls=40 images=4
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=127861.933 step=0 desktops=2 pss_kib=1120223 pressure=862185
+SAFE browser ms=284904.206 step=15 desktops=2 pss_kib=1138143 pressure=1052490
+SAFE failure ms=315508.669
+  lab.py:110 connect
+  browser.py:213 workload
+  browser_report.py:21 check_snapshot
+  report.py:36 validate_snapshot
+  report.py:24 require
+ValueError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

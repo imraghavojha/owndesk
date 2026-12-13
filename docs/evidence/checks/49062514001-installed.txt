@@ -1,0 +1,5 @@
+run 49062514001 job 150917201497 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA b1ab44bf2ba7a0723cea3ba22642bb6720d38d54 on 7.0.0-1020-azure, 4 CPUs
+PASS installed suite, 2 checks, no skips
+PASS installed suite, 15 checks, no skips

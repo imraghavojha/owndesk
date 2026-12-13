@@ -1,8 +1,0 @@
-run 49055091298 job 150893088029 success
-Control 3850c0fb7bb1e76729d669172952ab87383b0400
-SHA e99abd9f8c0c345c74220965e6445e0fdee9ea88 on 7.0.0-1020-azure, 2 CPUs
-SAFE copies ms=94646.053 cycle=0 total=400 correct=400
-SAFE copies ms=189076.726 cycle=1 total=800 correct=800
-SAFE copies ms=283709.476 cycle=2 total=1200 correct=1200
-PASS transfers calls=1212 images=0
-PASS installed suite, 1 checks, no skips

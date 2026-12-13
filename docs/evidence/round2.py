@@ -15,9 +15,9 @@ import browser_report
 import first_report
 
 ROOT = Path(__file__).resolve().with_name("round2")
-CANDIDATE = "e99abd9f8c0c345c74220965e6445e0fdee9ea88"
+CANDIDATE = "b1ab44bf2ba7a0723cea3ba22642bb6720d38d54"
 CONTROLS = {"main": report.HISTORICAL, "optimized": report.ORIGINAL}
-MANIFEST = "38892b734f5b89ebd2d3b289cd61c496f9d9bddba92361843f1cd5bac2fc2a46"
+MANIFEST = "b6c81b485529e48ebedb1141c45be483b2bbd194a6f76a1560cf6aabfeba36be"
 COUNTS = dict(compare=96, profile=2, web=24, pressure=4, reclaim=4, budget=4,
               endurance=2, first=112, **{"first-pressure": 112})
 EXTRA = """lifecycle_cpu_s elapsed_ms start_io_some_us start_cpu_some_us start_throttled_usec
