@@ -351,13 +351,18 @@ log('sampled')""")
         await call(reader, "log(windows())")
         async with client(server, "protocol-test", HOME=str(tmp)) as active:
             await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
-            mark = tmp / "busy-reader"
-            pending = asyncio.create_task(call(reader,
-                f"open({str(mark)!r}, 'w').close(); time.sleep(.35); log(windows())"))
+            mark, resume = tmp / "busy-reader", tmp / "resume-reader"
+            pending = asyncio.create_task(call(reader, f"""import os
+open({str(mark)!r}, 'w').close()
+while not os.path.exists({str(resume)!r}): time.sleep(.02)
+log(windows())"""))
             async with asyncio.timeout(3):
                 while not mark.exists():
                     await asyncio.sleep(.01)
+        during = held()
+        resume.touch()
         await pending
+        assert during == (True, True), "released input inside another batch"
         for _ in range(100):
             if held() == (False, False):
                 break

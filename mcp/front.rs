@@ -64,7 +64,7 @@ struct Server {
     events: SyncSender<Event>,
     output: Sender<Json>,
     unflushed: usize,
-    recovery: Option<Json>,
+    held: bool,
 }
 
 impl Server {
@@ -410,17 +410,16 @@ impl Server {
             kill_group(worker.id());
             let _ = worker.wait();
             self.notice = Some(RESET);
-            if let Some(policy) = self.recovery.take().filter(|_| recover) {
+            self.held = false;
+            if recover {
                 if let Ok(mut child) = self
                     .python()
                     .arg("release")
-                    .stdin(Stdio::piped())
+                    .stdin(Stdio::null())
                     .stdout(Stdio::null())
                     .stderr(Stdio::null())
                     .spawn()
                 {
-                    // Send up to 251 input codes over a private pipe, never in argv.
-                    let _ = serde_json::to_writer(child.stdin.take().unwrap(), &policy);
                     let limit = Instant::now() + Duration::from_secs(5);
                     while let Ok(None) = child.try_wait() {
                         if Instant::now() >= limit {
@@ -439,7 +438,7 @@ impl Server {
         // An idle worker can die between a keyDown and the next batch.
         // Only recover under our own batch lock. The recovery worker
         // checks the original lease and human control again before X input.
-        let idle_lock = if self.current.is_none() && self.recovery.is_some() {
+        let idle_lock = if self.current.is_none() && self.held {
             self.lock("batch.lock", libc::LOCK_EX | libc::LOCK_NB).ok()
         } else {
             None
@@ -467,15 +466,15 @@ impl Server {
         if self.current.is_none() || msg["stale"] == true {
             return self.lost();
         }
-        if let Some(policy) = msg.get_mut("recovery") {
-            self.recovery = (!policy.is_null()).then(|| policy.take());
-        }
         if msg["started"] == true {
             self.current.as_mut().unwrap().started = true;
             return;
         }
         if !msg["text"].is_string() || !msg["error"].is_boolean() || !msg["images"].is_array() {
             return self.lost();
+        }
+        if let Some(held) = msg["held"].as_bool() {
+            self.held = held;
         }
         let mut text = msg["text"].as_str().unwrap().to_string();
         if let Some(notice) = self.notice.take() {
@@ -566,7 +565,7 @@ fn main() -> io::Result<()> {
         events: send.clone(),
         output,
         unflushed: 0,
-        recovery: None,
+        held: false,
     };
     if server.state.is_dir() {
         server.client = server.lock("client.lock", libc::LOCK_SH).ok();

@@ -229,10 +229,15 @@ async def disconnected(lab):
                 await lab.ask(owner, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
                 require(held() == (True, True), "missing gesture")
                 mark = HOME / f"{t}-reader"
-                pending = asyncio.create_task(lab.ask(reader,
-                    f"open({str(mark)!r}, 'w').close(); time.sleep(.4); log(windows())"))
+                resume = HOME / f"{t}-resume"
+                pending = asyncio.create_task(lab.ask(reader, f"""import os
+open({str(mark)!r}, 'w').close()
+while not os.path.exists({str(resume)!r}): time.sleep(.02)
+log(windows())"""))
                 await until(mark.is_file)
-            require(await pending == "No app windows.", "reader interrupted")
+            during = held()
+            resume.touch()
+            require(await pending == "No app windows." and during == (True, True), "reader interrupted")
             await until(lambda: held() == (False, False), timeout=3)
     lab.stop(t)
 

@@ -3,6 +3,7 @@
 The front sends one JSON line per batch on stdin and reads JSON lines on
 stdout: {"started": true} once the guard passes, then the result.
 """
+import fcntl
 import json
 import math
 import os
@@ -411,24 +412,32 @@ def run_batch(code, send):
         if result.returncode == 4:
             return {"stale": True}
         checked(result)
-        with lease_path.open("rb") as lease_file:
-            try:
-                initialize_namespace()
-                # Preserve unfinished gestures from a different client, even
-                # if this call fails or the worker dies halfway through input.
-                keep = (input_state() or set()) - owned
-                send({"started": True, "recovery": {"keep": sorted(keep)}})
-                reply = run_code(code)
-                if reply["error"]:
-                    with suppress(Exception):
-                        release_input(keep=keep)
-                after = input_state()
-                if after is not None:
-                    owned = after - keep
-                    reply["recovery"] = {"only": sorted(owned)} if owned else None
-                return reply
-            finally:
-                os.utime(lease_file.fileno(), None)
+        send({"started": True})
+        lease_file = active_lease()
+        try:
+            initialize_namespace()
+            previous = (input_state() or set()) - owned
+            reply = run_code(code)
+            if reply["error"]:
+                with suppress(Exception):
+                    release_input()
+            after = input_state()
+            if after is None:
+                reply["held"] = True
+            else:
+                if owned:
+                    fcntl.lockf(lease_file, fcntl.LOCK_UN)
+                owned = claim(after)
+                # Another worker may have exited while this batch held
+                # the lock, so it could not clean up the gesture itself.
+                orphaned = owned & previous
+                if orphaned:
+                    release_input(orphaned)
+                    owned -= orphaned
+                reply["held"] = bool(owned)
+            return reply
+        finally:
+            os.utime(lease_file.fileno(), None)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         return {"text": str(error), "images": [], "error": True}
 
@@ -590,6 +599,23 @@ def initialize_namespace():
         initialized = True
 
 
+@cache
+def active_lease():
+    return lease_path.open("r+b")
+
+
+def claim(codes):
+    # Batch execution is exclusive, but an unfinished drag can span calls.
+    # Each owner locks one byte range per held input on the existing lease.
+    # No data is written. A worker exit releases its ranges automatically.
+    available = set()
+    for code in codes:
+        with suppress(BlockingIOError):
+            fcntl.lockf(active_lease(), fcntl.LOCK_EX | fcntl.LOCK_NB, 1, code)
+            available.add(code)
+    return available
+
+
 def held_inputs(connection):
     # X keycodes start at 8. Buttons 1–3 have distinct codes below that range.
     from Xlib import X
@@ -608,7 +634,7 @@ def input_state():
     return None
 
 
-def release_input(*, keep=(), only=None):
+def release_input(only=None):
     """Release the keys and mouse buttons a stopped batch left held down."""
     from Xlib import X
     from Xlib.display import Display
@@ -635,11 +661,12 @@ def release_input(*, keep=(), only=None):
             return
         if f"{current.st_dev}:{current.st_ino}" != lease:
             return
-        down = held_inputs(connection).difference(keep)
+        down = held_inputs(connection)
         if only is not None:
             down.intersection_update(only)
-        for code in sorted(down, reverse=True):
+        for code in sorted(claim(down), reverse=True):
             fake_input(connection, X.KeyRelease if code >= 8 else X.ButtonRelease, code)
+            fcntl.lockf(active_lease(), fcntl.LOCK_UN, 1, code)
         connection.sync()
 
 
@@ -648,7 +675,7 @@ def main():
         # Cancellation can race the guard or its acknowledgement. The front
         # still holds the batch lock, so recheck control before sending X events.
         if desktop_command("_guard", timeout=3).returncode == 0:
-            release_input(**json.load(sys.stdin))
+            release_input()
         return
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
