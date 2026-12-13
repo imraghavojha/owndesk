@@ -130,10 +130,11 @@ start_session() {
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
     printf '%s\n' "$server_pid" > "$runtime/xpid"
-    # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
+    # Seed the independent Chrome and XFCE settings while X starts.
+    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" &
+    local preferences_pid=$!
     seed_config
-    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
-        log "Could not seed Chrome preferences for $token."
+    wait "$preferences_pid" || log "Could not seed Chrome preferences for $token."
     for ((attempt=0; attempt<100; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
         if xdpyinfo >/dev/null 2>&1; then break; fi
