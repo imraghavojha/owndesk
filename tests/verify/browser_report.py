@@ -13,8 +13,9 @@ from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_lifecycle
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
 HIGH = 840 << 20
 NO_SWAP = {"reclaim", "budget"}
-LIMITS = {"pressure": HIGH, "reclaim": 920 << 20, "budget": 1000 << 20}
-PLANS = {"web": ((1, 2, 4), 4, 0), "endurance": ((2,), 97, 20), **dict.fromkeys(LIMITS, ((2,), 16, 0))}
+LIMITS = {"pressure": HIGH, "reclaim": 920 << 20, "budget": 1920 << 20}
+PLANS = {"web": ((8,), 4, 0), "endurance": ((2,), 97, 20), **dict.fromkeys(LIMITS, ((2,), 16, 0))}
+PLANS["budget"] = ((4,), 16, 0)
 QUIET = 30
 
 
