@@ -738,14 +738,14 @@ assert initial.is_closed()
         # A bounded long task on the only remaining renderer. Select it
         # once. A timeout must not silently replace the busy page.
         reply = await lab.ask(session, """
-pending.evaluate("""() => {
+pending.evaluate('''() => {
   window.deliveries = 0
   setTimeout(() => {
     const deadline = performance.now() + 3000
     while (performance.now() < deadline) {}
     deliveries += 1
   }, 10)
-}""")
+}''')
 time.sleep(.12)
 selected = browser()
 assert selected == pending and len(selected.context.pages) == 1
