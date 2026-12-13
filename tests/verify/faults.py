@@ -201,6 +201,9 @@ async def disconnected(lab):
                 await lab.ask(spare, "log(1)")
                 await lab.ask(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
             require(held() == (True, True), "other client released gesture")
+            async with lab.connect(t) as spare:
+                await lab.ask(spare, "log(windows())")
+            require(held() == (True, True), "a read was mistaken for input")
             lab.command(t, "handoff", "synthetic")
         try:
             require(held() == (True, True), "disconnect released viewer input")

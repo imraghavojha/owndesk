@@ -325,6 +325,9 @@ log('sampled')""")
             await call(spare, "log(1)")
             await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
         assert held() == (True, True), "idle client released another worker's gesture"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "log(windows())")
+        assert held() == (True, True), "a read was mistaken for a key-down"
         await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
     assert held() == (False, False)
 
