@@ -261,9 +261,15 @@ reap_desktops() {
 # also requires that no agent session holds the desktop's client lock.
 # Call it as a plain command so errors still stop the caller.
 reap_desktop() (
-    local mode=$1 timeout=$2 now=$3 last patience=-n
-    # The reaper holds these locks for a moment on every pass. Eviction waits
-    # that long, so a starter does not miss its only candidate.
+    local mode=$1 timeout=$2 now=$3 patience=-n
+    lease_expired() {
+        local last
+        last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || return 1
+        (( now - last >= timeout ))
+    }
+    # An MCP call takes batch.lock without waiting. Leave fresh leases alone.
+    lease_expired || exit 0
+    # Eviction can briefly wait for another cleanup of its only candidate.
     [[ $mode != evict ]] || patience='-w 1'
     # Take the same lock order as handoff and skip busy desktops.
     exec 9>>"$state/batch.lock"
@@ -277,8 +283,8 @@ reap_desktop() (
         exec {client_lock}<"$state/client.lock"
         flock -xn "$client_lock" || exit 0
     fi
-    last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
-    (( now - last >= timeout )) || exit 0
+    # A batch or release could have renewed the lease before we got the locks.
+    lease_expired || exit 0
     if [[ $mode == evict ]]; then
         log "Stopping unused desktop $(desktop_name "$token") ($token) to free a slot."
     else

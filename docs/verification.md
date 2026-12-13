@@ -81,6 +81,19 @@ replay_window_read e99abd9
 replay_window_read b1ab44b
 ```
 
+### Reproduce a fresh lease conflict
+
+The [rc.2 incident](https://github.com/imraghavojha/owndesk/blob/b90afc9d075d0c2055d65117cbf594189882aca8/docs/round2.md#why-this-candidate-is-superseded) stopped a browser trace. A focused check independently reproduces a specific cause of the same busy response. It does not establish who held the lock in that run. `08d9eb7` contains the extra checks and the old implementation. In a full clone on a disposable test account the first lifecycle test below must fail with `Fresh lease blocked an MCP call`. The second uses the corrected checkout and must pass. The test manager is a stub with real leases and file locks.
+
+```bash
+mkdir -p work
+git worktree add --detach work/before-sweep-fix 08d9eb7d847eb7960271e6e469239bd7ec140327
+(cd work/before-sweep-fix && tests/lifecycle.sh)
+tests/lifecycle.sh
+```
+
+For the installed case on a **fresh disposable Ubuntu 24.04 VM** run `(cd work/before-sweep-fix && tests/verify/ubuntu.sh faults)`. The failure occurs in `reaping` at the five-second timeout. On a different fresh VM run `tests/verify/ubuntu.sh faults` from the corrected revision. The sweep of a recently used desktop must return while a separate thread could still hold the pool lock. Its worker variable must remain available. The existing tests for expired idle leases, locked batches, connected clients and disconnected viewers remain required. No retries or sleeps are needed to schedule this race.
+
 ## What actually runs
 
 `tests/verify/ubuntu.sh` starts a oneshot **test controller** under `user@UID.service`. The normal installer, CLI, reaper timer and release selector are used. No fixture is installed into a production unit. `tests/verify/inside.sh` compares all packaged files against the committed checkout, including the installer's service path substitution. It also checks that the active reaper timer belongs to this release before `tests/e2e.sh` runs. The controller independently inspects systemd properties, cgroup members, executable paths, the service file, VNC socket, display, bus, limits and Chrome's profile owner. `tests/verify/check.py` only forwards fixed diagnostic categories, numeric events and source locations. A skip, no completed checks or a nonzero exit fails the job.
@@ -140,7 +153,7 @@ The last 100 numeric events per installed suite or task round and a fixed allowl
 
 ### Release candidate
 
-The [previous archive](https://github.com/imraghavojha/owndesk/blob/a97466f4a64435547cd519615723c492514cc28c/docs/round2.md) gives the earlier rc.1 commands and results. The following commands apply to rc.2.
+The [previous archive](https://github.com/imraghavojha/owndesk/blob/a97466f4a64435547cd519615723c492514cc28c/docs/round2.md) gives the earlier rc.1 commands and results. This checkout carries the [rc.2 archive](https://github.com/imraghavojha/owndesk/blob/b90afc9d075d0c2055d65117cbf594189882aca8/docs/round2.md) while the corrected candidate is being measured. Use the [review branch](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/verification.md#release-candidate) for the latest reviewed commit and checksum. The following commands in the frozen source refer to the historical rc.2 only.
 
 The [review](round2.md) names the exact source commit and [measured control builds](evidence/history/README.md). The evidence was added **after** the freeze. Use the review branch for these offline commands. To regenerate the installable bundle from the same checkout, pass the frozen SHA explicitly. An Actions dispatch on the later documentation commit would package that later revision.
 

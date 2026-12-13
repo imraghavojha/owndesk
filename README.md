@@ -27,7 +27,7 @@ agent thread → python tool → its own TigerVNC + XFCE desktop ← you, in a b
 
 ## Install
 
-For **0.1.0-rc.2** use the [manual XPS guide](docs/xps.md) to verify the source bundle, back up stopped profiles, install or roll back. Read the [maintainability review](docs/maintainability.md) for the supervisor and compatibility tradeoffs. The generic clone below follows the default branch. Use the pinned bundle for the candidate.
+For **0.1.0-rc.3** use the [manual XPS guide](docs/xps.md) to verify the source bundle, back up stopped profiles, install or roll back. Read the [maintainability review](docs/maintainability.md) for the supervisor and compatibility tradeoffs. The generic clone below follows the default branch. Use the pinned bundle for the candidate.
 
 Ubuntu 24.04 with a systemd user session, and Google Chrome from its `.deb`.
 

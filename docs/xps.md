@@ -1,4 +1,4 @@
-# OwnDesk 0.1.0-rc.2 on an XPS
+# OwnDesk 0.1.0-rc.3 on an XPS
 
 This is a manual, per-user installation. Testing used GitHub-hosted Ubuntu. XPS hardware remains unverified. Keep your working installation and an offline backup until you have verified this candidate. The commands assume Bash, the default prefix and the default XDG configuration location.
 
@@ -39,11 +39,11 @@ The bundle contains Git source and both reference revisions. Installation builds
 Download and extract the `owndesk-source` Actions artifact in an empty directory. Compare its commit and SHA-256 to the separately supplied review record. A checksum shipped alongside a file cannot authenticate its origin by itself. After the artifact expires, a full clone of the review branch can regenerate it with `tools/source-bundle.sh NEW_DIRECTORY FULL_TESTED_COMMIT`.
 
 ```bash
-bundle=owndesk-0.1.0-rc.2.bundle
+bundle=owndesk-0.1.0-rc.3.bundle
 sha256sum -c "$bundle.sha256"
 cat COMMIT
 git bundle list-heads "$bundle"
-src="$PWD/owndesk-0.1.0-rc.2"
+src="$PWD/owndesk-0.1.0-rc.3"
 git clone "$bundle" "$src"
 test "$(git -C "$src" rev-parse HEAD)" = "$(cat COMMIT)"
 git -C "$src" fsck --full --strict
