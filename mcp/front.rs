@@ -64,6 +64,7 @@ struct Server {
     events: SyncSender<Event>,
     output: Sender<Json>,
     unflushed: usize,
+    held: bool,
 }
 
 impl Server {
@@ -409,6 +410,7 @@ impl Server {
             kill_group(worker.id());
             let _ = worker.wait();
             self.notice = Some(RESET);
+            self.held = false;
             if recover {
                 if let Ok(mut child) = self
                     .python()
@@ -432,17 +434,21 @@ impl Server {
         }
     }
 
-    fn lost(&mut self) {
-        let started = self.current.as_ref().is_some_and(|r| r.started);
+    fn interrupt(&mut self) {
         // An idle worker can die between a keyDown and the next batch.
         // Only recover under our own batch lock. The recovery worker
         // checks the original lease and human control again before X input.
-        let idle_lock = if self.current.is_none() {
+        let idle_lock = if self.current.is_none() && self.held {
             self.lock("batch.lock", libc::LOCK_EX | libc::LOCK_NB).ok()
         } else {
             None
         };
         self.stop(self.current.is_some() || idle_lock.is_some());
+    }
+
+    fn lost(&mut self) {
+        let started = self.current.as_ref().is_some_and(|r| r.started);
+        self.interrupt();
         if let Some(active) = &mut self.current {
             if started {
                 self.notice = None;
@@ -466,6 +472,9 @@ impl Server {
         }
         if !msg["text"].is_string() || !msg["error"].is_boolean() || !msg["images"].is_array() {
             return self.lost();
+        }
+        if let Some(held) = msg["held"].as_bool() {
+            self.held = held;
         }
         let mut text = msg["text"].as_str().unwrap().to_string();
         if let Some(notice) = self.notice.take() {
@@ -556,6 +565,7 @@ fn main() -> io::Result<()> {
         events: send.clone(),
         output,
         unflushed: 0,
+        held: false,
     };
     if server.state.is_dir() {
         server.client = server.lock("client.lock", libc::LOCK_SH).ok();
@@ -622,6 +632,6 @@ fn main() -> io::Result<()> {
             _ => (),
         }
     }
-    server.stop(server.current.is_some());
+    server.interrupt();
     Ok(())
 }

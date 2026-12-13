@@ -195,8 +195,20 @@ async def disconnected(lab):
         key, button = held()
         lab.event("client-exit", key=int(key), button=int(button))
         require(not key and not button, "client disconnect left stuck input")
+        async with lab.connect(t) as active:
+            require(await lab.ask(active, "log(windows())") == "No app windows.", "reattach")
+            async with lab.connect(t) as spare:
+                await lab.ask(spare, "log(1)")
+                await lab.ask(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+            require(held() == (True, True), "other client released gesture")
+            lab.command(t, "handoff", "synthetic")
+        try:
+            require(held() == (True, True), "disconnect released viewer input")
+        finally:
+            lab.command(t, "release")
         async with lab.connect(t) as session:
-            require(await lab.ask(session, "log(windows())") == "No app windows.", "reattach")
+            await lab.ask(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+        require(held() == (False, False), "release failed")
     lab.stop(t)
 
 

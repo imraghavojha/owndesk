@@ -318,6 +318,27 @@ log('sampled')""")
         assert held() == (True, True)
     assert lock_free() and held() == (False, False), "client disconnect left stuck input"
 
+    # A second idle connection closing must not change a gesture that
+    # started after its own last call, even when that call was text only.
+    async with client(server, "protocol-test", HOME=str(tmp)) as active:
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "log(1)")
+            await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True), "idle client released another worker's gesture"
+        await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+    assert held() == (False, False)
+
+    # A viewer can take control after the final worker reply. Even with an
+    # earlier interrupted gesture, disconnect must recheck the current guard.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        (tmp / "paused").touch()
+    assert held() == (True, True), "client disconnect released viewer input"
+    (tmp / "paused").unlink()
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+    assert held() == (False, False)
+
     # First use can come from a function, an explicit import or an attribute assignment.
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         block, = await call(session, """import sys
