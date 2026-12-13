@@ -330,6 +330,15 @@ log('sampled')""")
         async with client(server, "protocol-test", HOME=str(tmp)) as spare:
             await call(spare, "log(windows())")
         assert held() == (True, True), "a read was mistaken for a key-down"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "raise ValueError('read failed')", error=True)
+        assert held() == (True, True), "read error interrupted another worker's gesture"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "import os; os._exit(3)", error=True)
+        assert held() == (True, True), "failed reader released another worker's gesture"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(button='right')")
+        assert held() == (True, True), "release of a second gesture interrupted the first"
         await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
     assert held() == (False, False)
 

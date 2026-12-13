@@ -204,6 +204,15 @@ async def disconnected(lab):
             async with lab.connect(t) as spare:
                 await lab.ask(spare, "log(windows())")
             require(held() == (True, True), "a read was mistaken for input")
+            async with lab.connect(t) as spare:
+                await lab.ask(spare, "raise ValueError('read failed')", error=True)
+            require(held() == (True, True), "read error released another gesture")
+            async with lab.connect(t) as spare:
+                await lab.ask(spare, "import os; os._exit(3)", error=True)
+            require(held() == (True, True), "reader death released another gesture")
+            async with lab.connect(t) as spare:
+                await lab.ask(spare, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(button='right')")
+            require(held() == (True, True), "second drag interrupted the first")
             lab.command(t, "handoff", "synthetic")
         try:
             require(held() == (True, True), "disconnect released viewer input")
