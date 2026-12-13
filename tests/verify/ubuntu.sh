@@ -58,7 +58,8 @@ revision=$(git rev-parse HEAD)
 [[ $(cat release/COMMIT) == "$revision" ]]
 (cd release && sha256sum -c -- *.sha256)
 "${as_user[@]}" tee "$home/source.bundle" < "release/owndesk-$(cat VERSION).bundle" >/dev/null
-"${as_user[@]}" git clone --quiet "$home/source.bundle" "$home/src"
+# The dedicated user cannot traverse the runner's private checkout.
+"${as_user[@]}" git -C "$home" clone --quiet "$home/source.bundle" "$home/src"
 "${as_user[@]}" git -C "$home/src" fsck --strict --full
 "${as_user[@]}" git -C "$home/src" checkout -q --detach "$revision"
 checkout=$PWD
