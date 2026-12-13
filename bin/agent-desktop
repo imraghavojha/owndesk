@@ -345,7 +345,7 @@ if [[ $verb == login ]]; then thread_id=$login_desktop_id; fi
     $thread_id != '%T3CODE_THREAD_ID%' ]] ||
     die 'A resolved T3CODE_THREAD_ID is required. Set AGENT_DESKTOP_ID for manual use.'
 # _env has already selected the worker's token. The guard still verifies
-# the full thread ID, lease and display under the input and allocation locks.
+# the full thread ID, lease and display under the input lock.
 if [[ $verb == _guard && ! ${AGENT_DESKTOP_ID+x} && ${AGENT_DESKTOP_TOKEN:-} ]]; then
     select_desktop "$AGENT_DESKTOP_TOKEN"
 else
@@ -378,11 +378,11 @@ case $verb in
     release) release_handoff; exit 0 ;;
     wait-release) wait_release "${2:-}"; exit 0 ;;
     _guard)
-        lock_desktops -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
             die 'The worker must supply the private desktop lease.'
-        # We hold both input and allocation locks. Fetch both units in one
-        # systemctl invocation and check their identities before using the states.
+        # Only guard an existing lease. Stop, eviction and takeover all take
+        # this display's input lock. A concurrent start cannot replace an
+        # active lease. Leave the allocation lock available for other displays.
         properties=$(userctl show -p Id -p ActiveState -p Job ${1:+-pControlGroup} "$unit" "$handoff_unit") ||
             die 'Could not query desktop and takeover state.'
         desktop=${properties%%$'\n\n'*}
@@ -394,7 +394,6 @@ case $verb in
             log 'The private desktop lease or display changed.'
             exit 4
         fi
-        unlock_desktops
         listener=${listener#*ActiveState=}
         require_agent_control "${listener%%$'\n'*}"
         if [[ $# == 1 ]]; then
