@@ -13,7 +13,7 @@ import subprocess
 
 from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
-from runtime import DATA, STATE, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
+from runtime import DATA, RUN, STATE, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
 from protocol import viewer_input
 from transfers import clipboard, restored
 from Xlib.display import Display
@@ -527,6 +527,12 @@ async def reaping(lab):
     thread = lab.new("reaping")
     async with lab.connect(thread) as session:
         await lab.ask(session, "previous = True")
+        # Another thread can be allocating when the timer fires. A fresh
+        # desktop must stay out of that lock queue and keep its live worker.
+        with (RUN / "agent-desktops.lock").open("a") as gate:
+            fcntl.flock(gate, fcntl.LOCK_EX)
+            lab.command(thread, "_reap", "--only", token(thread), timeout=5)
+        require(await lab.ask(session, "log(previous)") == "True", "reaper interrupted active work")
         pid = await lab.interrupt(thread)
         await until(lambda: not Path(f"/proc/{pid}").exists())
         require(is_active(thread), "lost desktop on worker death")

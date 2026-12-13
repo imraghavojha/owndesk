@@ -120,7 +120,8 @@ class Lab:
             tags = dict(paste="paste", focus="focused window",
                         clipboard="clipboard", endpoint="endpoint", mismatch="assertionerror",
                         disconnected="connection closed", worker="worker exited", color="acknowledged input",
-                        display="desktop display", policy="takeover", chrome="chrome",
+                        display="desktop display", busy="desktop is busy", policy="human takeover",
+                        query="takeover state", chrome="chrome",
                         root="tab did not respond", close="close chrome", closed="no longer available",
                         context="no available browser context", cdp="connect_over_cdp", page="is not defined",
                         renderer="crashed", launch="failed to launch", blocked="invalid state")

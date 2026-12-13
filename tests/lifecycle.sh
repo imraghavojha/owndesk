@@ -21,6 +21,11 @@ userctl() {
                 if [[ -f $file && $(<"$file") != inactive ]]; then basename "$file"; fi
             done ;;
         list-jobs)
+            case ${reap_probe:-} in
+                # Match an arriving MCP call's nonblocking batch lock.
+                batch) flock -xn "$state/batch.lock" true || touch "$fixture/input-blocked" ;;
+                renew) touch "$runtime/lease" ;;
+            esac
             if [[ $status == deactivating || -e $file.stop ]]; then echo "42 ${!#} stop running"; fi
             if [[ ${!#} == 'agent-desktop@*.service' ]]; then
                 for file in "$fixture/units"/agent-desktop@*.service; do
@@ -193,9 +198,16 @@ echo 'PASS a handoff waiter reports a lost viewer and a timeout while input stay
 AGENT_DESKTOP_ID=healthy "$cli" handoff-active
 AGENT_DESKTOP_ID=healthy "$cli" release
 [[ $(<"$fixture/state/$healthy/handoff-releases/$generation") == "$(stat -c '%d:%i' -- "$lease")" ]]
-AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
+reap_probe=batch AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
 [[ -f $unit ]]
-echo 'PASS release after listener failure renews the lease before reaping'
+[[ ! -e $fixture/input-blocked ]] || { echo 'Fresh lease blocked an MCP call'; exit 1; }
+echo 'PASS release after listener failure renews the lease and leaves input available'
+
+# The initial observation can go stale. A renewal before the stop decision wins.
+touch -d @1 "$lease"
+reap_probe=renew AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
+[[ -f $unit && $(stat -c %Y "$lease") -gt 1 ]]
+echo 'PASS reaping rechecks a renewal under the lock'
 
 touch -d @1 "$lease"
 "$cli" _reap --only "$healthy"
