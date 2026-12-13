@@ -202,6 +202,7 @@ def check_display():
 
 
 def desktop_x11():
+    # Keep this connection independent. Agent code can close PyAutoGUI's.
     global bound_client
     check_display()
     if bound_client is None:
@@ -530,7 +531,6 @@ def input_modules():
 
     class Input(SourceFileLoader):
         def exec_module(self, module):
-            global bound_client
             # PyAutoGUI constructs a persistent X connection at import. Bind
             # it to this worker even if earlier code changed the environment.
             keys = dict(DISPLAY=bound_display, XAUTHORITY=bound_authority)
@@ -545,10 +545,6 @@ def input_modules():
                     else:
                         os.environ[key] = value
             module.screenshot, module.pixel = grab, pixel
-            if self.name == "pyautogui":
-                if bound_client is not None:
-                    bound_client.close()
-                bound_client = module.platformModule._display
 
     for name in ("pyscreeze", "pyautogui"):
         spec = util.find_spec(name)

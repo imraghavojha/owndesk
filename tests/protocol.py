@@ -412,10 +412,10 @@ from threading import Barrier
 ready = Barrier(8)
 def first_access(_):
     ready.wait(timeout=3)
-    return pyautogui.platformModule._display
+    return pyautogui.size
 with ThreadPoolExecutor(max_workers=8) as pool:
-    clients = list(pool.map(first_access, range(8)))
-assert len({id(c) for c in clients}) == 1
+    readers = list(pool.map(first_access, range(8)))
+assert all(read is pyautogui.size for read in readers)
 from pyautogui import pixel, screenshot as shot
 import pyscreeze
 assert pixel is pyautogui.pixel is pyscreeze.pixel
@@ -447,9 +447,12 @@ log(pyautogui.size() == (1280,800))""")
         block, = await call(session, "log('value' in globals())")
         assert block.text == "False\n", block.text
 
+        # Inject loss of PyAutoGUI's own X connection. Cleanup and text reads must still work.
         block, = await call(session, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
                             "pyautogui.platformModule._display.close(); raise ValueError('closed')", error=True)
         assert "ValueError: closed" in block.text and held() == (False, False)
+        block, = await call(session, "log(windows())")
+        assert block.text == "No app windows.\n", block.text
 
     # The same deadline covers a desktop that is slow to start.
     (tmp / "slow-env").touch()
