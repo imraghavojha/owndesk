@@ -288,8 +288,10 @@ log('sampled')""")
         assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
         assert held() == (False, False), "interrupted gesture survived worker death"
 
-        # Another batch owns the display. Losing this idle worker must
-        # not send releases into an unrelated gesture.
+        # Even a worker that last held input must not send releases
+        # while a different batch owns the display.
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
         block, = await call(session, "import os; log(os.getpid())")
         pid = int(block.text)
         with open(client_lock.with_name("batch.lock"), "rb") as other, viewer_input(observer) as active:

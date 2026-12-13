@@ -416,8 +416,10 @@ def run_batch(code, send):
                 # A read-only batch must not claim a different client's
                 # unfinished gesture. Only the boolean goes to the supervisor.
                 after = input_state()
-                if not after or after != before:
-                    reply["held"] = after != ()
+                if after is None:
+                    reply["held"] = True  # Lost the observation. Attempt guarded recovery.
+                elif not after or after != before:
+                    reply["held"] = bool(after)
                 return reply
             finally:
                 os.utime(lease_file.fileno(), None)
