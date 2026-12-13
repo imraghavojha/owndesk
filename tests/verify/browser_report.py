@@ -8,7 +8,7 @@ import re
 from statistics import median
 import sys
 
-from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_snapshot
+from report import DIRECT, DISPLAY, ORIGINAL, require, stats, validate_lifecycle, validate_snapshot
 
 # 96 gaps at 20 seconds keep the same live sessions working across a full lease.
 HIGH = 840 << 20
@@ -66,10 +66,8 @@ def validate(rows):
         trace_ms = r["trace"]["seconds"] * 1000
         # Sessions start sequentially and each round of orders runs concurrently.
         span = sum(max(r["work_ms"][i:i+n]) for i in range(0, n*steps, n))
-        minimum = (sum(s["cold_ms"] for s in r["starts"]) + sum(r["stop_ms"]) + trace_ms +
-                   (r["settle_s"] + r["idle"]["seconds"] + r["quiet"]["seconds"])*1000)
-        require(trace_ms + 1 >= span and trace_ms >= (steps-1)*period*1000 and r["elapsed_ms"] + 1 >= minimum,
-                "impossible elapsed time")
+        require(trace_ms + 1 >= span and trace_ms >= (steps-1)*period*1000, "impossible order times")
+        validate_lifecycle(r)
         require(r["start_cpu_s"] > 0 and r["teardown_cpu_s"] > 0 and r["teardown_peak_bytes"] > 0,
                 "missing lifecycle cost")
         for phase in ("idle", "trace", "quiet"):
@@ -122,7 +120,7 @@ def measures(r):
     yield "cold_ms", [t["cold_ms"] for t in r["starts"]]
     yield "work_ms", r["work_ms"]
     yield "stop_ms", r["stop_ms"]
-    for key in ("start_cpu_s", "disconnect_ms", "orders", "elapsed_ms", "teardown_cpu_s"):
+    for key in ("start_cpu_s", "disconnect_ms", "orders", "elapsed_ms", "teardown_cpu_s", "lifecycle_cpu_s"):
         yield key, [r[key]]
     for phase in ("idle", "trace", "quiet"):
         for k in ("seconds", "cpu_s", "direct_cpu_s"):
@@ -130,7 +128,7 @@ def measures(r):
         for role in ("chrome", "playwright"):
             yield phase+"_live_"+role+"_s", [r[phase]["live_cpu_s"][role]]
         yield phase+"_schedules", [sum(r[phase]["schedules"].values())]
-    for k in ("high", "some_us", "full_us"):
+    for k in ("high", "some_us", "full_us", "pgmajfault", "refault"):
         yield k, [r["after"][k] - r["before"][k]]
     for k in ("some_us", "full_us"):
         yield "host_psi_" + k, [r["host_after"][k] - r["host_before"][k]]

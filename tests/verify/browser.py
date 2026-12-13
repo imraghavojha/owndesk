@@ -253,6 +253,7 @@ async def test(lab):
                 row = dict(revision=revision, arm=arm, repeat=int(repeat), plan=plan, count=n,
                            returning=returning, runner=runner, success=False)
                 start = time.monotonic()
+                initial = meter.cpu()
                 try:
                     await workload(lab, row, threads, url, records)
                     row["success"] = True
@@ -261,7 +262,7 @@ async def test(lab):
                     row["failures"] = [type(e).__name__ for e in leaves(exc)]
                     raise
                 finally:
-                    row["elapsed_ms"] = elapsed(start)
+                    row.update(lifecycle_cpu_s=meter.cpu()-initial, elapsed_ms=elapsed(start))
                     with (RESULTS / "browser.jsonl").open("a") as log:
                         print(json.dumps(row, separators=(",", ":")), file=log)
 

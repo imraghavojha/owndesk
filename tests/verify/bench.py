@@ -180,7 +180,9 @@ async def sample(lab, threads, mode, returning, row):
         sessions = []
         for t, color, path in zip(threads, COLORS, outputs):
             client = await stack.enter_async_context(AsyncExitStack())
+            before = meter.contention()
             session, timings = await first(lab, client, t, mode, count, color, path)
+            timings.update({f"start_{k}": v for k, v in meter.difference(meter.contention(), before).items()})
             row["starts"].append(timings)
             sessions.append(session)
         row.update(start_cpu_s=meter.cpu()-initial_cpu, startup_wall_ms=elapsed(started), phase="identity")
@@ -271,6 +273,7 @@ async def test(lab):
     runner = environment()
     async def record(threads, mode, returning, trial=None):
         sample_start = time.monotonic()
+        initial = meter.cpu()
         row = dict(revision=revision, arm=arm, repeat=int(repeat), settle_s=SETTLE, idle_s=IDLE,
                    hz=meter.TICKS, cores=runner["cores"], runner=runner, plan=plan, success=False)
         if trial:
@@ -281,9 +284,10 @@ async def test(lab):
         except BaseException as exc:
             from lab import leaves
             row.update(failures=[type(f).__name__ for f in leaves(exc)], failed_at_ms=elapsed(lab.start),
-                       sample_ms=elapsed(sample_start), trace_tail=list(lab.trace)[-20:])
+                       trace_tail=list(lab.trace)[-20:])
             raise
         finally:
+            row.update(lifecycle_cpu_s=meter.cpu()-initial, elapsed_ms=elapsed(sample_start))
             with (RESULTS / "metrics.jsonl").open("a") as log:
                 print(json.dumps(row, separators=(",", ":")), file=log)
 
