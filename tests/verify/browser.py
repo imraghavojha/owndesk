@@ -23,6 +23,8 @@ def counters(group):
     return dict(meter.fields(group / "memory.events"), current=int((group / "memory.current").read_text()),
                 limit=limit("memory.high"), swap_max=limit("memory.swap.max"),
                 pgmajfault=stat["pgmajfault"], refault=stat["workingset_refault_file"],
+                fault={k:stat[k] for k in ("anon","shmem","file","file_mapped","kernel","pagetables","active_file",
+                         "inactive_file","workingset_activate_file","pgfault","pgscan","pgsteal","slab")},
                 swap=int((group / "memory.swap.current").read_text()),
                 some_us=int(psi[0].split("total=")[-1]), full_us=int(psi[1].split("total=")[-1]))
 
@@ -69,7 +71,7 @@ assert region.input_value() == 'East'
 log(p.locator('output').inner_text())
 log('catalog-step 2')
 sales = ctx.new_page()
-sales.goto({url + '/sales?' + path.stem!r})
+assert sales.goto({url + '/sales?' + path.stem!r}).ok
 sales.get_by_text('{sum(10+(n*37)%379 for n in range(100))} orders').wait_for()
 log('catalog-step 3')
 sales.get_by_role('link', name='Download sales').click()
@@ -167,6 +169,7 @@ async def workload(lab, row, threads, url, records):
             row["phase"] = "settle"
             snap, row["idle"] = await idle(lab, threads, groups)
             row["settled"] = snap
+            row["restricted"] = counters(pool)
             check_snapshot(snap, n)
             row.update(phase="trace")
             start = time.monotonic()

@@ -72,6 +72,8 @@ def read_process(pid, group):
               if line.startswith(("Pss:", "Pss_Anon:", "Pss_File:", "Pss_Shmem:", "SwapPss:"))}
     pss = memory.pop("Pss:")
     memory["fds"] = len(os.listdir(root / "fd"))
+    memory["minflt"] = int(stat[7])
+    memory["majflt"] = int(stat[9])
     tasks = {}
     for task in (root / "task").iterdir():
         try:
