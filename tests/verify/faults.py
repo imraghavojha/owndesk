@@ -722,6 +722,40 @@ log(len(crashes))
     lab.stop(t)
 
 
+async def tab_reselection(lab):
+    """An existing Chrome tab is still rendering when its neighbor closes."""
+    t = lab.new("reselect")
+    async with lab.connect(t) as session:
+        await lab.ask(session, """initial = browser()
+pending = initial.context.new_page()
+pending.set_content('<label>Notes<textarea></textarea></label>')
+pending.get_by_label('Notes').fill('unfinished · 東京')
+initial.close()
+assert initial.is_closed()
+""")
+        verify_desktop(lab.release, t, chrome=True)
+        lab.observe(t)
+        # A bounded long task on the only remaining renderer. Select it
+        # once. A timeout must not silently replace the busy page.
+        reply = await lab.ask(session, """
+pending.evaluate("""() => {
+  window.deliveries = 0
+  setTimeout(() => {
+    const deadline = performance.now() + 3000
+    while (performance.now() < deadline) {}
+    deliveries += 1
+  }, 10)
+}""")
+time.sleep(.12)
+selected = browser()
+assert selected == pending and len(selected.context.pages) == 1
+log(selected.get_by_label('Notes').input_value())
+log(selected.evaluate('deliveries'))
+""")
+        require(reply.splitlines() == ['unfinished · 東京', '1'], "pending tab replaced")
+    lab.stop(t)
+
+
 async def page_cleanup(lab):
     """Keep references and callbacks usable when the viewer closes Chrome."""
     t = lab.new("cleanup")
@@ -750,7 +784,7 @@ log(saved.is_closed(), closed == [saved])""") == "True True", "lost Page cleanup
 async def test(lab):
     failures = []
     for scenario in (focus, worker_exit, disconnected, viewer_timeout, delayed_paste, launch_locks, recording, destination, seeding, stale, routing, reaping, xcrash,
-                     calc, calc_import, calc_saved, tabs, page_cleanup):
+                     calc, calc_import, calc_saved, tabs, page_cleanup, tab_reselection):
         lab.event(scenario.__name__)
         try:
             await scenario(lab)
