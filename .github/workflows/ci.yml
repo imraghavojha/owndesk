@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, tasks, faults, soak, extended, all, baseline, pair, compare, profile, study, web, pressure, reclaim, budget, endurance, first, first-pressure]
+        options: [fast, installed, isolation, profiles, gui, tasks, faults, soak, extended, all, baseline, pair, compare, profile, study, web, pressure, reclaim, budget, endurance, first, first-pressure]
         default: installed
         required: true
       order:

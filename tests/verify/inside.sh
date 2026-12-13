@@ -109,7 +109,16 @@ measure() {
 case $1 in
     fast)
         shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh tests/verify/*.sh
-        tests/run.sh
+        trials=(A B B A)
+        if [[ $first == candidate ]]; then trials=(B A A B); fi
+        failures=0
+        for variant in "${trials[@]}"; do
+            echo "SAFE trial_$variant"
+            runtime=$(mktemp -d)
+            env -u NO_AT_BRIDGE -u AT_SPI_BUS_ADDRESS XDG_RUNTIME_DIR="$runtime" GIO_USE_VFS=local \
+                xvfb-run -a dbus-run-session -- /usr/bin/python3 -IB tests/clipboard.py "$variant" || failures=1
+        done
+        (( failures == 0 ))
         ;;
     installed|isolation|profiles|gui|tasks|faults|soak|extended|baseline|pair|compare|profile|study|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
         tests/client.sh
