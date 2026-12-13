@@ -16,13 +16,20 @@ async def writers(lab, threads, sessions, row):
     pending = lab.new("pending")
     t = threads[-1]
     counts = [0]*(len(threads)-1)
-    done = asyncio.Event()
+    period = .14 if row["repeat"] < 2 else .08
+    base = time.monotonic()
+    cpu = meter.cpu()
+    row.update(read_ms=[], lag_ms=[], period=period)
 
     async def read(i):
-        while not done.is_set():
+        for index in range(80):
+            expected = f"{COLORS[i]} {index+25} No app windows."
+            start = base + period*(index + i/7)
+            await asyncio.sleep(max(0, start - time.monotonic()))
+            row["lag_ms"].append(elapsed(start))
+            ms = await action(lab, sessions[i], "index += 1; log(label, index, windows())", expected)
+            row["read_ms"].append(ms)
             counts[i] += 1
-            expected = f"{COLORS[i]} {counts[i]+24} No app windows."
-            await action(lab, sessions[i], "index += 1; log(label, index, windows())", expected)
 
     async def command(name, *args, thread=t):
         start = time.monotonic()
@@ -32,25 +39,30 @@ async def writers(lab, threads, sessions, row):
     async with asyncio.TaskGroup() as group:
         for i in range(len(counts)):
             group.create_task(read(i))
-        try:
-            await asyncio.sleep(.4)
-            for _ in range(5):
-                await command("status")
-            await command("handoff", "synthetic")
-            lab.command(t, "handoff-active")
-            require("release" in await lab.ask(sessions[-1], "index=0", error=True), "input during takeover")
-            await command("release")
-            require(await lab.ask(sessions[-1], "log(index)") == "24", "input changed")
-            await command("stop")
-            await command("start", "--wait", "15", thread=pending)
-            verify_desktop(lab.release, pending, worker=False)
-            lab.observe(pending)
-            for _ in range(5):
-                await command("status", thread=pending)
-            require(all(is_active(x) for x in threads[:-1]+[pending]), "active eviction")
-        finally:
-            done.set()
-    require(min(counts) > 1, "readers did not run")
+        for index in range(5):
+            await asyncio.sleep(max(0,base+.4+index*.12-time.monotonic()))
+            await command("status")
+        await asyncio.sleep(max(0,base+1-time.monotonic()))
+        await command("handoff", "synthetic")
+        lab.command(t, "handoff-active")
+        require("release" in await lab.ask(sessions[-1], "index=0", error=True), "input during takeover")
+        await command("release")
+        require(await lab.ask(sessions[-1], "log(index)") == "24", "input changed")
+        await asyncio.sleep(max(0,base+2.2-time.monotonic()))
+        await command("stop")
+        await asyncio.sleep(max(0,base+2.8-time.monotonic()))
+        row["start_index"] = sum(counts)
+        await command("start", "--wait", "15", thread=pending)
+        row["ready_index"] = sum(counts)
+        verify_desktop(lab.release, pending, worker=False)
+        lab.observe(pending)
+        for index in range(5):
+            await asyncio.sleep(max(0,base+4.8+index*.12-time.monotonic()))
+            await command("status", thread=pending)
+    require(counts == [80]*7 and row["start_index"] < row["ready_index"], "no overlap")
+    require(all(is_active(x) for x in threads[:-1]+[pending]), "active eviction")
+    row["writer_cpu"] = meter.cpu()-cpu
+    row["writer_time"] = elapsed(base)
     row["counts"] = counts
     lab.stop(pending)
 
