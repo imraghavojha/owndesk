@@ -155,8 +155,8 @@ def watch_chrome_insert(text, pid):
     def wait():
         # An input may transform the value, mask it, or cancel the paste.
         # Never repeat the chord. The subscription ends with this helper.
-        # A responsive X owner can finish serving the data while Chrome
-        # still validates it for three seconds before firing beforeinput.
+        # Chrome can still be waiting to fire beforeinput three seconds
+        # after the X owner served the data. A matching insert ends this early.
         GLib.timeout_add(4000, loop.quit)
         loop.run()
         if bus is not None:
@@ -231,6 +231,9 @@ def paste(text):
 
 
 def main():
+    # The clipboard helper doesn't draw windows. On a fresh X server
+    # probing GL visuals can delay the first offer past the owner deadline.
+    os.environ["GDK_GL"] = "disable"
     action = sys.argv[1]
     if action == "_hold":
         hold_clipboard(marshal.load(sys.stdin.buffer))

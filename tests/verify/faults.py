@@ -124,7 +124,9 @@ field.focus()
 p.evaluate('''stage => {{
   window.counts = {{keydown:0,paste:0,beforeinput:0,input:0}}
   window.stage = stage
-  if (stage === 'limited') document.querySelector('input').maxLength = 2
+  const input = document.querySelector('input')
+  if (stage === 'limited') input.maxLength = 2
+  else input.removeAttribute('maxlength')
 }}''', stage)
 marker = 'é東京' + str({i})
 start = time.monotonic()

@@ -17,7 +17,8 @@ def hold(stack, entries):
     stack.callback(owner.kill)
     with owner.stdin:
         marshal.dump(entries, owner.stdin)
-    assert select.select([owner.stdout], [], [], 5)[0] and owner.stdout.readline() == b"ready\n"
+    assert select.select([owner.stdout], [], [], 5)[0], "clipboard startup exceeded five seconds"
+    assert owner.stdout.readline() == b"ready\n", "clipboard owner exited before readiness"
     return owner
 
 
