@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 
-lib_dir=$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")
+# The CLI and Chrome wrapper have already resolved their entry point symlinks.
+lib_dir=${BASH_SOURCE[0]%/*}
+[[ $lib_dir == /* ]] || lib_dir=$(realpath -- "$lib_dir")
 log() { printf '%s\n' "$*" >&2; }
 
 die() {
@@ -37,31 +39,41 @@ select_desktop() {
     handoff_unit=agent-desktop-handoff@$token.service
 }
 
+desktop_lease() { stat -c '%d:%i' -- "$runtime/lease"; }
+
+# SingletonLock and SingletonSocket are normally links. Only reject links along
+# the path where OwnDesk writes the per-thread Chrome preferences.
+require_profile_path() {
+    [[ ! -L $data && ! -L $data/chrome && ! -L $data/chrome/Default &&
+        ! -L $data/chrome/Default/Preferences ]] ||
+        die 'Refusing a linked desktop or Chrome profile. Keep one independent profile per desktop.'
+}
+
 handoff_active() {
-    local active_state
-    active_state=$(userctl show -p ActiveState --value "$handoff_unit") || {
-        log "ERROR Cannot query the handoff unit $handoff_unit."
-        exit 2
-    }
+    local active_state=${1:-}
+    if (( $# == 0 )); then
+        active_state=$(userctl show -p ActiveState --value "$handoff_unit") || active_state=''
+    fi
     case $active_state in
         active|activating|reloading|deactivating) return 0 ;;
-        *) return 1 ;;
+        inactive|failed) return 1 ;;
+        *) log "ERROR Cannot query the handoff unit $handoff_unit."; exit 2 ;;
     esac
 }
 
 # A lost viewer still belongs to the human until the matching lease is released.
 handoff_pending() {
     local id lease
-    if handoff_active; then return 0; fi
+    if handoff_active "$@"; then return 0; fi
     [[ -e $runtime/last-handoff ]] || return 1
     id=$(<"$runtime/last-handoff")
-    lease=$(stat -c '%d:%i' -- "$runtime/lease") || die 'The private desktop stopped.'
+    lease=$(desktop_lease) || die 'The private desktop stopped.'
     [[ ! $id =~ ^[a-f0-9]{32}$ || ! -r $state/handoff-releases/$id ||
         $(<"$state/handoff-releases/$id") != "$lease" ]]
 }
 
 require_agent_control() {
-    if handoff_pending; then
+    if handoff_pending "$@"; then
         log 'Human takeover requires explicit release.'
         exit 3
     fi
@@ -78,7 +90,7 @@ unlock_desktops() {
 }
 
 lock_input() {
-    mkdir -p -- "$state"
+    [[ -d $state ]] || mkdir -p -- "$state"
     exec {input_lock}>>"$state/input.lock"
     flock -x "$@" "$input_lock"
 }
@@ -91,7 +103,7 @@ desktop_stopping() {
 }
 
 stop_desktop() {
-    local invocation properties
+    local invocation properties tick
     invocation=$(userctl show -p InvocationID --value "$unit")
     userctl stop --no-block "$unit"
     # live_desktops counts the unit until systemd finishes deactivation.
@@ -104,7 +116,12 @@ stop_desktop() {
             *) return 0 ;; # Another caller has already started a new desktop.
         esac
         [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] || die "Could not stop $unit."
-        sleep 0.2
+        # RuntimeDirectory goes away at the end of a stop. Use its removal
+        # to wake the manager check early. Another invocation may have started.
+        for ((tick=0; tick<4; tick++)); do
+            sleep 0.05
+            [[ ! -d $runtime ]] && break
+        done
     done
 }
 

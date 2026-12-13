@@ -2,6 +2,12 @@
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 export PIP_DISABLE_PIP_VERSION_CHECK=1
+(
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cargo build --locked --release --target-dir "$work"
+    install -m 0700 "$work/release/owndesk-mcp" owndesk-mcp
+)
 
 check_runtime() {
     python3 -m pip --python .venv/bin/python check

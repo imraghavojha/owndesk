@@ -68,4 +68,10 @@ with ThreadPoolExecutor(1) as worker:
     second.destroy()
     output = observe(worker, 0, [*args[:9], "40", "Save As"])
     assert 'heading "" value="Title text"' in output and 'paragraph "" value="Body text"' in output, output
+    # A clipped value must not look like the end of a document.
+    entry.set_text("漢" * 640)
+    entry.get_accessible().set_name("n" * 164)
+    output = observe(worker, 0, [*args[:9], "40", "Save As"])
+    assert "of 640 characters]" in output and "of 164 characters]" in output, output
+    assert "漢" * 513 not in output and "n" * 161 not in output
     print("PASS busy GTK dialog lookup, also under a different X11 title, with document text")

@@ -2,8 +2,10 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
 venv=$PWD/mcp/.venv
-[[ -x $venv/bin/python ]] || ./mcp/build-venv.sh
-for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tests/*.sh; do bash -n "$script"; done
+# Test the binary built from this checkout, including the embedded tool schema.
+./mcp/build-venv.sh
+tests/client.sh
+for script in bin/agent-desktop lib/chrome-launch lib/session lib/*.sh install.sh mcp/*.sh tools/*.sh tests/*.sh tests/verify/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null
 for invalid in 'shot --full' 'open --wait' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do
     read -r -a args <<< "$invalid"
@@ -22,8 +24,17 @@ login_id=$(bash -c 'source lib/common.sh; echo "$login_desktop_id"')
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
 grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" AGENTS.md
 tests/lifecycle.sh
+python3 -IB tests/display-clean.py
+"$venv/bin/python" -B tests/wire.py
+"$venv/bin/python" -B tests/verify/check_counters.py
+"$venv/bin/python" -B tests/verify/check_grading.py
+"$venv/bin/python" -B tests/verify/check_agent.py
+python3 tests/verify/model.py --count 1000
+python3 tests/verify/model.py --cli --count 3 --mutations
 xvfb-run -a -s '-screen 0 1280x800x24' "$venv/bin/python" -B tests/protocol.py
 runtime=$(mktemp -d)
 trap 'rm -rf -- "$runtime"' EXIT
+env -u NO_AT_BRIDGE -u AT_SPI_BUS_ADDRESS XDG_RUNTIME_DIR="$runtime" GIO_USE_VFS=local \
+    xvfb-run -a dbus-run-session -- /usr/bin/python3 -IB tests/clipboard.py
 env -u NO_AT_BRIDGE -u AT_SPI_BUS_ADDRESS XDG_RUNTIME_DIR="$runtime" GIO_USE_VFS=local \
     xvfb-run -a dbus-run-session -- /usr/bin/python3 -IB tests/busy-dialog.py

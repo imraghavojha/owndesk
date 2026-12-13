@@ -1,0 +1,53 @@
+run 49068934666 job 150937727187 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE browser ms=301397.371 step=0 desktops=4 pss_kib=1980833 pressure=0
+SAFE browser ms=304533.493 step=3 desktops=4 pss_kib=2053802 pressure=0
+PASS browser calls=112 images=28
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=20896.261 step=0 desktops=1 pss_kib=901828 pressure=0
+SAFE browser ms=22148.937 step=3 desktops=1 pss_kib=918768 pressure=0
+SAFE browser ms=73741.001 step=0 desktops=1 pss_kib=867208 pressure=0
+SAFE browser ms=74990.989 step=3 desktops=1 pss_kib=889264 pressure=0
+SAFE browser ms=133724.74 step=0 desktops=2 pss_kib=1418811 pressure=0
+SAFE browser ms=135582.788 step=3 desktops=2 pss_kib=1445558 pressure=0
+SAFE browser ms=194636.928 step=0 desktops=2 pss_kib=1355361 pressure=0
+SAFE browser ms=196455.861 step=3 desktops=2 pss_kib=1387109 pressure=0
+SAFE browser ms=269408.211 step=0 desktops=4 pss_kib=2422823 pressure=0
+SAFE browser ms=272871.154 step=3 desktops=4 pss_kib=2495869 pressure=0
+SAFE browser ms=345845.48 step=0 desktops=4 pss_kib=2328895 pressure=0
+SAFE browser ms=349310.282 step=3 desktops=4 pss_kib=2376341 pressure=0
+PASS browser calls=112 images=28
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=17107.499 step=0 desktops=1 pss_kib=774189 pressure=0
+SAFE browser ms=18295.346 step=3 desktops=1 pss_kib=789014 pressure=0
+SAFE browser ms=65923.544 step=0 desktops=1 pss_kib=744833 pressure=0
+SAFE browser ms=67066.195 step=3 desktops=1 pss_kib=767865 pressure=0
+SAFE browser ms=118585.684 step=0 desktops=2 pss_kib=1210812 pressure=0
+SAFE browser ms=120378.432 step=3 desktops=2 pss_kib=1232285 pressure=0
+SAFE browser ms=171624.261 step=0 desktops=2 pss_kib=1169512 pressure=0
+SAFE browser ms=173337.393 step=3 desktops=2 pss_kib=1195994 pressure=0
+SAFE browser ms=231840.078 step=0 desktops=4 pss_kib=2047616 pressure=0
+SAFE browser ms=235026.018 step=3 desktops=4 pss_kib=2099124 pressure=0
+SAFE browser ms=292924.044 step=0 desktops=4 pss_kib=1979460 pressure=0
+SAFE browser ms=296058.978 step=3 desktops=4 pss_kib=2057206 pressure=0
+PASS browser calls=112 images=28
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=20922.059 step=0 desktops=1 pss_kib=899121 pressure=0
+SAFE browser ms=22172.224 step=3 desktops=1 pss_kib=916081 pressure=0
+SAFE browser ms=73562.465 step=0 desktops=1 pss_kib=867443 pressure=0
+SAFE browser ms=74805.946 step=3 desktops=1 pss_kib=890212 pressure=0
+SAFE browser ms=133503.871 step=0 desktops=2 pss_kib=1415827 pressure=0
+SAFE browser ms=135297.728 step=3 desktops=2 pss_kib=1446473 pressure=0
+SAFE browser ms=193948.771 step=0 desktops=2 pss_kib=1375015 pressure=0
+SAFE browser ms=195792.303 step=3 desktops=2 pss_kib=1404104 pressure=0
+SAFE browser ms=269192.56 step=0 desktops=4 pss_kib=2414358 pressure=0
+SAFE mcp-error ms=270168.225 timeout=0 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=0 display=0 busy=1 policy=0 query=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE failure ms=271163.337
+  lab.py:110 connect
+  browser.py:177 workload
+  browser.py:96 transact
+  lab.py:136 ask
+  lab.py:30 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

@@ -1,0 +1,70 @@
+"""Exercise reclamation with actual sockets under an isolated temporary directory."""
+
+from importlib.util import module_from_spec, spec_from_file_location
+import os
+from pathlib import Path
+from socket import AF_UNIX, socket
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+spec = spec_from_file_location("cleanup", Path(__file__).resolve().parents[1] / "lib/stop-clean.py")
+cleanup = module_from_spec(spec)
+spec.loader.exec_module(cleanup)
+
+
+def exercise(root):
+    def redirect(path):
+        if path.startswith("/tmp/.X"):
+            return root / path[5:]
+        return Path(path)
+
+    dead = b"4294967295"  # Above Linux PID_MAX_LIMIT.
+    live = str(os.getpid()).encode()
+    lock = root / ".X20-lock"
+    endpoint = root / ".X11-unix/X20"
+    endpoint.parent.mkdir()
+    with patch.object(cleanup, "Path", redirect):
+        with socket(AF_UNIX) as server:
+            server.bind(os.fspath(endpoint))
+            server.listen()
+            lock.write_bytes(dead)
+            cleanup.reclaim_display(b":20")
+            assert lock.is_file() and endpoint.is_socket(), "unlinked a live server with a stale lock"
+        for value in (b"", b"0", live, b"  " + live + b"\n", dead + b"\nextra", dead + b" " * 100):
+            lock.write_bytes(value)
+            cleanup.reclaim_display(b":20")
+            assert lock.read_bytes() == value and endpoint.is_socket()
+        lock.write_bytes(dead)
+        cleanup.reclaim_display(b":20", live)
+        assert lock.is_file() and endpoint.is_socket(), "unlinked the wrong server at teardown"
+        with patch.object(cleanup.os, "getuid", return_value=os.getuid() + 1):
+            cleanup.reclaim_display(b":20")
+        assert lock.is_file() and endpoint.is_socket()
+        target = lock.rename(root / "other")
+        lock.symlink_to(target)
+        cleanup.reclaim_display(b":20")
+        assert lock.is_symlink() and endpoint.is_socket()
+        lock.unlink()
+        target.rename(lock)
+        endpoint.unlink()
+        endpoint.symlink_to(lock)
+        cleanup.reclaim_display(b":20")
+        assert lock.is_file() and endpoint.is_symlink()
+        endpoint.unlink()
+        endpoint.touch()
+        cleanup.reclaim_display(b":20")
+        assert lock.is_file() and endpoint.is_file()
+        endpoint.unlink()
+        with socket(AF_UNIX) as server:
+            server.bind(os.fspath(endpoint))
+        cleanup.reclaim_display(b":20", dead)
+        assert not lock.exists() and not endpoint.exists()
+        lock.write_bytes(b" " + dead + b"\n")
+        cleanup.reclaim_display(b":20")
+        assert not lock.exists()
+
+
+with TemporaryDirectory() as folder:
+    exercise(Path(folder))
+
+print("PASS display cleanup preserves live, unrelated and ambiguous endpoints")

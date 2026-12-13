@@ -1,0 +1,20 @@
+[package]
+name = "owndesk-mcp"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.75"
+publish = false
+
+[[bin]]
+name = "owndesk-mcp"
+path = "front.rs"
+
+[dependencies]
+libc = "0.2"
+signal-hook = "0.3"
+serde_json = "1.0"
+
+[profile.release]
+strip = true
+opt-level = "s"
+panic = "abort"

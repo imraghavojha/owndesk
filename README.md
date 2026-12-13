@@ -12,7 +12,10 @@ Each thread gets one MCP tool, `python`. It reads apps and pages as text and tak
 
 ```python
 log(launch("galculator"))   # any installed app
-pyautogui.write("12*34\n")
+pyautogui.write("12", interval=0.15)
+pyautogui.press("*")
+pyautogui.write("34", interval=0.15)
+pyautogui.press("enter")
 log(ui())                   # the app's controls as text
 page = browser()            # Playwright page in this desktop's Chrome
 view()                      # a screenshot, when text is not enough
@@ -24,19 +27,23 @@ agent thread → python tool → its own TigerVNC + XFCE desktop ← you, in a b
 
 ## Install
 
+For **0.1.0-rc.3** use the [manual XPS guide](docs/xps.md) to verify the source bundle, back up stopped profiles, install or roll back. Read the [maintainability review](docs/maintainability.md) for the supervisor and compatibility tradeoffs. The generic clone below follows the default branch. Use the pinned bundle for the candidate.
+
 Ubuntu 24.04 with a systemd user session, and Google Chrome from its `.deb`.
 
 ```sh
 sudo apt-get install -y \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
   tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
-  git xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
-  python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
+  git cargo rustc xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
+  python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 python3-dbus
 git clone https://github.com/imraghavojha/owndesk.git && cd owndesk
 ./install.sh
 export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to keep it
 ./install.sh --print-register
 ```
+
+The installer compiles a small Rust stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
 
 Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
 
@@ -54,7 +61,13 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 
 `agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.
 
+## Verification
+
+See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [first-round results](docs/results.md) and [experiment log](docs/experiments.md) cover earlier desktop resource use and latency. The [candidate review record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) accompanies the tested source after verification.
+
 ## Why one Python tool
+
+These historical model trials predate the release candidate.
 
 | Design | Passes of 30 | Median input tokens per run |
 |---|---:|---:|

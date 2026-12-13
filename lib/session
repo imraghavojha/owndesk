@@ -5,23 +5,7 @@ umask 077
 source "$(dirname -- "${BASH_SOURCE[0]}")/common.sh"
 
 seed_session_bus() {
-    local root entry name services=$runtime/dbus-services
-    local -a data_dirs
-    IFS=: read -r -a data_dirs <<< "$XDG_DATA_DIRS"
-    mkdir -p -- "$services"
-    shopt -s nullglob
-    # Keep desktop service activation while omitting GNOME Keyring and its prompt and portal aliases.
-    for root in "$XDG_RUNTIME_DIR" "$XDG_DATA_HOME" "${data_dirs[@]}" /var/lib/snapd; do
-        for entry in "$root"/dbus-1/services/*.service; do
-            [[ -f $entry ]] || continue
-            name=${entry##*/}
-            [[ $name != org.freedesktop.systemd1.service ]] || continue
-            if grep -Eq '^[[:blank:]]*Name[[:blank:]]*=[[:blank:]]*(org\.freedesktop\.secrets|org\.gnome\.keyring(\.[^[:blank:]]+)?|org\.freedesktop\.impl\.portal\.Secret)[[:blank:]]*$' "$entry"; then
-                continue
-            fi
-            [[ -L $services/$name ]] || ln -s -- "$entry" "$services/$name"
-        done
-    done
+    python3 -IBS "$lib_dir/session-bus.py" "$runtime/dbus-services"
     cp -- "$lib_dir/../config/session-bus.conf" "$runtime/session-bus.conf"
 }
 
@@ -48,6 +32,9 @@ seed_config() {
         esac
         printf '[Desktop Entry]\nType=Application\nHidden=true\n' > "$XDG_CONFIG_HOME/autostart/$name"
     done
+    if [[ ! -e $config/xfwm4.xml && ! -L $config/xfwm4.xml && -r /usr/share/xfwm4/defaults ]]; then
+        python3 -IBS "$lib_dir/xfce-seed.py" "$config" || log "Falling back to XFCE defaults for $token."
+    fi
     for channel in "$lib_dir/../config"/xfce/*.xml; do
         [[ -e $config/${channel##*/} ]] || cp -- "$channel" "$config/"
     done
@@ -96,30 +83,19 @@ seed_chrome_launchers() {
     done
 }
 
-reclaim_display() {
-    local lock=/tmp/.X$1-lock socket=/tmp/.X11-unix/X$1 pid
-    # Called under the allocation lock. Leave foreign and ambiguous files alone.
-    [[ -f $lock && ! -L $lock && -O $lock ]] || return 0
-    pid=$(cat -- "$lock" 2>/dev/null) || return 0
-    [[ $pid =~ ^[[:blank:]]*([1-9][0-9]{0,9})[[:blank:]]*$ ]] || return 0
-    pid=${BASH_REMATCH[1]}
-    [[ ! -d /proc/$pid ]] || return 0
-    if [[ -e $socket || -L $socket ]]; then
-        [[ -S $socket && ! -L $socket && -O $socket ]] || return 0
-        rm -- "$socket"
-    fi
-    rm -- "$lock"
-}
-
 start_session() {
     local number server_pid session_pid apps_pid attempt allocation display
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
-    seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
-    # Run before Chrome starts, including when reusing a desktop profile.
-    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
-        log "Could not seed Chrome preferences for $token."
+    local login
+    login=$(login_desktop_token)
+    if [[ $token == "$login" ]]; then
+        # Drain copies that started before this unit became activating. Later readers see a live unit.
+        flock -x "$manager_runtime/agent-desktop-login.lock" true || die 'Cannot lock the login profile.'
+    else
+        seed_chrome_profile "$login" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
+    fi
     exec {display_lock}>"$manager_runtime/agent-desktop-displays.lock"
     flock -x "$display_lock"
     # Keep the display reserved through ExecStopPost, even after X exits.
@@ -131,7 +107,9 @@ start_session() {
     done
     for ((number=20; number<=99; number++)); do
         [[ ! ${reserved[$number]+set} ]] || continue
-        reclaim_display "$number"
+        if [[ -f /tmp/.X$number-lock ]]; then
+            python3 -IS "$lib_dir/stop-clean.py" "$token" --reclaim ":$number"
+        fi
         [[ ! -e /tmp/.X$number-lock && ! -L /tmp/.X$number-lock &&
            ! -e /tmp/.X11-unix/X$number && ! -L /tmp/.X11-unix/X$number ]] && break
     done
@@ -141,14 +119,21 @@ start_session() {
     exec {display_lock}>&-
     set_desktop_env
     install -d -m 0700 -- "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$state" "$data"
-    seed_config
     touch -- "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
-    Xtigervnc "$DISPLAY" -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
+    # Let glibc return temporary heap allocations after X initialization.
+    # Scope glibc's threshold to the X server, preserving any operator override.
+    MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" \
+        -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
+    printf '%s\n' "$server_pid" > "$runtime/xpid"
+    # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
+    seed_config
+    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
+        log "Could not seed Chrome preferences for $token."
     for ((attempt=0; attempt<100; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
         if xdpyinfo >/dev/null 2>&1; then break; fi
@@ -157,12 +142,27 @@ start_session() {
     (( attempt < 100 )) || die "Xtigervnc on $DISPLAY did not become ready."
 
     dbus-update-activation-environment DISPLAY XAUTHORITY AGENT_DESKTOP_TOKEN
+    # GTK 3 caches its selected GL visuals on the X root. Let a short-lived client
+    # do that probe so the session manager need not retain Mesa and LLVM all day.
+    # --version initializes GTK and exits before opening an XFCE session.
+    xfce4-session --version >/dev/null &
+    local visuals_pid=$!
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
     xset s off s noblank -dpms
     xsetroot -solid '#243947'
-    xfce4-session &
+    # Activate AT-SPI on this private bus before XFCE. Its legacy startup helper
+    # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
+    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
+        --method org.a11y.Bus.GetAddress >/dev/null
+    wait "$visuals_pid"
+    GTK_MODULES=gail:atk-bridge xfce4-session &
     session_pid=$!
-    python3 "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
+    # The first launch or recording replaces this listener in the same PID.
+    # Pass environment names, never their values, on the command line.
+    local -a exported
+    mapfile -t exported < <(compgen -e)
+    systemd-socket-activate --listen="$runtime/apps.sock" "${exported[@]/#/--setenv=}" -- \
+        python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
     for ((attempt=0; attempt<150; attempt++)); do
         kill -0 "$session_pid" "$apps_pid" 2>/dev/null || die 'XFCE or the application launcher exited.'
@@ -175,8 +175,6 @@ start_session() {
         sleep 0.1
     done
     (( attempt < 150 )) || die 'XFCE did not become ready.'
-    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
-        --method org.a11y.Bus.GetAddress >/dev/null
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
     touch -- "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
@@ -198,7 +196,7 @@ chrome_running() {
     procs=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cgroup.procs
     [[ -r $procs ]] || return 1
     while read -r pid; do
-        name=$(cat "/proc/$pid/comm" 2>/dev/null) || continue
+        IFS= read -r name 2>/dev/null < "/proc/$pid/comm" || continue
         case $name in chrome|chromium|chromium-browser) return 0 ;; esac
     done < "$procs"
     return 1
@@ -216,16 +214,18 @@ stop_session() {
     # their document locks and Chrome writes its cookies.
     matches=$(app_windows) || true
     for window in $matches; do wmctrl -i -c "$window" || true; done
-    if [[ -S $runtime/apps.sock ]]; then
+    if [[ -S $runtime/apps.sock && -f $runtime/apps.ready ]]; then
         timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
     # Chrome writes its cookies as its last processes exit, which can be after
     # its window has gone. Signalling the cgroup before then can end its network
     # process ahead of the write. An app that asks about unsaved work keeps its
     # window and is stopped anyway.
-    for ((attempt=0; attempt<30; attempt++)); do
+    # Recheck promptly during the first quarter second of profile flush.
+    # Keep the full grace for slow clients (5 x 50 ms plus 29 x 200 ms).
+    for ((attempt=0; attempt<34; attempt++)); do
         if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
-        sleep 0.2
+        if (( attempt < 5 )); then sleep 0.05; else sleep 0.2; fi
     done
     # The panel can still finish its X11 and D-Bus work before those servers stop.
     gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
@@ -261,9 +261,15 @@ reap_desktops() {
 # also requires that no agent session holds the desktop's client lock.
 # Call it as a plain command so errors still stop the caller.
 reap_desktop() (
-    local mode=$1 timeout=$2 now=$3 last patience=-n
-    # The reaper holds these locks for a moment on every pass. Eviction waits
-    # that long, so a starter does not miss its only candidate.
+    local mode=$1 timeout=$2 now=$3 patience=-n
+    lease_expired() {
+        local last
+        last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || return 1
+        (( now - last >= timeout ))
+    }
+    # An MCP call takes batch.lock without waiting. Leave fresh leases alone.
+    lease_expired || exit 0
+    # Eviction can briefly wait for another cleanup of its only candidate.
     [[ $mode != evict ]] || patience='-w 1'
     # Take the same lock order as handoff and skip busy desktops.
     exec 9>>"$state/batch.lock"
@@ -277,8 +283,8 @@ reap_desktop() (
         exec {client_lock}<"$state/client.lock"
         flock -xn "$client_lock" || exit 0
     fi
-    last=$(stat -c %Y -- "$runtime/lease" 2>/dev/null) || exit 0
-    (( now - last >= timeout )) || exit 0
+    # A batch or release could have renewed the lease before we got the locks.
+    lease_expired || exit 0
     if [[ $mode == evict ]]; then
         log "Stopping unused desktop $(desktop_name "$token") ($token) to free a slot."
     else
@@ -313,10 +319,11 @@ evict_desktop() {
 
 # A new desktop starts with a copy of the login desktop's Chrome profile.
 seed_chrome_profile() (
-    local login profile target=$data/chrome staged active_state
-    login=$(login_desktop_token)
+    local login=$1 profile target=$data/chrome staged active_state seed_lock
     profile=$desktop_data/$login/chrome
     [[ $token != "$login" && ! -e $target && ! -L $target && -d $profile ]] || return 0
+    exec {seed_lock}>"$manager_runtime/agent-desktop-login.lock" || return
+    flock -s "$seed_lock" || return
     active_state=$(userctl show -p ActiveState --value "agent-desktop@$login.service") || return
     if [[ $active_state != inactive && $active_state != failed ]]; then
         log "Not copying sign-ins into $token while the login desktop is running."
@@ -330,9 +337,12 @@ seed_chrome_profile() (
     mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
 )
 
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 case $1 in
     _service-start)
         select_desktop "$2"
+        require_profile_path
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
         seed_chrome_launchers
         seed_dialog_defaults

@@ -1,10 +1,12 @@
 """Find and terminate processes left behind by one private desktop."""
 
 import argparse
+import fcntl
 import os
 from pathlib import Path
 import re
 import signal
+import stat
 import sys
 import time
 
@@ -82,12 +84,53 @@ def scan(token, cgroup, runtime, display, check, signaled, reported):
     return remaining
 
 
+def reclaim_display(display, expected=None):
+    """Under the display allocation lock, remove only a verifiably stale pair."""
+    number = display[1:].decode("ascii")
+    lock = Path(f"/tmp/.X{number}-lock")
+    socket = Path(f"/tmp/.X11-unix/X{number}")
+    try:
+        info = lock.lstat()
+        if info.st_uid != os.getuid() or not stat.S_ISREG(info.st_mode) or info.st_size > 64:
+            return
+        pid = lock.read_bytes().strip()
+        if not re.fullmatch(rb"[1-9][0-9]{0,9}", pid) or (expected is not None and pid != expected):
+            return
+        if Path(f"/proc/{int(pid)}").exists():
+            return
+        try:
+            info = socket.lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            if info.st_uid != os.getuid() or not stat.S_ISSOCK(info.st_mode):
+                return
+            # A stale lock alone cannot establish that a second server hasn't
+            # bound the path. Leave bound endpoints alone, without connecting.
+            try:
+                suffix = b" " + os.fsencode(socket)
+                with Path("/proc/net/unix").open("rb") as sockets:
+                    if any(row.rstrip(b"\n").endswith(suffix) for row in sockets):
+                        return
+            except OSError:
+                return
+            socket.unlink()
+        lock.unlink()
+    except FileNotFoundError:
+        pass  # The X server finished its own cleanup.
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("token")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--display", type=os.fsencode, help="display to check after its runtime is gone")
+    parser.add_argument("--reclaim", type=os.fsencode, help="check a display during allocation")
     args = parser.parse_args()
+    if args.reclaim is not None:
+        if args.check or args.display or not DISPLAY.fullmatch(args.reclaim):
+            parser.error("invalid allocation request")
+        return reclaim_display(args.reclaim)
     if not re.fullmatch(r"[0-9a-f]{12}", args.token):
         parser.error("invalid desktop token")
     token = args.token.encode()
@@ -110,6 +153,15 @@ def main():
         if args.check or time.monotonic() >= deadline:
             sys.exit("Remaining desktop processes: " + ", ".join(remaining))
         time.sleep(0.05)
+
+    # The X server can still be running at the start of ExecStopPost. Check
+    # after sweeping the cgroup, while this unit still reserves the display.
+    if (not args.check and number and (runtime / "xpid").is_file()
+            and (runtime / "display-reservation").is_file()):
+        with (runtime.parent / "agent-desktop-displays.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if (runtime / "display-reservation").read_bytes() == number + b"\n":
+                reclaim_display(number, (runtime / "xpid").read_bytes().strip())
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 export fixture
 mkdir "$fixture/bin" "$fixture/lib" "$fixture/units"
 cp bin/agent-desktop "$fixture/bin/"
-cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py} "$fixture/lib/"
+cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py,wait-slot.py} "$fixture/lib/"
 # Redirect all three desktop roots and manager calls away from live services.
 cat >> "$fixture/lib/common.sh" <<'STUB'
 manager_runtime=$fixture
@@ -21,7 +21,12 @@ userctl() {
                 if [[ -f $file && $(<"$file") != inactive ]]; then basename "$file"; fi
             done ;;
         list-jobs)
-            if [[ $status == deactivating ]]; then echo "42 ${!#} stop running"; fi
+            case ${reap_probe:-} in
+                # Match an arriving MCP call's nonblocking batch lock.
+                batch) flock -xn "$state/batch.lock" true || touch "$fixture/input-blocked" ;;
+                renew) touch "$runtime/lease" ;;
+            esac
+            if [[ $status == deactivating || -e $file.stop ]]; then echo "42 ${!#} stop running"; fi
             if [[ ${!#} == 'agent-desktop@*.service' ]]; then
                 for file in "$fixture/units"/agent-desktop@*.service; do
                     if [[ -f $file && $(<"$file") == deactivating ]]; then echo "42 ${file##*/} stop running"; fi
@@ -37,10 +42,17 @@ userctl() {
                 while [[ $(<"$file") == activating ]]; do sleep 0.1; done
             fi ;;
         show)
-            if [[ $* == *'-p Job'* ]]; then
+            if [[ -e $fixture/empty-unit && ${!#} == agent-desktop@*.service ]]; then return 0; fi
+            if [[ $* == *'-p Id '* ]]; then
+                printf 'Id=%s\n' "$unit"
+                userctl show -p ActiveState -p Job "$unit"
+                [[ ! -e $fixture/no-listener ]] || return 0
+                printf '\nId=%s\n' "$handoff_unit"
+                userctl show -p ActiveState -p Job "$handoff_unit"
+            elif [[ $* == *'-p Job'* ]]; then
                 echo "ActiveState=$status"
                 if [[ $* == *'-p InvocationID'* ]]; then echo InvocationID=fixture; fi
-                if [[ $status == activating || $status == deactivating || -e $fixture/queued ]]; then echo Job=42; else echo Job=; fi
+                if [[ $status == activating || $status == deactivating || -e $file.stop || -e $fixture/queued ]]; then echo Job=42; else echo Job=; fi
             elif [[ $* == *'-p InvocationID'* ]]; then
                 echo fixture
             else
@@ -66,6 +78,85 @@ userctl() {
     esac
 }
 STUB
+
+# Use a separate shell so none of these XDG settings escape into the installer tests.
+bash -euo pipefail <<'BUS_FIXTURE'
+    export XDG_RUNTIME_DIR=$fixture/roots/run XDG_DATA_HOME=$fixture/roots/home XDG_DATA_DIRS=$fixture/roots/share
+    runtime=$fixture/activation
+    mkdir -p "$runtime" "$fixture/roots/"{run,home,share}/dbus-1/services
+    printf '[D-BUS Service]\nName=org.example.Files\n' > "$XDG_DATA_HOME/dbus-1/services/files.service"
+    printf '[D-BUS Service]\nName=org.example.Other\n' > "$XDG_DATA_DIRS/dbus-1/services/files.service"
+    printf '[D-BUS Service]\nName=org.example.Reader\n' > "$XDG_RUNTIME_DIR/dbus-1/services/reader.service"
+    for alias in org.freedesktop.secrets org.gnome.keyring org.gnome.keyring.SystemPrompter org.freedesktop.impl.portal.Secret; do
+        printf '[D-BUS Service]\n Name = %s \t\n' "$alias" > "$XDG_DATA_HOME/dbus-1/services/$alias.service"
+    done
+    printf 'Name=org.freedesktop.secrets\r\n' > "$XDG_DATA_HOME/dbus-1/services/alias.service"
+    source lib/session
+    seed_session_bus
+    [[ $runtime/dbus-services/files.service -ef $XDG_DATA_HOME/dbus-1/services/files.service ]]
+    [[ $runtime/dbus-services/reader.service -ef $XDG_RUNTIME_DIR/dbus-1/services/reader.service ]]
+    for file in "$XDG_DATA_HOME"/dbus-1/services/*.service; do
+        if [[ ${file##*/} != files.service ]]; then
+            [[ ! -L $runtime/dbus-services/${file##*/} ]] || { echo 'Unexpected activatable alias'; exit 1; }
+        fi
+    done
+BUS_FIXTURE
+echo 'PASS private bus file priority and denied service aliases'
+
+python3 -IBS - "$fixture" <<'WM_FIXTURE'
+from pathlib import Path
+from runpy import run_path
+import sys
+import xml.etree.ElementTree as ET
+
+helper = run_path("lib/xfce-seed.py")
+seed, shortcuts = helper["seed"], helper["shortcuts"]
+target = Path(sys.argv[1]) / "xfwm4.xml"
+defaults = target.with_name("defaults")
+defaults.write_text("theme=Private & Blue\nframe_opacity=95\nshow_dock_shadow=true\n"
+                    "title_shadow_active=false\nplacement_ratio=20\nshadow_delta_y=-3\n"
+                    "use_compositing=true\nworkspace_count=4\nextra=ignored\n")
+template = Path("config/xfce/xfwm4.xml")
+seed(template, target, defaults, ["config/session-config"])
+assert {p.get("name"): (p.get("type"), p.get("value")) for p in ET.parse(target).findall("property/property")} == {
+    "theme": ("string", "Private & Blue"), "frame_opacity": ("int", "95"), "show_dock_shadow": ("bool", "true"),
+    "title_shadow_active": ("string", "false"), "shadow_delta_y": ("int", "-3"),
+    "use_compositing": ("bool", "false"), "workspace_count": ("int", "1"),
+}
+target.write_text("existing preferences")
+try:
+    seed(template, target, defaults)
+except FileExistsError:
+    pass
+assert target.read_text() == "existing preferences"
+source = target.parent / "xfce4/xfconf/xfce-perchannel-xml/xfwm4.xml"
+source.parent.mkdir(parents=True)
+source.write_text('<channel><property name="general"><property name="theme" type="string" value="local"/>'
+                  '</property></channel>')
+copy = target.with_name("new.xml")
+seed(template, copy, defaults, ["config/session-config", target.parent])
+names = {p.get("name") for p in ET.parse(copy).findall("property/property")}
+assert "theme" not in names and "frame_opacity" in names
+bindings = target.with_name("xfce4-keyboard-shortcuts.xml")
+packaged = source.with_name(bindings.name)
+layout = '<channel name="xfce4-keyboard-shortcuts">' + ''.join(
+    f'<property name="{group}"><property name="default"><property name="F5" value="test">'
+    '<property name="startup-notify" type="bool" value="true"/></property></property></property>'
+    for group in ("commands", "xfwm4")) + "</channel>"
+for customized in (layout.replace("default", "custom"), layout.replace("<channel ", '<channel locked="*" ')):
+    packaged.write_text(customized)
+    shortcuts(bindings, [target.parent])
+    assert not bindings.exists()
+packaged.write_text(layout)
+shortcuts(bindings, [target.parent])
+root = ET.parse(bindings)
+assert len(root.findall(".//property[@name='override']")) == len(root.findall(".//property[@name='custom']")) == 2
+assert len(root.findall(".//property[@name='startup-notify']")) == 2
+bindings.write_text("mine")
+shortcuts(bindings, [target.parent])
+assert bindings.read_text() == "mine" and packaged.read_text() == layout
+WM_FIXTURE
+echo 'PASS only selected installed window settings are seeded into a new profile'
 
 healthy=$(printf healthy | sha256sum)
 healthy=${healthy:0:12}
@@ -107,9 +198,16 @@ echo 'PASS a handoff waiter reports a lost viewer and a timeout while input stay
 AGENT_DESKTOP_ID=healthy "$cli" handoff-active
 AGENT_DESKTOP_ID=healthy "$cli" release
 [[ $(<"$fixture/state/$healthy/handoff-releases/$generation") == "$(stat -c '%d:%i' -- "$lease")" ]]
-AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
+reap_probe=batch AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
 [[ -f $unit ]]
-echo 'PASS release after listener failure renews the lease before reaping'
+[[ ! -e $fixture/input-blocked ]] || { echo 'Fresh lease blocked an MCP call'; exit 1; }
+echo 'PASS release after listener failure renews the lease and leaves input available'
+
+# The initial observation can go stale. A renewal before the stop decision wins.
+touch -d @1 "$lease"
+reap_probe=renew AGENT_DESKTOP_IDLE_SECONDS=60 "$cli" _reap --only "$healthy"
+[[ -f $unit && $(stat -c %Y "$lease") -gt 1 ]]
+echo 'PASS reaping rechecks a renewal under the lock'
 
 touch -d @1 "$lease"
 "$cli" _reap --only "$healthy"
@@ -121,6 +219,45 @@ AGENT_DESKTOP_EXPECTED_LEASE=$(stat -c '%d:%i' -- "$lease")
 export AGENT_DESKTOP_EXPECTED_LEASE
 echo active > "$unit"
 cold_unit=$fixture/units/agent-desktop@$cold.service
+# A listener can start before publishing a new generation. A release of the
+# previous generation must never override an active or unreadable listener.
+listener=$fixture/units/agent-desktop-handoff@$healthy.service
+for phase in active activating deactivating reloading ""; do
+    echo "$phase" > "$listener"
+    status=0
+    AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+    if [[ -n $phase ]]; then
+        [[ $status == 3 ]]
+    else
+        [[ $status != 0 ]] || { echo 'Guard accepted an unknown takeover state'; exit 1; }
+    fi
+done
+rm "$listener"
+touch "$fixture/no-listener"
+if AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null; then exit 1; fi
+rm "$fixture/no-listener"
+AGENT_DESKTOP_ID=healthy "$cli" _guard
+echo 'PASS active and ambiguous takeover state blocks worker input after a release'
+# Even with the token, lease and display of a running desktop, a caller
+# identifying a different thread must never pass its worker guard.
+env -u AGENT_DESKTOP_ID AGENT_DESKTOP_TOKEN="$healthy" T3CODE_THREAD_ID=healthy "$cli" _guard
+status=0
+env -u AGENT_DESKTOP_ID AGENT_DESKTOP_TOKEN="$healthy" T3CODE_THREAD_ID=cold "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 4 ]]
+echo 'PASS a token hint cannot override the thread ID under the guard'
+# A stop job can already be queued while ActiveState is still active.
+touch "$unit.stop"
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null || status=$?
+[[ $status == 4 ]]
+status=0
+AGENT_DESKTOP_ID=healthy "$cli" start --wait 0 2>/dev/null || status=$?
+[[ $status == 124 ]]
+rm "$unit.stop"
+touch "$fixture/empty-unit"
+if AGENT_DESKTOP_ID=healthy "$cli" start 2>/dev/null; then exit 1; fi
+rm "$fixture/empty-unit"
+echo 'PASS slot selection rejects a pending stop and a missing manager reply'
 echo "$cold" > "$fixture/queued"
 AGENT_DESKTOP_ID=cold timeout 15 "$cli" start > "$fixture/start.log" &
 starter=$!
@@ -147,6 +284,10 @@ AGENT_DESKTOP_ID=healthy "$cli" _guard
 status=0
 AGENT_DESKTOP_ID=third "$cli" start --wait 0 || status=$?
 [[ $status == 124 ]]
+# The display file exists throughout this fixture. Only manager readiness
+# allows the waiting start to return.
+[[ ! -s $fixture/start.log ]]
+kill -0 "$starter"
 echo active > "$fixture/next-state"
 mv "$fixture/next-state" "$cold_unit"
 wait "$starter"
@@ -441,10 +582,9 @@ ln -s /etc/hostname "$source_profile/Default/linked"
 touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
 seed() { # TOKEN
     bash -c 'set -euo pipefail
-        source "$fixture/lib/common.sh"
-        eval "$(sed -n "/^seed_chrome_profile() (/,/^)/p" "$fixture/lib/session")"
+        source "$fixture/lib/session"
         select_desktop "$1"
-        seed_chrome_profile || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
+        seed_chrome_profile "$(login_desktop_token)" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
 }
 seeded=${tokens[new]}
 seed "$seeded"
@@ -470,7 +610,36 @@ mkfifo "$source_profile/Default/blocked"
 [[ $(seed "$seeded" 2>&1) == *'Could not copy sign-ins'* && ! -e $target ]]
 [[ -z $(find "$fixture/data/$seeded" -maxdepth 1 -name '.chrome.*') ]]
 rm -- "$source_profile/Default/blocked"
+# Aliasing the entire login directory must not turn an independent profile into the seed.
+mv -- "$source_profile" "$source_profile.original"
+ln -s -- "$source_profile.original" "$source_profile"
+seed "$seeded"
+linked=0
+if [[ -e $target ]]; then
+    echo 'Followed a linked login directory'
+    mv -- "$target" "$fixture/unexpected-copy"
+    linked=1
+fi
+unlink "$source_profile"
+mv -- "$source_profile.original" "$source_profile"
+# An inactive unit alone is insufficient when a Chrome owner is still alive.
+ln -sfnT -- "$(hostname)-$$" "$source_profile/SingletonLock"
+seed "$seeded" 2>/dev/null
+[[ ! -e $target ]] || { echo 'Seeded a locked local profile'; exit 1; }
+[[ $linked == 0 ]]
 echo 'PASS new Chrome profiles copy the login profile without locks, caches or links'
+
+# An alias at the destination can otherwise redirect startup writes into a sibling profile.
+for relative in chrome chrome/Default chrome/Default/Preferences; do
+    link=$fixture/data/$seeded/$relative
+    mkdir -p -- "${link%/*}"
+    ln -s "$fixture/data/$login/$relative" "$link"
+    status=0
+    error=$(AGENT_DESKTOP_ID=new "$cli" start 2>&1) || status=$?
+    [[ $status == 1 && $error == *'Refusing a linked desktop'* && -L $link ]]
+    unlink "$link"
+done
+echo 'PASS startup rejects linked profile destinations before service activation'
 
 for invalid in 'login --timeout' 'login --timeout x' 'login -x' 'login a b' 'login --timeout 5 -x'; do
     read -r -a args <<< "$invalid"

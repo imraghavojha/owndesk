@@ -1,17 +1,85 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [installed, isolation, profiles, gui, tasks, faults, soak, transfers, extended, all, baseline, pair, compare, profile, web, pressure, reclaim, budget, endurance, first, first-pressure]
+        default: installed
+        required: true
+      control:
+        description: Installed control for paired benchmarks and profile upgrade
+        type: choice
+        options: [optimized, main]
+        default: optimized
+      order:
+        description: First release for matched runs
+        type: choice
+        options: [original, candidate]
+        default: original
+      task:
+        description: Replay just this GUI task
+        type: choice
+        options: [suite, form, calculator, unicode, multi, recovery, office]
+        default: suite
+      seed:
+        description: First GUI seed
+        type: string
+        default: '17'
+permissions:
+  contents: read
 jobs:
   test:
+    if: github.event_name != 'workflow_dispatch' || inputs.suite == 'extended'
     runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
-      - uses: actions/checkout@v4
-      - name: Install desktop and test packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends shellcheck xvfb \
-            xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
-            tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
-            xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
-            python3-venv python3-pip python3-tk python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0
-      - run: shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop lib/session lib/chrome-launch install.sh mcp/*.sh tests/*.sh
-      - run: tests/run.sh
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tests/verify/ubuntu.sh fast
+  installed:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: >-
+          ${{ fromJSON(
+            inputs.suite == 'all' && '["installed","isolation","profiles","gui","faults"]' ||
+            inputs.suite == 'extended' && '["extended","faults","transfers"]' ||
+            format('["{0}"]', inputs.suite || 'installed')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: >-
+      ${{ contains(fromJSON('["compare","endurance"]'), matrix.suite) && 120 ||
+          matrix.suite == 'web' && 55 ||
+          contains(fromJSON('["first","first-pressure","pair","extended","tasks"]'), matrix.suite) && 45 ||
+          contains(fromJSON('["profile","budget","reclaim"]'), matrix.suite) && 30 || 18 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: tests/verify/ubuntu.sh "$SUITE" "$TASK" "$SEED" "$ORDER" "$CONTROL"
+        env:
+          SUITE: ${{ matrix.suite }}
+          ORDER: ${{ inputs.order }}
+          CONTROL: ${{ inputs.control }}
+          TASK: ${{ inputs.task }}
+          SEED: ${{ inputs.seed }}
+      - uses: actions/upload-artifact@v6
+        if: success() && inputs.suite == 'installed'
+        with:
+          name: owndesk-source
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        if: always() && matrix.suite != 'installed'
+        with:
+          name: evidence-${{ matrix.suite }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7

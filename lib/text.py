@@ -45,16 +45,12 @@ def clipboard_owner():
         close_display(display)
 
 
-def gtk_clipboard():
+def save_clipboard():
     import gi
     gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, Gtk
-    return Gdk, Gtk, Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-
-
-def save_clipboard():
-    _, _, clipboard = gtk_clipboard()
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
     found, targets = clipboard.wait_for_targets()
     if not found:
         raise RuntimeError("Could not read the previous clipboard targets.")
@@ -70,13 +66,17 @@ def save_clipboard():
 
 
 def hold_clipboard(entries):
-    _, Gtk, _ = gtk_clipboard()
-    # GTK handles selection negotiation and large payloads. GI omits the setter
-    # that accepts arbitrary targets, so bind this part of GTK's C API directly.
+    # Keep GTK's selection negotiation and large transfers. This owner
+    # lives until the next copy, so use its existing GTK bindings throughout.
     class Target(C.Structure):
         _fields_ = [("target", C.c_char_p), ("flags", C.c_uint), ("info", C.c_uint)]
 
     gtk, gdk = C.CDLL("libgtk-3.so.0"), C.CDLL("libgdk-3.so.0")
+    init = bind(gtk, "gtk_init_check", C.c_int, C.c_void_p, C.c_void_p)
+    if not init(None, None):
+        raise RuntimeError("Could not open the desktop display.")
+    run = bind(gtk, "gtk_main", None)
+    quit_loop = bind(gtk, "gtk_main_quit", None)
     atom = bind(gdk, "gdk_atom_intern", C.c_void_p, C.c_char_p, C.c_int)
     get_clipboard = bind(gtk, "gtk_clipboard_get", C.c_void_p, C.c_void_p)
     data_set = bind(gtk, "gtk_selection_data_set", None, C.c_void_p, C.c_void_p,
@@ -93,13 +93,13 @@ def hold_clipboard(entries):
 
     @clear_cb
     def clear(_clipboard, _user_data):
-        Gtk.main_quit()
+        quit_loop()
 
     targets = (Target * len(entries))(*(Target(name.encode(), 0, i) for i, (name, *_data) in enumerate(entries)))
     if not set_targets(get_clipboard(atom(b"CLIPBOARD", False)), targets, len(entries), get_data, clear, None):
         raise RuntimeError("Could not restore the previous clipboard.")
     print("ready", flush=True)
-    Gtk.main()
+    run()
 
 
 def restore_clipboard(entries):
@@ -119,7 +119,53 @@ def restore_clipboard(entries):
         raise
 
 
-def wait_for_paste(temporary):
+def watch_chrome_insert(text, pid):
+    """Keep the selection stable while Blink runs the page's paste handlers."""
+    import dbus
+    from dbus.mainloop.glib import DBusGMainLoop
+    from gi.repository import GLib
+
+    # Keep the bus alive across GTK clipboard backup and close it after the wait.
+    loop = GLib.MainLoop()
+    bus = None
+
+    def changed(detail, _start, _count, value, *args, sender):
+        if detail.startswith("insert") and value == text:
+            try:
+                owner = bus.call_blocking("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                          "org.freedesktop.DBus", "GetConnectionUnixProcessID",
+                                          "s", (sender,), timeout=.2)
+            except dbus.DBusException:
+                return
+            if owner == pid:
+                loop.quit()
+
+    try:
+        address = dbus.SessionBus().call_blocking(
+            "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress", "", (), timeout=.3)
+        bus = dbus.bus.BusConnection(address, mainloop=DBusGMainLoop())
+        bus.add_signal_receiver(changed, signal_name="TextChanged", sender_keyword="sender",
+                                dbus_interface="org.a11y.atspi.Event.Object")
+        bus.call_blocking("org.a11y.atspi.Registry", "/org/a11y/atspi/registry", "org.a11y.atspi.Registry",
+                          "RegisterEvent", "sass", ("Object:TextChanged", [], ""), timeout=.5)
+    except dbus.DBusException:
+        # No event will arrive. Keep the same bound as for a transformed field.
+        pass
+
+    def wait():
+        # An input may transform the value, mask it, or cancel the paste.
+        # Never repeat the chord. The subscription ends with this helper.
+        # Chrome can still be waiting to fire beforeinput three seconds
+        # after the X owner served the data. A matching insert ends this early.
+        GLib.timeout_add(4000, loop.quit)
+        loop.run()
+        if bus is not None:
+            bus.close()
+
+    return wait
+
+
+def wait_for_paste(temporary, wait):
     deadline = time.monotonic() + 5
     progress = b""
     received = False
@@ -139,15 +185,21 @@ def wait_for_paste(temporary):
         for line in lines:
             match = re.search(rb"Waiting for selection request number (\d+)", line)
             if match and int(match[1]) > 1:
+                if wait:
+                    return wait()
                 received = True
     raise RuntimeError("The focused window did not finish requesting the paste.")
 
 
 def paste(text):
     window = subprocess.check_output(["xdotool", "getactivewindow"]).strip()
-    wm_class = subprocess.check_output(["xprop", "-id", window, "WM_CLASS"]).decode(errors="replace")
-    classes = {name.lower() for name in re.findall(r'"([^"]+)"', wm_class)}
+    props = subprocess.check_output(["xprop", "-id", window, "WM_CLASS", "_NET_WM_PID"]).decode(errors="replace")
+    classes = {name.lower() for name in re.findall(r'"([^"]+)"', props)}
     chord = "Ctrl+Shift+v" if classes & TERMINALS else "Ctrl+v"
+    wait = None
+    if classes & {"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"}:
+        if match := re.search(r"_NET_WM_PID.*?= (\d+)", props):
+            wait = watch_chrome_insert(text, int(match[1]))
     previous = clipboard_owner()
     saved = save_clipboard() if previous else []
     if clipboard_owner() != previous:
@@ -165,8 +217,11 @@ def paste(text):
                 time.sleep(0.01)
             else:
                 raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
+            # A slow clipboard owner can let another app take focus during selection negotiation.
+            if subprocess.check_output(["xdotool", "getactivewindow"]).strip() != window:
+                raise RuntimeError("The focused window changed. Check the foreground before retrying the paste.")
             subprocess.run(["xdotool", "key", "--clearmodifiers", chord], check=True)
-            wait_for_paste(temporary)
+            wait_for_paste(temporary, wait)
         finally:
             if temporary.poll() is None:
                 temporary.kill()
@@ -176,6 +231,9 @@ def paste(text):
 
 
 def main():
+    # The clipboard helper doesn't draw windows. On a fresh X server
+    # probing GL visuals can delay the first offer past the owner deadline.
+    os.environ["GDK_GL"] = "disable"
     action = sys.argv[1]
     if action == "_hold":
         hold_clipboard(marshal.load(sys.stdin.buffer))

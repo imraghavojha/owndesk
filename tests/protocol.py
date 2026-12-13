@@ -1,9 +1,10 @@
 import asyncio
 import fcntl
+import json
 from hashlib import sha256
 import signal
 from base64 import b64decode
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
 from io import BytesIO
 import os
 from pathlib import Path
@@ -14,6 +15,10 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+# The official SDK is the independent client. Keep it off both product processes' paths.
+# Use the original SDK files on older installs, so a second copy of identical
+# extension modules cannot inflate the baseline front's proportional memory.
+sys.path.append(str(Path(__file__).resolve().parent / ".venv/client"))
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.shared.exceptions import McpError
@@ -26,10 +31,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @asynccontextmanager
-async def client(server, thread, **extra):
+async def client(server, thread, *, desktop_scope=False, **extra):
     env = dict(os.environ, T3CODE_THREAD_ID=thread, **extra)
     env.pop("AGENT_DESKTOP_ID", None)
-    params = StdioServerParameters(command=sys.executable, args=["-Bu", str(server)], env=env)
+    command = [sys.executable, "-Bu", str(server)]
+    if desktop_scope:
+        # Charge MCP startup to the same test pool as the desktop. Moving
+        # a running PID would leave its earlier allocations outside it.
+        command[:0] = ["systemd-run", "--user", "--quiet", "--scope", "--slice=agent-desktops.slice", "--"]
+    params = StdioServerParameters(command=command[0], args=command[1:], env=env)
     async with stdio_client(params) as (reader, writer), ClientSession(reader, writer) as session:
         await session.initialize()
         yield session
@@ -50,6 +60,29 @@ def png(block):
 
 
 RESTARTED = "The desktop was restarted. Open apps and Python variables were reset."
+
+
+@contextmanager
+def viewer_input(connection):
+    """Hold viewer input independently of any worker or Python batch."""
+    from Xlib import XK
+    from Xlib.ext.xtest import fake_input
+
+    shift = connection.keysym_to_keycode(XK.string_to_keysym("Shift_L"))
+    def held():
+        mask = connection.screen().root.query_pointer().mask
+        return bool(mask & X.ShiftMask), bool(mask & X.Button1Mask)
+
+    try:
+        fake_input(connection, X.KeyPress, shift)
+        fake_input(connection, X.ButtonPress, 1)
+        connection.sync()
+        assert held() == (True, True)
+        yield held
+    finally:
+        fake_input(connection, X.ButtonRelease, 1)
+        fake_input(connection, X.KeyRelease, shift)
+        connection.sync()
 
 
 def gone(pid):
@@ -81,16 +114,16 @@ async def protocol(tmp):
     # A patterned background, so a screenshot taken at the wrong place differs.
     subprocess.run(["xsetroot", "-mod", "16", "16"], check=True)
 
-    for name in ("server.py", "worker.py"):
+    for name in ("server.py", "worker.py", "owndesk-mcp"):
         (tmp / "mcp").mkdir(exist_ok=True)
         shutil.copy(ROOT / "mcp" / name, tmp / "mcp" / name)
     server = tmp / "mcp/server.py"
     cli = tmp / "bin/agent-desktop"
     cli.parent.mkdir()
-    # The lease ID lives in a file so the test can simulate a desktop restart.
+    # Match the allocator's device and inode identity, even on the test X server.
     cli.write_text("""#!/bin/bash
 echo "$1" >> "$HOME/requests"
-lease=$(cat "$HOME/lease-id" 2>/dev/null || echo fixture)
+lease=$(stat -c '%d:%i' "$HOME/lease") || exit 1
 case $1 in
     _env) [[ ! -e $HOME/slow-env ]] || sleep 6; unset WAYLAND_DISPLAY; export XDG_SESSION_TYPE=x11 AGENT_DESKTOP_LEASE_ID=$lease XDG_RUNTIME_DIR="$HOME/xdg" DBUS_SESSION_BUS_ADDRESS=unix:path=/unused XDG_CONFIG_HOME="$HOME/config"; env -0 ;;
     _guard)
@@ -114,6 +147,14 @@ esac
 
     lease = tmp / "lease"
     lease.touch()
+
+    def restart():
+        old = lease.stat()
+        replacement = tmp / "next-lease"
+        replacement.touch()
+        replacement.replace(lease)
+        return f"{old.st_dev}:{old.st_ino}"
+
     async with client(server, "protocol-test", HOME=str(tmp)) as session:
         tools = (await session.list_tools()).tools
         assert [tool.name for tool in tools] == ["python"] and len(tools[0].description.encode()) < 1200
@@ -122,6 +163,9 @@ esac
         text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
         assert text.text == "shown\n" and text.type == "text"
         png(block)
+        for helper in ("windows()", "ui()", "screenshot()", "view(0)", "pyautogui.pixel(1, 1)", "paste_text('test')"):
+            block, = await call(session, "os.environ['XAUTHORITY'] = '/unassigned'\n" + helper, error=True)
+            assert "private desktop display is unavailable" in block.text
         # Screenshots come straight from X, so none passes through a file in the working directory.
         saved = tmp / "region.png"
         block, = await call(session, "path = os.environ['PATH']; os.environ['PATH'] = ''  # no scrot to fall back on\n"
@@ -134,6 +178,34 @@ esac
                             "log(part.tobytes() == full.crop((5, 3, 15, 23)).tobytes(), "
                             "part.tobytes() != full.crop((0, 0, 10, 20)).tobytes())")
         assert block.text == "True True\n", block.text  # The region is taken where it was asked for.
+        # Keep an immutable comparison frame even if the caller edits its PIL image.
+        shown, = await call(session, "copy = view(0); copy.paste('red', (0,0,1,1))")
+        original = png(shown)
+        duration, same = await call(session, "t=time.monotonic(); view(0, change_timeout=.25); log(time.monotonic()-t)")
+        assert float(duration.text) >= .25 and png(same).tobytes() == original.tobytes()
+        root = observer.screen().root
+        ink = root.create_gc(foreground=0xff0000)
+        root.fill_rectangle(ink, 55, 44, 1, 1)
+        observer.sync()
+        duration, changed = await call(session, "t=time.monotonic(); view(0, change_timeout=3); log(time.monotonic()-t)")
+        assert float(duration.text) < 2.5 and png(changed).getpixel((55, 44)) == (255, 0, 0)
+        # Xlib decodes valid UTF-8 data (here c3 a9 11 00), but other colors stay bytes.
+        root.fill_rectangle(root.create_gc(foreground=0x11a9c3), 76, 61, 1, 1)
+        root.fill_rectangle(root.create_gc(foreground=0x1e8f73), 1279, 799, 1, 1)
+        observer.sync()
+        block, = await call(session, """import pyscreeze
+img = screenshot()
+for pt in ((55, 44), (76, 61), (55.9, 44.2), (-1, -1), (-1280, -800), (16, 35)):
+    rgb = pyautogui.pixel(*pt)
+    assert isinstance(rgb, pyscreeze.RGB) and rgb == img.getpixel(pt), (pt, rgb)
+assert pyautogui.pixelMatchesColor(55, 44, (255, 0, 0))
+assert pyautogui.pixelMatchesColor(-1, -1, (30, 143, 116), tolerance=1)
+for x, y in ((-1281, 0), (0, -801), (1280, 0), (0, 800)):
+    try: pyautogui.pixel(x, y)
+    except IndexError: continue
+    raise AssertionError('out of bounds')
+log('sampled')""")
+        assert block.text == "sampled\n"
         assert not lock_free()
         with open(client_lock, "rb") as probe:      # Shared, so the thread's next session can connect.
             fcntl.flock(probe, fcntl.LOCK_SH | fcntl.LOCK_NB)
@@ -176,7 +248,14 @@ esac
 
         # The worker dies with its desktop, which restarts with a new lease.
         os.kill(pid, signal.SIGKILL)
-        (tmp / "lease-id").write_text("restarted")
+        # systemd can stop the desktop while the MCP client stays idle.
+        # The front is the worker's parent and must reap it before the next request.
+        for _ in range(100):
+            if gone(pid):
+                break
+            await asyncio.sleep(.01)
+        assert gone(pid), "dead worker retained until the next call"
+        restart()
         block, = await call(session, "log('value' in globals())")
         assert block.text == f"{RESTARTED}\nFalse\n", block.text
         block, = await call(session, "import os; value = 7; log(os.getpid())")
@@ -184,24 +263,165 @@ esac
         pid = int(block.text)
 
         # A lease change seen by the guard also reattaches once before running.
-        (tmp / "lease-id").write_text("again")
+        old = restart()
         block, = await call(session, "log('value' in globals())")
         assert block.text == f"{RESTARTED}\nFalse\n", block.text
         assert gone(pid)
 
-        # A worker that dies without a desktop restart only resets variables.
+        # A delayed cleanup can still connect when a display number is reused.
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
+        env = dict(os.environ, XDG_RUNTIME_DIR=str(tmp / "xdg"), AGENT_DESKTOP_LEASE_ID=old)
+        subprocess.run([sys.executable, "-B", tmp / "mcp/worker.py", "release"],
+                       input=b"{}", env=env, timeout=5, check=True)
+        assert held() == (True, True), "stale cleanup changed new desktop input"
+        await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+        assert held() == (False, False)
+
+        # Worker death between two batches must not shift the next input
+        # or leave a button held on the live desktop.
         block, = await call(session, "import os; value = 8; log(os.getpid())")
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
         pid = int(block.text)
         os.kill(pid, signal.SIGKILL)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "The Python worker stopped. Python variables were reset.\nFalse\n", block.text
+        assert held() == (False, False), "interrupted gesture survived worker death"
+
+        # Even a worker that last held input must not send releases
+        # while a different batch owns the display.
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
         block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+        with open(client_lock.with_name("batch.lock"), "rb") as other, viewer_input(observer) as active:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            os.kill(pid, signal.SIGKILL)
+            for _ in range(100):
+                if gone(pid):
+                    break
+                await asyncio.sleep(.01)
+            await session.send_ping()
+            assert gone(pid) and active() == (True, True)
+        block, = await call(session, "import os; log(os.getpid())")
+        assert "variables were reset" in block.text
+        block, = await call(session, "log(os.getpid())")
         pid = int(block.text)
     for _ in range(100):
         if gone(pid):
             break
         await asyncio.sleep(.02)
     assert gone(pid) and lock_free()
+
+    # Disconnecting between two successful batches must not leave a
+    # modifier or drag active on the desktop for the next connection.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True)
+    assert lock_free() and held() == (False, False), "client disconnect left stuck input"
+
+    # A second idle connection closing must not change a gesture that
+    # started after its own last call, even when that call was text only.
+    async with client(server, "protocol-test", HOME=str(tmp)) as active:
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "log(1)")
+            await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        assert held() == (True, True), "idle client released another worker's gesture"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "log(windows())")
+        assert held() == (True, True), "a read was mistaken for a key-down"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "raise ValueError('read failed')", error=True)
+        assert held() == (True, True), "read error interrupted another worker's gesture"
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "import os; os._exit(3)", error=True)
+        assert held() == (True, True), "failed reader released another worker's gesture"
+        original = observer.query_keymap(), observer.screen().root.query_pointer().mask
+        async with client(server, "protocol-test", HOME=str(tmp)) as spare:
+            await call(spare, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(button='right')")
+            assert observer.screen().root.query_pointer().mask & X.Button3Mask
+        assert original == (observer.query_keymap(), observer.screen().root.query_pointer().mask), (
+            "wrong gesture after second client exit")
+        await call(active, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
+    assert held() == (False, False)
+
+    # A second client is reading while the owner of a held gesture disconnects.
+    async with client(server, "protocol-test", HOME=str(tmp)) as reader:
+        await call(reader, "log(windows())")
+        async with client(server, "protocol-test", HOME=str(tmp)) as active:
+            await call(active, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+            mark, resume = tmp / "busy-reader", tmp / "resume-reader"
+            pending = asyncio.create_task(call(reader, f"""import os
+open({str(mark)!r}, 'w').close()
+while not os.path.exists({str(resume)!r}): time.sleep(.02)
+log(windows())"""))
+            async with asyncio.timeout(3):
+                while not mark.exists():
+                    await asyncio.sleep(.01)
+        during = held()
+        resume.touch()
+        await pending
+        assert during == (True, True), "released input inside another batch"
+        for _ in range(100):
+            if held() == (False, False):
+                break
+            await asyncio.sleep(.01)
+        assert held() == (False, False), "orphaned gesture after overlapping read"
+
+    # A viewer can take control after the final worker reply. Even with an
+    # earlier interrupted gesture, disconnect must recheck the current guard.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        await call(session, "pyautogui.keyDown('shift'); pyautogui.mouseDown()")
+        (tmp / "paused").touch()
+    assert held() == (True, True), "client disconnect released viewer input"
+    (tmp / "paused").unlink()
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        block, = await call(session, """from Xlib import X, display as xd
+observer = xd.Display()
+log(any(observer.query_keymap()), bool(observer.screen().root.query_pointer().mask & X.Button1Mask))
+observer.close()""")
+        assert block.text == "False False\n", "first batch inherited a disconnected drag"
+    assert held() == (False, False)
+
+    # First use can come from a function, an explicit import or an attribute assignment.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        block, = await call(session, """import sys
+log(windows(), 'tkinter' in sys.modules, 'PIL.Image' in sys.modules)
+def color():
+    return pyautogui.pixel(13, 17)
+""")
+        assert block.text.strip() == "No app windows. False False"
+        block, = await call(session, """import os
+os.environ["XAUTHORITY"] = "/unassigned"
+pyautogui.PAUSE = 0.0123
+log(color())
+""", error=True)
+        assert "private desktop display is unavailable" in block.text
+        block, = await call(session, """import pyautogui as input_module, pyscreeze
+assert input_module is pyautogui and input_module.PAUSE == 0.0123
+assert input_module.screenshot is screenshot is pyscreeze.screenshot
+assert color() == screenshot().getpixel((13, 17)) == pyscreeze.pixel(13, 17)
+log(windows())""")
+        assert block.text == "No app windows.\n"
+
+    # Simultaneous first reads must share one fully initialized module.
+    async with client(server, "protocol-test", HOME=str(tmp)) as session:
+        block, = await call(session, """from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+ready = Barrier(8)
+def first_access(_):
+    ready.wait(timeout=3)
+    return pyautogui.size
+with ThreadPoolExecutor(max_workers=8) as pool:
+    readers = list(pool.map(first_access, range(8)))
+assert all(read is pyautogui.size for read in readers)
+from pyautogui import pixel, screenshot as shot
+import pyscreeze
+assert pixel is pyautogui.pixel is pyscreeze.pixel
+assert shot is screenshot is pyscreeze.screenshot
+log(pyautogui.size() == (1280,800))""")
+        assert block.text == "True\n"
 
     # A call past the deadline kills the worker group and keeps the desktop.
     async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="4") as session:
@@ -226,6 +446,13 @@ esac
         assert "ValueError: midway" in block.text and held() == (False, False)
         block, = await call(session, "log('value' in globals())")
         assert block.text == "False\n", block.text
+
+        # Inject loss of PyAutoGUI's own X connection. Cleanup and text reads must still work.
+        block, = await call(session, "pyautogui.keyDown('ctrl'); pyautogui.mouseDown(); "
+                            "pyautogui.platformModule._display.close(); raise ValueError('closed')", error=True)
+        assert "ValueError: closed" in block.text and held() == (False, False)
+        block, = await call(session, "log(windows())")
+        assert block.text == "No app windows.\n", block.text
 
     # The same deadline covers a desktop that is slow to start.
     (tmp / "slow-env").touch()
@@ -309,6 +536,37 @@ esac
         block, = await first
         assert block.text == "first\n", block.text
 
+    async def blocked_write(pid, session, marker, data):
+        os.kill(pid, signal.SIGSTOP)
+        pending = asyncio.create_task(call(session,
+            f"open({str(marker)!r}, 'a').write('late')\n# {data}", error=True))
+        try:
+            await asyncio.sleep(.25)
+            await asyncio.wait_for(session.send_ping(), 1)
+            block, = await asyncio.wait_for(pending, 3)
+        except TimeoutError as e:
+            raise AssertionError("A full worker pipe blocked MCP beyond its deadline") from e
+        finally:
+            if not gone(pid):
+                os.kill(pid, signal.SIGKILL)
+        assert block.text.startswith("The call ran longer than 2 s and was stopped.")
+        assert gone(pid) and not marker.exists()
+
+    # Writes to a stopped worker can exceed the pipe's capacity. The call
+    # deadline still applies, before the worker can acknowledge or act.
+    async with client(server, "protocol-test", HOME=str(tmp), OWNDESK_CALL_SECONDS="2") as session:
+        marker = tmp / "late-input"
+        block, = await call(session, "import os; log(os.getpid())")
+        pid = int(block.text)
+        data = "東" * 175000
+        (tmp / "paused").touch()
+        with viewer_input(observer) as still_held:
+            await blocked_write(pid, session, marker, data)
+            assert still_held() == (True, True), "agent timeout released viewer input"
+        (tmp / "paused").unlink()
+        block, = await call(session, f"value = {data!r}; log(len(value), value[-1])")
+        assert block.text == f"{len(data)} 東\n" and not marker.exists()
+
     # SIGTERM to the front takes the running code down with it.
     marker, child = tmp / "terminated", tmp / "terminated-child"
     front = down = signalled = None
@@ -334,6 +592,26 @@ esac
     assert gone(front) and not marker.exists() and not child.exists() and held() == (False, False)
 
 
+def test_preferences(tmp):
+    path = tmp / "synthetic" / "Default" / "Preferences"
+    seed = [sys.executable, "-IB", ROOT / "lib/chrome-preferences.py", path]
+    subprocess.run(seed, check=True)
+    content = json.loads(path.read_text())
+    assert content["browser"]["session_restore_infobar_times_shown"] == 3
+    assert content["signin"] == dict(allowed=False, allowed_on_next_startup=False)
+    content["custom"] = {"desktop": "独立"}
+    content["browser"]["session_restore_infobar_times_shown"] = 7
+    path.write_text(json.dumps(content, ensure_ascii=False, indent=2))
+    before = path.stat()
+    subprocess.run(seed, check=True)
+    assert os.path.samestat(before, path.stat()) and before.st_mtime_ns == path.stat().st_mtime_ns
+    updated = dict(content, credentials_enable_service=True, sync={"requested": 0})
+    path.write_text(json.dumps(updated))
+    subprocess.run(seed, check=True)
+    result = json.loads(path.read_text())
+    assert result == content and result["sync"]["requested"] is False
+
+
 def test_chrome_deadline():
     sys.path.insert(0, str(ROOT / "mcp"))
     import worker as server
@@ -345,6 +623,13 @@ def test_chrome_deadline():
         clock.monotonic.side_effect = [0, 9]
         endpoint.side_effect = [None, "ws://ready"]
         assert server.chrome_endpoint() == "ws://ready"
+
+        with (patch.object(server, "chrome_process", side_effect=[None, process, process]),
+              patch.object(server, "launch") as launch):
+            clock.monotonic.side_effect = [0, .1, .6]
+            endpoint.side_effect = ["ws://new"]
+            assert server.chrome_endpoint() == "ws://new"
+            launch.assert_called_once_with("chrome", "about:blank", wait=0)
 
         endpoint.reset_mock()
         clock.monotonic.side_effect = [0, 44, 45]
@@ -358,11 +643,120 @@ def test_chrome_deadline():
         assert endpoint.call_count == 2
 
 
+async def test_fragmented_replies(tmp):
+    # Exercise the compiled reader through real pipes, including coalesced
+    # records, a truncated acknowledgment, and a split multibyte character.
+    worker = tmp / "mcp/worker.py"
+    worker.write_text(r'''
+import json, sys, os, time
+if sys.argv[1:]:
+    sys.exit(0)
+for cmd in sys.stdin:
+    code = json.loads(cmd)["code"]
+    ack = b'{"started":true}\n'
+    msg = dict(text="l'été\n東京", images=["a"*1100000], error=False)
+    frame = json.dumps(msg,ensure_ascii=False).encode()+b"\n"
+    if code == "coalesced":
+        os.write(1, ack+frame)
+    elif code == "split":
+        for part in (ack[:3],ack[3:]+frame[:17],frame[17:-1],b"\n"):
+            os.write(1,part)
+            time.sleep(.01)
+    elif code == "lost-ack":
+        os.write(1,ack[:-1])
+        sys.exit(1)
+    elif code == "lost-frame":
+        os.write(1,ack+frame[:-1])
+        sys.exit(1)
+    elif code == "stale":
+        os.write(1,b'{"stale":true}\n')
+        sys.exit(1)
+''')
+    async with client(tmp/"mcp/server.py", "protocol-test", HOME=str(tmp)) as session:
+        for code in ("coalesced","split","coalesced"):
+            block, img = await call(session, code)
+            assert block.text == "l'été\n東京" and img.data=="a"*1100000
+        for code in ("lost-ack", "stale","lost-frame"):
+            block, = await call(session,code,error=True)
+            assert ("exited during" if code=="lost-frame" else "changed again") in block.text
+
+
+def test_reply_lifetime():
+    # Send two requests through the real stdin/stdout loop in an isolated
+    # process. Use a weak reference so the observer cannot retain the image.
+    code = """
+import sys, weakref
+sys.path.insert(0, sys.argv[1])
+import worker
+class Reply(dict):
+    pass
+def scripted(code, send):
+    global previous
+    if code == 'observe':
+        return {'held': previous() is not None}
+    reply = Reply(text='a', error=False, images=[b'image',b'1234'])
+    previous = weakref.ref(reply)
+    return reply
+worker.run_batch = scripted
+worker.main()
+"""
+    output = subprocess.check_output([sys.executable, "-IB", "-c", code, ROOT / "mcp"],
+                                     input=b'{"code":"image"}\n{"code":"observe"}\n', timeout=5)
+    image, observation = map(json.loads, output.splitlines())
+    assert image == {"text": "a", "error": False, "images": ["aW1hZ2U=", "MTIzNA=="]} and observation == {"held": False}, "retained worker reply"
+
+
+def test_driver_options():
+    import worker
+
+    with patch.dict(os.environ), patch("playwright.sync_api.sync_playwright") as factory:
+        keys = ("NODE_OPTIONS", "MALLOC_ARENA_MAX")
+        for name in keys:
+            os.environ.pop(name, None)
+        def options():
+            return tuple(os.environ.get(name) for name in keys)
+        factory.return_value.start.side_effect = options
+        assert worker.start_playwright() == ("--max-semi-space-size=2", "1")
+        assert options() == (None, None)
+        factory.return_value.start.side_effect = RuntimeError("failed to launch")
+        try:
+            worker.start_playwright()
+        except RuntimeError:
+            assert options() == (None, None)
+        else:
+            raise AssertionError("failed driver start hidden")
+        factory.return_value.start.side_effect = options
+        for configured in ("", "--max-semi-space-size=8"):
+            os.environ["NODE_OPTIONS"] = configured
+            assert worker.start_playwright() == (configured, "1") and options() == (configured, None)
+        os.environ["MALLOC_ARENA_MAX"] = "4"
+        assert worker.start_playwright() == options() == ("--max-semi-space-size=8", "4")
+
+
 def test_output_cap():
     import worker
 
     text = worker.run_code("import sys; sys.stdout.write('h' * 30_000 + 'm' * 60_000 + 't' * 10_000)")["text"]
     assert text == "h" * 30_000 + "\n[60000 characters omitted]\n" + "t" * 10_000, len(text)
+    # A page dump can contain non-BMP characters, invalid bytes and CRLF
+    # across decoder boundaries. Limit the worker's peak, even on one long line.
+    import tracemalloc
+    chunk = "東" * 8191 + "🌎\r\n�"
+    code = """import sys
+for _ in range(256):
+    sys.stdout.buffer.write(('東'*8191+'🌎\\r\\n').encode() + b'\\xff')
+"""
+    tracemalloc.start()
+    try:
+        response = worker.run_code(code)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    sample = chunk * 4
+    expected = sample[:30000] + f"\n[{256*len(chunk)-40000} characters omitted]\n" + sample[-10000:]
+    assert not response["error"] and response["text"] == expected
+    assert peak < 2 << 20, f"capturing a bounded reply used {peak} bytes"
+
     import importlib
     with patch.dict(os.environ):
         os.environ.pop("OWNDESK_CALL_SECONDS", None)
@@ -372,23 +766,23 @@ def test_output_cap():
 def test_launch_wait():
     import worker as server
 
-    accepted = subprocess.CompletedProcess([], 0, b"42")
-    with (patch.object(server, "desktop_command", return_value=accepted),
-          patch.object(server.subprocess, "run") as match,
+    with (patch.object(server, "desktop_command") as command,
+          patch.object(server.subprocess, "run") as extra,
           patch.object(server, "window_lines") as read):
-        match.return_value = subprocess.CompletedProcess([], 0, b"0x3")
+        command.return_value = subprocess.CompletedProcess([], 0, b"0x3")
         read.side_effect = [{1: "old"}, {2: "reminder", 3: "editor [focused]"}]
         assert server.launch("editor") == "editor [focused]"
-        assert match.call_args.args[0][-4:] == ["editor", "42", "15", "0x00000001"]
-        match.return_value = subprocess.CompletedProcess([], 124)
+        assert command.call_args.args == ("_launch", "--wait", "15.0", "0x00000001", "editor")
+        command.return_value = subprocess.CompletedProcess([], 124)
         read.side_effect = None
         read.return_value = {1: "old"}
         assert server.launch("app", wait=.01) == "old\nNo new app window appeared within 0.01 seconds."
         read.reset_mock()
-        match.reset_mock()
+        command.return_value = subprocess.CompletedProcess([], 0, b"42")
         assert server.launch("app", wait=0) is None
+        assert command.call_args.args == ("_launch", "app")
         read.assert_not_called()
-        match.assert_not_called()
+        extra.assert_not_called()
 
 
 def test_window_match():
@@ -411,27 +805,36 @@ def test_window_match():
             reminder = ["0x1", "0", str(os.getpid()), "editor.Editor", "host"]
             requested = ["0x2", "0", str(child), "custom.Editor", "host"]
             mapped = subprocess.CompletedProcess([], 0, b"Map State: IsViewable")
-            with (patch.object(apps, "app_classes", return_value={"editor"}),
+            with (patch.object(apps, "app_classes", return_value={"editor"}) as classes,
                   patch.object(apps, "app_windows") as read,
-                  patch.object(apps.subprocess, "run", return_value=mapped)):
+                  patch.object(apps.subprocess, "run", return_value=mapped) as inspect):
                 read.side_effect = [[reminder], [reminder], [reminder, requested], [reminder, requested]]
                 assert apps.wait_window("editor", editor.pid, set(), 2, new_only=True) == requested
+                classes.assert_not_called()
+                assert [c.args[0][0] for c in inspect.call_args_list] == ["xwininfo", "xprop"]
                 read.side_effect = None
                 read.return_value = [reminder, requested]
+                unmapped = subprocess.CompletedProcess([], 0, b"Map State: IsUnmapped")
+                splash = subprocess.CompletedProcess([], 0, b"_NET_WM_WINDOW_TYPE_SPLASH")
+                inspect.side_effect = [unmapped, mapped, splash, mapped, mapped]
                 with patch.object(apps, "launcher_exited", return_value=True):
                     assert apps.wait_window("editor", 99999999, {"0x1"}, 2, new_only=True) == requested
+                classes.assert_called_once_with("editor")
+                assert inspect.call_count == 7
         finally:
             os.kill(child, 15)
 
 
 def test_launch(tmp):
     args = ["/usr/bin/python3", ROOT / "lib/apps.py"]
-    with subprocess.Popen([*args, "serve", tmp, tmp, "1280x800"]) as service:
+    activation = ["systemd-socket-activate", f"--listen={tmp}/apps.sock", "--setenv=DISPLAY", "--"]
+    with subprocess.Popen([*activation, *args, "serve", tmp, tmp, "1280x800"]) as service:
         try:
             for _ in range(100):
                 if (tmp / "apps.sock").is_socket():
                     break
                 time.sleep(.02)
+            assert not (tmp / "apps.ready").exists()
             # A launch acknowledgment must work without a readable display.
             env = dict(os.environ, DISPLAY="")
             def open_app(*command):
@@ -442,7 +845,21 @@ def test_launch(tmp):
                 if (tmp / "launched").exists():
                     break
                 time.sleep(.01)
-            assert (tmp / "launched").exists()
+            assert (tmp / "launched").exists() and (tmp / "apps.ready").is_file()
+            assert Path(f"/proc/{service.pid}/exe").samefile("/usr/bin/python3")
+            child = open_app("/bin/sh", "-c", 'test -z "$LISTEN_FDS" && test -n "$DISPLAY" && touch "$1"',
+                             "test", tmp / "inherited")
+            assert child.returncode == 0
+            # A child that exits between requests is reaped even if the socket stays idle.
+            delayed = open_app("/usr/bin/sleep", "0.15")
+            assert delayed.returncode == 0
+            children = [Path(f"/proc/{int(result.stdout)}") for result in (accepted, delayed)]
+            for _ in range(150):
+                if not any(p.exists() for p in children):
+                    break
+                time.sleep(.01)
+            assert not any(p.exists() for p in children)
+            assert (tmp / "inherited").is_file()
             assert open_app("/missing/owndesk-app").returncode != 0
             assert b"unavailable" in open_app("missing-owndesk.desktop").stderr
         finally:
@@ -488,6 +905,14 @@ def test_popup_coordinates():
         assert filtered().endswith(covered)
         popup.delete_property(Xatom.WM_TRANSIENT_FOR)
         assert filtered().endswith("target (10, 20)\nbutton -\nmenu -\nsubmenu -")
+
+        tree = [("visible", (15, 10), (-5, -24)), ("covered", (60, 10), (-5, -24)),
+                ("unknown", (15, 10), (0, -24)), ("clipped", (15, 80), (-5, -24))]
+        target.change_property(connection.intern_atom("_NET_FRAME_EXTENTS"), Xatom.CARDINAL,
+                               32, [5, 5, 24, 5])
+        assert filtered().endswith("visible -\ncovered -\nunknown -\nclipped -")
+        target.set_wm_class("libreoffice", "libreoffice-calc")
+        assert filtered().endswith("visible (20, 34)\ncovered -\nunknown -\nclipped -")
 
 
 def test_prune(tmp):
@@ -581,7 +1006,11 @@ def test_prune(tmp):
 if __name__ == "__main__":
     with TemporaryDirectory() as work:
         asyncio.run(protocol(Path(work)))
+        test_preferences(Path(work))
         test_chrome_deadline()
+        asyncio.run(test_fragmented_replies(Path(work)))
+        test_reply_lifetime()
+        test_driver_options()
         test_output_cap()
         test_launch_wait()
         test_window_match()

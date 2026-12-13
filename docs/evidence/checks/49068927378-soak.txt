@@ -1,0 +1,37 @@
+run 49068927378 job 150937703464 success
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE mcp-memory ms=12473.535 worker=0 browser=1 start_kib=756 end_kib=756 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=12475.018 worker=1 browser=1 start_kib=40107 end_kib=40124 start_fds=19 end_fds=19 frames=38
+SAFE mcp-memory ms=12523.88 worker=0 browser=1 start_kib=764 end_kib=820 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=12525.268 worker=1 browser=1 start_kib=40094 end_kib=40112 start_fds=19 end_fds=19 frames=38
+SAFE cycle-ok ms=13726.83 cycle=0 keys=266 fds=7 tracked=72
+SAFE cycle-ok ms=17802.316 cycle=1 keys=532 fds=7 tracked=34
+SAFE cycle-ok ms=21140.468 cycle=2 keys=798 fds=7 tracked=34
+SAFE cycle-ok ms=24847.713 cycle=3 keys=1064 fds=7 tracked=34
+SAFE cycle-ok ms=30984.034 cycle=4 keys=1330 fds=7 tracked=64
+SAFE cycle-ok ms=34250.975 cycle=5 keys=1596 fds=7 tracked=34
+SAFE cycle-ok ms=37987.597 cycle=6 keys=1862 fds=7 tracked=34
+SAFE cycle-ok ms=42044.244 cycle=7 keys=2128 fds=7 tracked=34
+SAFE cycle-ok ms=47381.505 cycle=8 keys=2394 fds=7 tracked=64
+SAFE cycle-ok ms=51134.397 cycle=9 keys=2660 fds=7 tracked=34
+SAFE cycle-ok ms=55305.648 cycle=10 keys=2942 fds=7 tracked=34
+SAFE mcp-memory ms=59641.913 worker=0 browser=0 start_kib=742 end_kib=781 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=59643.084 worker=1 browser=0 start_kib=28260 end_kib=28272 start_fds=13 end_fds=13 frames=38
+SAFE mcp-memory ms=59698.232 worker=0 browser=0 start_kib=757 end_kib=758 start_fds=9 end_fds=9 frames=38
+SAFE mcp-memory ms=59699.337 worker=1 browser=0 start_kib=28210 end_kib=28222 start_fds=13 end_fds=13 frames=38
+SAFE cycle-ok ms=60256.361 cycle=11 keys=3224 fds=7 tracked=34
+SAFE first-paste ms=63597.183 cycle=0 index=0 correct=1 duration=2110.273
+SAFE first-paste ms=64038.881 cycle=0 index=1 correct=1 duration=2438.017
+SAFE first-paste ms=67712.04 cycle=1 index=1 correct=1 duration=2110.781
+SAFE first-paste ms=67722.016 cycle=1 index=0 correct=1 duration=2120.541
+SAFE first-paste ms=71796.886 cycle=2 index=0 correct=1 duration=2087.947
+SAFE first-paste ms=72208.527 cycle=2 index=1 correct=1 duration=2412.498
+SAFE first-paste ms=75925.752 cycle=3 index=0 correct=1 duration=2099.99
+SAFE first-paste ms=76323.936 cycle=3 index=1 correct=1 duration=2367.795
+SAFE first-paste ms=79954.225 cycle=4 index=1 correct=1 duration=2058.49
+SAFE first-paste ms=80375.125 cycle=4 index=0 correct=1 duration=2367.103
+SAFE first-paste ms=84124.705 cycle=5 index=1 correct=1 duration=2079.958
+SAFE first-paste ms=84520.359 cycle=5 index=0 correct=1 duration=2436.119
+PASS soak calls=268 images=152
+PASS installed suite, 1 checks, no skips

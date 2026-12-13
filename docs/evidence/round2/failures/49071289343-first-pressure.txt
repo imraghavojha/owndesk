@@ -1,0 +1,53 @@
+run 49071289343 job 150945223440 failure
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE first-input ms=30792.604 count=4 competing=0 returning=0 failures=1
+SAFE first-input ms=39823.191 count=4 competing=0 returning=1 failures=1
+SAFE first-input ms=43860.055 count=1 competing=1 returning=0 failures=1
+SAFE first-input ms=47361.766 count=1 competing=1 returning=1 failures=1
+SAFE first-input ms=52930.334 count=2 competing=1 returning=0 failures=1
+SAFE first-input ms=57708.457 count=2 competing=1 returning=1 failures=1
+SAFE first-input ms=69337.64 count=4 competing=1 returning=0 failures=1
+SAFE mcp-error ms=80476.138 timeout=1 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=1 display=0 busy=0 policy=0 query=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE first-input-error ms=80499.236 repeat=1 count=4 competing=1 returning=1 limit_bytes=1520435200 index=1 ok=0 acknowledged=0 window=1 page=1 field=1 exact=0 entered=0 visible=1 down=2 up=2 paste=1 beforeinput=1 input=0 blur=0 focus=1 untouched=1
+SAFE first-input ms=82059.954 count=4 competing=1 returning=1 failures=2
+SAFE failure ms=82060.171
+  lab.py:207 run_lab
+  first_input.py:117 test
+  lab.py:30 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)
+SAFE first-input ms=2781.207 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=5789.363 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=9808.857 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=13758.471 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=22010.387 count=4 competing=0 returning=0 failures=0
+SAFE first-input ms=29123.197 count=4 competing=0 returning=1 failures=0
+SAFE first-input ms=32184.502 count=1 competing=1 returning=0 failures=0
+SAFE first-input ms=35366.051 count=1 competing=1 returning=1 failures=0
+SAFE first-input ms=39742.084 count=2 competing=1 returning=0 failures=0
+SAFE first-input ms=43657.889 count=2 competing=1 returning=1 failures=0
+SAFE first-input ms=52231.241 count=4 competing=1 returning=0 failures=0
+SAFE first-input ms=59301.126 count=4 competing=1 returning=1 failures=0
+PASS first calls=70 images=0
+PASS installed suite, 1 checks, no skips
+SAFE first-input ms=3374.743 count=1 competing=0 returning=0 failures=0
+SAFE first-input ms=6893.629 count=1 competing=0 returning=1 failures=0
+SAFE first-input ms=11699.042 count=2 competing=0 returning=0 failures=0
+SAFE first-input ms=16125.939 count=2 competing=0 returning=1 failures=0
+SAFE first-input ms=26023.991 count=4 competing=0 returning=0 failures=0
+SAFE mcp-error ms=36723.514 timeout=1 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=1 display=0 busy=0 policy=0 query=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE first-input-error ms=36747.524 repeat=3 count=4 competing=0 returning=1 limit_bytes=1394606080 index=3 ok=0 acknowledged=0 window=1 page=1 field=1 exact=0 entered=0 visible=1 down=2 up=2 paste=1 beforeinput=1 input=0 blur=0 focus=1 untouched=1
+SAFE first-input ms=38190.901 count=4 competing=0 returning=1 failures=1
+SAFE first-input ms=42296.085 count=1 competing=1 returning=0 failures=1
+SAFE first-input ms=46023.858 count=1 competing=1 returning=1 failures=1
+SAFE first-input ms=51202.539 count=2 competing=1 returning=0 failures=1
+SAFE first-input ms=56022.398 count=2 competing=1 returning=1 failures=1
+SAFE first-input ms=66816.583 count=4 competing=1 returning=0 failures=1
+SAFE first-input ms=75752.289 count=4 competing=1 returning=1 failures=1
+SAFE failure ms=75752.503
+  lab.py:207 run_lab
+  first_input.py:117 test
+  lab.py:30 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

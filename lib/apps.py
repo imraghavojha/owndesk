@@ -9,7 +9,6 @@ import socket
 import socketserver
 import subprocess
 import sys
-import tempfile
 import time
 
 
@@ -20,7 +19,17 @@ class DesktopApps(socketserver.UnixStreamServer):
         self.recording = None
         self.apps = []
         self.log = (runtime / "apps.log").open("ab", buffering=0)
-        super().__init__(str(runtime / "apps.sock"), AppRequest)
+        # One pre-bound Unix listener passed by systemd-socket-activate.
+        if os.environ.pop("LISTEN_PID", "") != str(os.getpid()) or os.environ.pop("LISTEN_FDS", "") != "1":
+            raise ValueError("Expected one application socket.")
+        os.environ.pop("LISTEN_FDNAMES", None)
+        address = str(runtime / "apps.sock")
+        socketserver.BaseServer.__init__(self, address, AppRequest)
+        self.socket = socket.socket(fileno=3)
+        self.socket.set_inheritable(False)
+        if self.socket.getsockname() != address:
+            raise ValueError("Application socket does not belong to this desktop.")
+        (runtime / "apps.ready").touch()
 
     def run_app(self, command, cwd=None, *, stdout=None):
         # No inherited stdio or shell. Children stay in the service's cgroup.
@@ -44,12 +53,22 @@ class DesktopApps(socketserver.UnixStreamServer):
             return self.stop_recording()
         raise ValueError(f"Unknown application request {action}")
 
-    def service_actions(self):
+    def service_actions(self, *_signal):
         self.apps = [app for app in self.apps if app.poll() is None]
+        # Keep its exit status for stop_recording to validate the file later.
+        if self.recording:
+            self.recording[0].poll()
 
     def start_recording(self):
-        if self.recording and self.recording[0].poll() is None:
-            return str(self.recording[1])
+        import tempfile
+        if self.recording:
+            if self.recording[0].poll() is None:
+                return str(self.recording[1])
+            # Validate a previous early exit before replacing the last reference to its file.
+            try:
+                self.stop_recording()
+            except ValueError as exc:
+                print(exc, file=sys.stderr)
         directory = self.state / "recordings"
         directory.mkdir(exist_ok=True)
         fd, name = tempfile.mkstemp(
@@ -198,35 +217,36 @@ def app_classes(app):
 
 
 def wait_window(app, pid, before, timeout, *, new_only=False):
-    classes = app_classes(app)
-    deadline = time.monotonic() + timeout
+    classes = None
+    start = time.monotonic()
+    deadline = start + timeout
     previous = None
     while time.monotonic() < deadline:
-        matched = []
-        by_class = []
-        for row in app_windows():
-            xid, _, owner, wm_class = row[:4]
-            if new_only and xid in before:
-                continue
-            if owner.isdigit() and launched_process(int(owner), pid):
-                matched.append(row)
-            elif classes.intersection(wm_class.casefold().split(".")):
-                by_class.append(row)
-        candidates = matched or (by_class if launcher_exited(pid) else [])
+        rows = [row for row in app_windows() if not new_only or row[0] not in before]
+        candidates = [row for row in rows if row[2].isdigit() and launched_process(int(row[2]), pid)]
+        if not candidates and launcher_exited(pid):
+            # Look up desktop metadata only for the class fallback. A live
+            # launcher cannot claim an unrelated window of the same class.
+            if classes is None:
+                classes = app_classes(app)
+            candidates = [row for row in rows if classes.intersection(row[3].casefold().split("."))]
         new = [row for row in candidates if row[0] not in before]
         targets = new or candidates
         if len(targets) == 1:
             row = targets[0]
             xid = row[0]
-            info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
-            if xid == previous and b"Map State: IsViewable" in info.stdout:
-                kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
-                if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
-                    return row
+            if xid == previous:
+                info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
+                if b"Map State: IsViewable" in info.stdout:
+                    kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
+                    if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
+                        return row
             previous = xid
         else:
             previous = None
-        time.sleep(0.15)
+        # Recheck quickly at launch and once one window appears. Keep
+        # the lower polling rate for applications with longer load times.
+        time.sleep(.05 if previous is not None or time.monotonic() < start + .15 else .15)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 
@@ -237,25 +257,32 @@ def main():
         if operation == "serve":
             runtime, state, size = args
             with DesktopApps(Path(runtime), Path(state), size) as server:
-                server.serve_forever()
-        elif operation == "open":
-            runtime, wait, app, *arguments = args
-            before = {row[0] for row in app_windows()} if wait != "accept" else set()
+                # Reap apps on exit. The normal post-request pass also covers
+                # a child that exits before dispatch has appended its Popen.
+                signal.signal(signal.SIGCHLD, server.service_actions)
+                server.serve_forever(poll_interval=None)
+        elif operation in {"open", "launch"}:
+            worker = operation == "launch"
+            if worker:
+                runtime, lock, seconds, known, app, *arguments = args
+                before, timeout = set(known.split()), float(seconds)
+            else:
+                runtime, wait, app, *arguments = args
+                timeout = {"accept": 0, "strict": 15, "observe": 3}[wait]
+                before = {row[0] for row in app_windows()} if timeout else set()
             command = launch_command(app, arguments)
             pid = request(Path(runtime), ["open-with-pid", os.getcwd(), *command])
-            if wait == "accept":
-                print(pid)
-            else:
-                row = wait_window(app, pid, before, 15 if wait == "strict" else 3)
+            if worker:
+                # Release input at acceptance, as before. An application can
+                # wait for a window longer than a human wants to wait for input.
+                os.close(int(lock))
+            if timeout:
+                row = wait_window(app, pid, before, timeout, new_only=worker)
                 if row is None:
                     sys.exit(124)
-                print(" ".join(row))
-        elif operation == "wait-window":
-            app, pid, timeout, *before = args
-            row = wait_window(app, int(pid), set(before), float(timeout), new_only=True)
-            if row is None:
-                sys.exit(124)
-            print(row[0])
+                print(row[0] if worker else " ".join(row))
+            else:
+                print(pid)
         elif operation == "request":
             output = request(Path(args[0]), args[1:])
             if output:

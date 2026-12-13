@@ -1,0 +1,18 @@
+run 49069226264 job 150938661330 failure
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE browser ms=23280.804 step=0 desktops=2 pss_kib=932720 pressure=621
+SAFE browser ms=31531.613 step=15 desktops=2 pss_kib=937510 pressure=885
+PASS browser calls=40 images=4
+PASS installed suite, 1 checks, no skips
+SAFE browser ms=29967.258 step=0 desktops=2 pss_kib=957399 pressure=236
+SAFE browser ms=38116.144 step=15 desktops=2 pss_kib=953264 pressure=587
+SAFE display-leak ms=69850.22 lock=1 socket=1
+SAFE failure ms=70298.542
+  lab.py:207 run_lab
+  browser.py:258 test
+  browser.py:240 workload
+  lab.py:188 stop
+  lab.py:181 stopped
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

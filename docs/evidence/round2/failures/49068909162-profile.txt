@@ -1,0 +1,26 @@
+run 49068909162 job 150937645470 failure
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE fresh ms=16367.818 ready_ms=4049.049 browser_ms=8309.783
+SAFE returning ms=24393.552 ready_ms=736.192 browser_ms=1003.65
+SAFE registered ms=24557.349 count=2 first_is_wm=1
+SAFE idle-native ms=179365.021 sequential=21.179 later=3.242 synchronized=24.445 settled=3.618
+SAFE minutes-native ms=179365.056 first_ms=67.523 second_ms=26.797 reaper=0
+SAFE idle-chrome ms=339245.259 sequential=149.685 later=260.002 synchronized=77.701 settled=159.766
+SAFE minutes-chrome ms=339245.293 first_ms=833.129 second_ms=1779.572 reaper=1
+SAFE chrome ms=339245.748 count=4 returning=0
+SAFE settled ms=362517.98 pss_kib=1644681 cpu_s=0.150926 processes=144
+SAFE sample-ok ms=366454.822 cold_ms=1899 stop_ms=404
+SAFE disk ms=366524.949 index=0 total_kib=29456
+SAFE chrome ms=366560.239 count=4 returning=1
+SAFE settled ms=388174.467 pss_kib=1394146 cpu_s=0.072494 processes=116
+SAFE mcp-error ms=392320.215 timeout=1 paste=0 focus=0 clipboard=0 endpoint=0 mismatch=0 disconnected=0 worker=0 color=1 display=0 busy=0 policy=0 query=0 chrome=0 root=0 close=0 closed=0 context=0 cdp=0 page=0 renderer=0 launch=0 blocked=0
+SAFE failure ms=392349.069
+  lab.py:110 connect
+  bench.py:208 sample
+  bench.py:100 trace
+  bench.py:84 action
+  lab.py:136 ask
+  lab.py:30 require
+AssertionError
+Installed suite failed (exit 1, completed 0/1, skipped 0)

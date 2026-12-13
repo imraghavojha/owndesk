@@ -1,0 +1,54 @@
+run 49068903240 job 150937626338 success
+Control 7235f46117b46d11222d0162d95fe602c10c90d2
+SHA e34dc636a937afc60cfca2ed12c47369eeb73c3c on 7.0.0-1020-azure, 2 CPUs
+SAFE fresh ms=30457.474 ready_ms=14488.47 browser_ms=8696.13
+SAFE returning ms=37174.65 ready_ms=596.718 browser_ms=834.371
+SAFE registered ms=37335.766 count=2 first_is_wm=1
+SAFE idle-native ms=190875.141 sequential=20.062 later=3.333 synchronized=22.891 settled=3.564
+SAFE minutes-native ms=190875.17 first_ms=62.04 second_ms=18.222 reaper=0
+SAFE idle-chrome ms=348434.84 sequential=123.453 later=219.792 synchronized=70.912 settled=101.652
+SAFE minutes-chrome ms=348434.869 first_ms=712.544 second_ms=1914.326 reaper=1
+SAFE chrome ms=348435.231 count=4 returning=0
+SAFE settled ms=370352.398 pss_kib=1651353 cpu_s=0.121271 processes=144
+SAFE sample-ok ms=373238.258 cold_ms=1574 stop_ms=244
+SAFE disk ms=373294.325 index=0 total_kib=29440
+SAFE chrome ms=373323.459 count=4 returning=1
+SAFE settled ms=393885.452 pss_kib=1541104 cpu_s=0.081544 processes=130
+SAFE sample-ok ms=396732.74 cold_ms=1568 stop_ms=241
+SAFE disk ms=396786.64 index=1 total_kib=29840
+SAFE chrome ms=396814.583 count=4 returning=1
+SAFE settled ms=417116.246 pss_kib=1551401 cpu_s=0.092645 processes=130
+SAFE sample-ok ms=419881.695 cold_ms=1442 stop_ms=244
+SAFE disk ms=419935.884 index=2 total_kib=29936
+SAFE chrome ms=419963.896 count=4 returning=1
+SAFE settled ms=440821.988 pss_kib=1552771 cpu_s=0.084609 processes=130
+SAFE sample-ok ms=443661.523 cold_ms=1478 stop_ms=243
+SAFE disk ms=443717.411 index=3 total_kib=29984
+PASS profile calls=262 images=26
+PASS installed suite, 1 checks, no skips
+SAFE fresh ms=8766.096 ready_ms=3523.275 browser_ms=2027.829
+SAFE returning ms=22022.826 ready_ms=3088.09 browser_ms=1952.863
+SAFE registered ms=22185.944 count=2 first_is_wm=1
+SAFE settings-diff ms=22186.333 wm=0 keys=0 providers=0 first_is_wm=0 count=0 shortcuts=0 commands=0
+SAFE idle-native ms=188203.765 sequential=16.238 later=6.263 synchronized=22.952 settled=5.994
+SAFE minutes-native ms=188203.799 first_ms=82.305 second_ms=158.751 reaper=1
+SAFE idle-chrome ms=361944.09 sequential=182.694 later=194.626 synchronized=93.69 settled=154.01
+SAFE minutes-chrome ms=361944.123 first_ms=893.764 second_ms=943.961 reaper=1
+SAFE chrome ms=361944.5 count=4 returning=0
+SAFE settled ms=398409.265 pss_kib=1982879 cpu_s=0.192957 processes=147
+SAFE sample-ok ms=403356.725 cold_ms=5421 stop_ms=658
+SAFE disk ms=403413.677 index=0 total_kib=29444
+SAFE chrome ms=403443.458 count=4 returning=1
+SAFE settled ms=438159.62 pss_kib=1888654 cpu_s=0.157312 processes=134
+SAFE sample-ok ms=442376.287 cold_ms=5189 stop_ms=448
+SAFE disk ms=442434.557 index=1 total_kib=29844
+SAFE chrome ms=442464.826 count=4 returning=1
+SAFE settled ms=477458.137 pss_kib=1890712 cpu_s=0.131702 processes=134
+SAFE sample-ok ms=481532.824 cold_ms=5248 stop_ms=453
+SAFE disk ms=481587.797 index=2 total_kib=29940
+SAFE chrome ms=481616.08 count=4 returning=1
+SAFE settled ms=516211.739 pss_kib=1888304 cpu_s=0.114846 processes=134
+SAFE sample-ok ms=520345.886 cold_ms=5041 stop_ms=446
+SAFE disk ms=520400.015 index=3 total_kib=29996
+PASS profile calls=262 images=26
+PASS installed suite, 1 checks, no skips

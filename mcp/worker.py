@@ -3,6 +3,7 @@
 The front sends one JSON line per batch on stdin and reads JSON lines on
 stdout: {"started": true} once the guard passes, then the result.
 """
+import fcntl
 import json
 import math
 import os
@@ -13,14 +14,12 @@ import sys
 import time
 import traceback
 from base64 import b64encode
-from contextlib import contextmanager, suppress
+from contextlib import closing, suppress
 from functools import cache
-from io import BytesIO
+from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryFile
 from weakref import WeakSet
-
-from PIL import Image
 
 namespace = {}
 MAX_OUTPUT = 40_000
@@ -31,6 +30,8 @@ DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 # The front starts each worker with the environment from `agent-desktop _env`.
 lease = os.environ.get("AGENT_DESKTOP_LEASE_ID")
 bound_display = os.environ.get("DISPLAY")
+bound_client = None
+bound_authority = os.environ.get("XAUTHORITY")
 bound_session_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 lease_path = chrome_profile = None
 if "XDG_RUNTIME_DIR" in os.environ:
@@ -39,39 +40,41 @@ if "XDG_CONFIG_HOME" in os.environ:
     chrome_profile = Path(os.environ["XDG_CONFIG_HOME"]).parent / "chrome"
 playwright = chrome = page = None
 crashed_pages = WeakSet()
+owned = set()
 
 
 class DesktopChromeError(RuntimeError):
     pass
 
 
+def png(img):
+    buffer = BytesIO()
+    img.save(buffer, format="PNG", compress_level=1)
+    return buffer.getvalue()
+
+
 def display(img):
+    from PIL import Image
     if isinstance(img, Image.Image):
-        buffer = BytesIO()
-        img.save(buffer, format="PNG")
-        img = buffer.getvalue()
+        img = png(img)
     if not isinstance(img, bytes) or not img.startswith(b"\x89PNG\r\n\x1a\n"):
         raise TypeError("display() expects a PIL image or PNG bytes")
-    images.append(b64encode(img).decode("ascii"))
+    images.append(img)
 
 
 def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
-    before = window_lines() if wait else {}
-    result = desktop_command("_launch", *argv, cwd=Path.home())
-    checked(result)
-    if not wait:
-        return
-
-    match = subprocess.run(
-        ["/usr/bin/python3", "-IB", SERVER_DIR.parent / "lib/apps.py", "wait-window",
-         argv[0], str(int(result.stdout)), str(wait), *(f"{xid:#010x}" for xid in before)],
-        capture_output=True,
-    )
-    if match.returncode != 124:
-        checked(match)
-        line = window_lines().get(int(match.stdout, 16))
+    options = ()
+    if wait:
+        before = " ".join(f"{xid:#010x}" for xid in window_lines())
+        options = ("--wait", str(float(wait)), before)
+    result = desktop_command("_launch", *options, *argv, cwd=Path.home(), timeout=55 + float(wait))
+    if result.returncode != 124:
+        checked(result)
+        if not wait:
+            return
+        line = window_lines().get(int(result.stdout, 16))
         if line is not None:
             return line
     return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
@@ -107,8 +110,7 @@ def read_chrome_endpoint(started):
     return None
 
 
-def chrome_endpoint():
-    launched = False
+def chrome_endpoint(launched=False):
     deadline = time.monotonic() + 45
     while True:
         process = chrome_process()
@@ -118,9 +120,6 @@ def chrome_endpoint():
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
             endpoint = read_chrome_endpoint(started)
             if endpoint and chrome_process() == process:
-                if launched:
-                    # A Chrome that has just started drops keyboard pastes for a moment.
-                    time.sleep(1)
                 return endpoint
         elif not launched:
             launch("chrome", "about:blank", wait=0)
@@ -130,21 +129,47 @@ def chrome_endpoint():
         time.sleep(0.05)
 
 
+def start_playwright():
+    from playwright.sync_api import sync_playwright
+
+    # Playwright inherits the worker environment when it spawns its Node driver.
+    # Limit the driver's young generation and glibc arenas just for that spawn.
+    defaults = {"NODE_OPTIONS": "--max-semi-space-size=2", "MALLOC_ARENA_MAX": "1"}
+    temporary = {name: value for name, value in defaults.items() if name not in os.environ}
+    try:
+        os.environ.update(temporary)
+        return sync_playwright().start()
+    finally:
+        for name in temporary:
+            os.environ.pop(name, None)
+
+
 def browser():
     global playwright, chrome, page
-    from playwright.sync_api import Error, TimeoutError, sync_playwright
+    launched = False
+    if playwright is None:
+        # Start both processes together. Still verify Chrome's PID, profile,
+        # endpoint, selected renderer and tab before handing the Page back.
+        if chrome_process() is None:
+            launch("chrome", "about:blank", wait=0)
+            launched = True
+        playwright = start_playwright()
+    from playwright.sync_api import Error, TimeoutError
 
     for attempt in range(2):
+        ready_seconds = 2
         try:
             if chrome is None or not chrome.is_connected():
                 page = None
-                endpoint = chrome_endpoint()
-                if playwright is None:
-                    playwright = sync_playwright().start()
+                endpoint = chrome_endpoint(launched)
+                launched = False
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
             if page is None or page.is_closed() or page in crashed_pages:
+                # A newly selected tab can still be loading its first DOM.
+                # Allow the connection timeout here and fail faster on reuse.
+                ready_seconds = 5
                 if not chrome.contexts:
                     raise DesktopChromeError("Chrome has no available browser context. Retry browser().")
                 context = chrome.contexts[0]
@@ -154,7 +179,7 @@ def browser():
                     page = context.new_page()
                 page.on("crash", crashed_pages.add)
             # A call into the renderer pumps queued close and crash events.
-            page.locator(":root").wait_for(state="attached", timeout=2000)
+            page.locator(":root").wait_for(state="attached", timeout=ready_seconds * 1000)
             page.bring_to_front()
             if not chrome.is_connected() or page.is_closed() or page in crashed_pages:
                 raise Error("The selected Chrome tab is no longer available.")
@@ -162,32 +187,37 @@ def browser():
         except Error as error:
             if page is not None and chrome.is_connected() and not page.is_closed() and page not in crashed_pages:
                 if isinstance(error, TimeoutError):
-                    raise DesktopChromeError("The selected Chrome tab did not respond within 2 s. Retry browser().") from error
+                    raise DesktopChromeError(
+                        f"The selected Chrome tab did not respond within {ready_seconds} s. Retry browser()."
+                    ) from error
                 raise
             if attempt:
                 raise
 
 
-@contextmanager
-def desktop_x11():
-    from Xlib.display import Display
-
-    if not bound_display or os.environ.get("DISPLAY") != bound_display:
+def check_display():
+    if (not bound_display or os.environ.get("DISPLAY") != bound_display
+            or os.environ.get("XAUTHORITY") != bound_authority):
         raise RuntimeError("The private desktop display is unavailable.")
-    connection = Display(bound_display)
-    try:
-        yield connection
-    finally:
-        connection.close()
+
+
+def desktop_x11():
+    # Keep this connection independent. Agent code can close PyAutoGUI's.
+    global bound_client
+    check_display()
+    if bound_client is None:
+        from Xlib.display import Display
+        bound_client = Display(bound_display)
+    return bound_client
 
 
 def x11_property(connection, window, name, property_type):
-    prop = window.get_full_property(connection.intern_atom(name), property_type)
+    prop = window.get_full_property(connection.get_atom(name), property_type)
     return prop.value if prop is not None else ()
 
 
 def window_title(connection, window):
-    title = x11_property(connection, window, "_NET_WM_NAME", connection.intern_atom("UTF8_STRING"))
+    title = x11_property(connection, window, "_NET_WM_NAME", connection.get_atom("UTF8_STRING"))
     name = title or window.get_wm_name() or ""
     return name.decode("utf-8", errors="replace") if isinstance(name, bytes) else name
 
@@ -205,29 +235,29 @@ def window_lines():
     from Xlib import Xatom
     from Xlib.error import BadDrawable, BadWindow
 
-    with desktop_x11() as connection:
-        root, clients, focused = desktop_clients(connection)
-        excluded = {connection.intern_atom(name) for name in (
-            "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
-        )}
-        lines = {}
-        for xid in sorted(clients, key=lambda xid: xid != focused):
-            window = connection.create_resource_object("window", xid)
-            try:
-                kind = x11_property(connection, window, "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
-                if excluded.intersection(kind):
-                    continue
-                _, app_class = window.get_wm_class() or ("", "?")
-                name = window_title(connection, window)
-                size = window.get_geometry()
-                origin = root.translate_coords(window, 0, 0)
-            except (BadDrawable, BadWindow):
-                # The window closed after the client list was read.
+    connection = desktop_x11()
+    root, clients, focused = desktop_clients(connection)
+    excluded = {connection.get_atom(name) for name in (
+        "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
+    )}
+    lines = {}
+    for xid in sorted(clients, key=lambda xid: xid != focused):
+        window = connection.create_resource_object("window", xid)
+        try:
+            kind = x11_property(connection, window, "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
+            if excluded.intersection(kind):
                 continue
-            line = (f"{xid:#010x} {json.dumps(app_class, ensure_ascii=False)} "
-                    f"{json.dumps(name, ensure_ascii=False)} "
-                    f"{size.width}x{size.height}{origin.x:+d}{origin.y:+d}")
-            lines[xid] = f"{line} [focused]" if xid == focused else line
+            _, app_class = window.get_wm_class() or ("", "?")
+            name = window_title(connection, window)
+            size = window.get_geometry()
+            origin = root.translate_coords(window, 0, 0)
+        except (BadDrawable, BadWindow):
+            # The window closed after the client list was read.
+            continue
+        line = (f"{xid:#010x} {json.dumps(app_class, ensure_ascii=False)} "
+                f"{json.dumps(name, ensure_ascii=False)} "
+                f"{size.width}x{size.height}{origin.x:+d}{origin.y:+d}")
+        lines[xid] = f"{line} [focused]" if xid == focused else line
     return lines
 
 
@@ -255,6 +285,15 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
             path.clear()
 
     left, top, width, height = bounds
+    frame = None
+    if path:
+        # Calc's embedded controls report screen positions relative to
+        # the outer frame, while the GTK frame uses the X11 client origin.
+        with suppress(BadWindow, BadDrawable):
+            if "libreoffice-calc" in (target.get_wm_class() or ()):
+                border = x11_property(connection, target, "_NET_FRAME_EXTENTS", Xatom.CARDINAL)
+                if len(border) == 4:
+                    frame = (left - border[0], top - border[2])
 
     @cache
     def popup_origin(window):
@@ -288,6 +327,9 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     obscured = False
     for label, point, window_origin in tree:
         if point:
+            if frame and window_origin and tuple(window_origin) == frame:
+                point = point[0] + left - frame[0], point[1] + top - frame[1]
+                window_origin = (left, top)
             if visible(point, window_origin):
                 label += f" ({point[0]}, {point[1]})"
             else:
@@ -310,52 +352,52 @@ def ui(window=None, max_lines=100):
     if window is not None and type(window) is not int:
         raise TypeError("window must be an X11 window ID.")
 
-    with desktop_x11() as connection:
-        root, clients, focused = desktop_clients(connection)
-        xid = focused if window is None else window
-        if xid not in clients:
-            return "No matching app window."
-        target = connection.create_resource_object("window", xid)
-        try:
-            pids = x11_property(connection, target, "_NET_WM_PID", Xatom.CARDINAL)
-            title = window_title(connection, target)
-            origin = root.translate_coords(target, 0, 0)
-            size = target.get_geometry()
-        except (BadDrawable, BadWindow):
-            return "The app window closed."
-        if not pids or not pids[0]:
-            return "The app window does not report a process ID."
-        screen = connection.screen()
-        geometry = (origin.x, origin.y, screen.width_in_pixels, screen.height_in_pixels)
-        bounds = (origin.x, origin.y, size.width, size.height)
-        focused = xid == focused
+    connection = desktop_x11()
+    root, clients, focused = desktop_clients(connection)
+    xid = focused if window is None else window
+    if xid not in clients:
+        return "No matching app window."
+    target = connection.create_resource_object("window", xid)
+    try:
+        pids = x11_property(connection, target, "_NET_WM_PID", Xatom.CARDINAL)
+        title = window_title(connection, target)
+        origin = root.translate_coords(target, 0, 0)
+        size = target.get_geometry()
+    except (BadDrawable, BadWindow):
+        return "The app window closed."
+    if not pids or not pids[0]:
+        return "The app window does not report a process ID."
+    screen = connection.screen()
+    geometry = (origin.x, origin.y, screen.width_in_pixels, screen.height_in_pixels)
+    bounds = (origin.x, origin.y, size.width, size.height)
+    focused = xid == focused
 
-        # Use the bus pinned by the desktop allocator even if Python code changed its environment.
-        env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=bound_session_bus)
-        env.pop("AT_SPI_BUS_ADDRESS", None)
-        args = (pids[0], int(focused), *geometry, max_lines, title)
-        try:
-            result = subprocess.run(
-                ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
-                env=env, capture_output=True, encoding="utf-8", timeout=3,
-            )
-        except subprocess.TimeoutExpired:
-            return "The accessibility tree timed out."
-        if result.returncode:
-            return "The accessibility tree is unavailable."
-        tree = json.loads(result.stdout)
-        if isinstance(tree, str):
-            return tree
-        return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
+    # Use the bus pinned by the desktop allocator even if Python code changed its environment.
+    env = dict(os.environ, DBUS_SESSION_BUS_ADDRESS=bound_session_bus)
+    env.pop("AT_SPI_BUS_ADDRESS", None)
+    args = (pids[0], int(focused), *geometry, max_lines, title)
+    try:
+        result = subprocess.run(
+            ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
+            env=env, capture_output=True, encoding="utf-8", timeout=3,
+        )
+    except subprocess.TimeoutExpired:
+        return "The accessibility tree timed out."
+    if result.returncode:
+        return "The accessibility tree is unavailable."
+    tree = json.loads(result.stdout)
+    if isinstance(tree, str):
+        return tree
+    return filter_ui_coordinates(connection, root, target, pids[0], bounds, focused, tree)
 
 
-def desktop_command(*args, cwd=None):
+def desktop_command(*args, cwd=None, timeout=55):
     env = dict(os.environ)
     env.pop("AGENT_DESKTOP_ID", None)
     if lease:
         env["AGENT_DESKTOP_EXPECTED_LEASE"] = lease
         env["AGENT_DESKTOP_EXPECTED_DISPLAY"] = bound_display
-    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=55)
+    return subprocess.run([DESKTOP_CLI, *args], cwd=cwd, env=env, capture_output=True, timeout=timeout)
 
 
 def checked(result):
@@ -364,6 +406,7 @@ def checked(result):
 
 
 def run_batch(code, send):
+    global owned
     try:
         # The first guarded batch moves this worker into the desktop's cgroup.
         result = desktop_command("_guard", *(() if initialized else (str(os.getpid()),)))
@@ -371,19 +414,57 @@ def run_batch(code, send):
             return {"stale": True}
         checked(result)
         send({"started": True})
-        with lease_path.open("rb") as lease_file:
-            try:
-                initialize_namespace()
-                reply = run_code(code)
-                if reply["error"]:
-                    # Code that failed midway may have left a key or button held down.
-                    with suppress(Exception):
-                        release_input()
-                return reply
-            finally:
-                os.utime(lease_file.fileno(), None)
+        lease_file = active_lease()
+        try:
+            initialize_namespace()
+            previous = (input_state() or set()) - owned
+            if previous:
+                # The owner may have gone away during a takeover. Clear
+                # abandoned inputs before they affect the first new action.
+                previous -= release_input(previous)
+            reply = run_code(code)
+            if reply["error"]:
+                with suppress(Exception):
+                    release_input()
+            after = input_state()
+            if after is None:
+                reply["held"] = True
+            else:
+                if owned:
+                    fcntl.lockf(lease_file, fcntl.LOCK_UN)
+                owned = claim(after)
+                # Another worker may have exited while this batch held
+                # the lock, so it could not clean up the gesture itself.
+                orphaned = owned & previous
+                if orphaned:
+                    release_input(orphaned)
+                    owned -= orphaned
+                reply["held"] = bool(owned)
+            return reply
+        finally:
+            os.utime(lease_file.fileno(), None)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         return {"text": str(error), "images": [], "error": True}
+
+
+def bounded_text(output):
+    # Decode through chunk boundaries without holding a full page or tree
+    # in both bytes and Unicode. Count omitted characters, preserving CRLF.
+    output.seek(0)
+    size = os.fstat(output.fileno()).st_size
+    if size <= MAX_OUTPUT:
+        return output.read(size).decode("utf-8", errors="replace")
+    with TextIOWrapper(output, encoding="utf-8", errors="replace", newline="\n") as stream:
+        head = stream.read(MAX_OUTPUT)
+        tail = head
+        omitted = 0
+        keep = MAX_OUTPUT // 4
+        while chunk := stream.read(16384):
+            omitted += len(chunk)
+            tail = (tail + chunk)[-keep:]
+        if not omitted:
+            return head
+        return f"{head[:-keep]}\n[{omitted} characters omitted]\n{tail}"
 
 
 def run_code(code):
@@ -407,90 +488,197 @@ def run_code(code):
             finally:
                 os.dup2(stderr.fileno(), 1)
                 os.dup2(stderr.fileno(), 2)
-        output.seek(0)
-        text = output.read().decode("utf-8", errors="replace")
-    if len(text) > MAX_OUTPUT:
-        # An accidental page or tree dump would otherwise fill the model's context.
-        omitted = len(text) - MAX_OUTPUT
-        text = f"{text[:MAX_OUTPUT * 3 // 4]}\n[{omitted} characters omitted]\n{text[-MAX_OUTPUT // 4:]}"
+        text = bounded_text(output)
     attached = images[:]
     images.clear()
     return {"text": text, "images": attached, "error": failed}
 
 
+def grab(imageFilename=None, region=None):
+    # PyScreeze's scrot path writes a temporary file in the agent's current directory.
+    from PIL import ImageGrab
+    box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
+    check_display()
+    img = ImageGrab.grab(bbox=box, xdisplay=bound_display)
+    if imageFilename:
+        img.save(imageFilename)
+    return img
+
+
+def pixel(x, y):
+    from Xlib import X
+    from pyscreeze import RGB
+
+    # Our 24-bit TrueColor root stores 0xRRGGBB. Read only the requested pixel.
+    root = desktop_x11().screen().root
+    byteorder = "little" if root.display.info.image_byte_order == X.LSBFirst else "big"
+    size = root.get_geometry()
+    # Preserve Pillow's negative indexing, float truncation and bounds checks.
+    x = range(size.width)[int(x) if isinstance(x, float) else x]
+    y = range(size.height)[int(y) if isinstance(y, float) else y]
+    data = root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffff).data
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    rgb = int.from_bytes(data, byteorder)
+    return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
+
+
+def input_modules():
+    # Window lists and Playwright don't need Tk, MouseInfo or Pillow. Defer
+    # the actual modules, including explicit imports and writable attributes.
+    from importlib import util
+    from importlib.machinery import SourceFileLoader
+
+    class Input(SourceFileLoader):
+        def exec_module(self, module):
+            # PyAutoGUI constructs a persistent X connection at import. Bind
+            # it to this worker even if earlier code changed the environment.
+            keys = dict(DISPLAY=bound_display, XAUTHORITY=bound_authority)
+            saved = {key: os.environ.get(key) for key in keys}
+            try:
+                os.environ.update(keys)
+                super().exec_module(module)
+            finally:
+                for key, value in saved.items():
+                    if value is None:
+                        os.environ.pop(key, None)
+                    else:
+                        os.environ[key] = value
+            module.screenshot, module.pixel = grab, pixel
+
+    for name in ("pyscreeze", "pyautogui"):
+        spec = util.find_spec(name)
+        spec.loader = util.LazyLoader(Input(name, spec.origin))
+        module = util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules["pyautogui"]
+
+
 def initialize_namespace():
     global initialized
     if not initialized:
-        import pyautogui
-        import pyscreeze
-        from PIL import ImageGrab
-
-        def grab(imageFilename=None, region=None):
-            # PyScreeze runs scrot and leaves a temporary file in the agent's working directory.
-            box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
-            img = ImageGrab.grab(bbox=box)
-            if imageFilename:
-                img.save(imageFilename)
-            return img
-
-        pyscreeze.screenshot = pyautogui.screenshot = grab
+        pyautogui = input_modules()
 
         previous_frame = None
 
         def view(wait=0.5, change_timeout=0):
+            from PIL import Image
             nonlocal previous_frame
             time.sleep(wait)
             deadline = time.monotonic() + change_timeout
+            # Reuse the lossless attachment. Only an explicit wait for change
+            # needs a raw pixel copy, and only for the duration of this call.
+            previous = None
+            if change_timeout > 0 and previous_frame is not None:
+                with Image.open(BytesIO(previous_frame)) as old:
+                    previous = old.mode, old.size, old.tobytes()
             while True:
-                img = pyautogui.screenshot()
-                frame = (img.mode, img.size, img.tobytes())
+                img = grab()
                 remaining = deadline - time.monotonic()
-                if frame != previous_frame or remaining <= 0:
-                    display(img)
-                    previous_frame = frame
+                if remaining <= 0 or previous is None or (img.mode, img.size, img.tobytes()) != previous:
+                    previous_frame = png(img)
+                    display(previous_frame)
                     return img
                 time.sleep(min(0.1, remaining))
 
         def paste_text(text):
+            check_display()
             result = subprocess.run(
                 ["/usr/bin/python3", SERVER_DIR.parent / "lib/text.py", "paste"],
-                input=text.encode(), capture_output=True,
+                env=os.environ.copy(), input=text.encode(), capture_output=True,
             )
             checked(result)
 
         namespace.update(
             __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
-            log=print, screenshot=pyautogui.screenshot, display=display,
+            log=print, screenshot=grab, display=display,
             launch=launch, view=view, paste_text=paste_text,
             browser=browser, windows=windows, ui=ui,
         )
         initialized = True
 
 
-def release_input():
+@cache
+def active_lease():
+    return lease_path.open("r+b")
+
+
+def claim(codes):
+    # Batch execution is exclusive, but an unfinished drag can span calls.
+    # Each owner locks one byte range per held input on the existing lease.
+    # No data is written. A worker exit releases its ranges automatically.
+    available = set()
+    for code in codes:
+        with suppress(BlockingIOError):
+            fcntl.lockf(active_lease(), fcntl.LOCK_EX | fcntl.LOCK_NB, 1, code)
+            available.add(code)
+    return available
+
+
+def held_inputs(connection):
+    # X keycodes start at 8. Buttons 1–3 have distinct codes below that range.
+    from Xlib import X
+    buttons = connection.screen().root.query_pointer().mask
+    down = {i for i, flag in enumerate((X.Button1Mask, X.Button2Mask, X.Button3Mask), 1) if buttons & flag}
+    for index, bits in enumerate(connection.query_keymap()):
+        if bits:
+            down.update(index * 8 + bit for bit in range(8) if bits >> bit & 1)
+    return down
+
+
+def input_state():
+    # A failed script can close the worker's own X connection.
+    with suppress(Exception):
+        return held_inputs(desktop_x11())
+    return None
+
+
+def release_input(only=None):
     """Release the keys and mouse buttons a stopped batch left held down."""
     from Xlib import X
     from Xlib.display import Display
     from Xlib.ext.xtest import fake_input
 
-    connection = Display()
-    try:
-        for index, bits in enumerate(connection.query_keymap()):
-            for bit in range(8):
-                if bits >> bit & 1:
-                    fake_input(connection, X.KeyRelease, index * 8 + bit)
-        held = connection.screen().root.query_pointer().mask
-        for button, mask in enumerate((X.Button1Mask, X.Button2Mask, X.Button3Mask), 1):
-            if held & mask:
-                fake_input(connection, X.ButtonRelease, button)
+    # Failed code can leave the environment pointing at a different desktop.
+    # Release only the keys on the screen that the worker originally acquired.
+    for key, value in (("DISPLAY", bound_display), ("XAUTHORITY", bound_authority)):
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+    # A failed script might also have closed its PyAutoGUI connection.
+    check_display()
+    with closing(Display(bound_display)) as connection:
+        # A restart can reuse both the display number and authority path.
+        # Check the lease after connecting, so we cannot reconnect to a new
+        # server between the identity check and releasing its input.
+        if not lease or lease_path is None:
+            return set()
+        try:
+            current = lease_path.stat()
+        except FileNotFoundError:
+            return set()
+        if f"{current.st_dev}:{current.st_ino}" != lease:
+            return set()
+        down = held_inputs(connection)
+        if only is not None:
+            down.intersection_update(only)
+        released = claim(down)
+        for code in sorted(released, reverse=True):
+            fake_input(connection, X.KeyRelease if code >= 8 else X.ButtonRelease, code)
+            fcntl.lockf(active_lease(), fcntl.LOCK_UN, 1, code)
         connection.sync()
-    finally:
-        connection.close()
+        return released
 
 
 def main():
     if sys.argv[1:] == ["release"]:
-        return release_input()
+        # Cancellation can race the guard or its acknowledgement. The front
+        # still holds the batch lock, so recheck control before sending X events.
+        if desktop_command("_guard", timeout=3).returncode == 0:
+            release_input()
+        return
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
     with open(os.devnull, "rb") as no_input:
@@ -499,7 +687,19 @@ def main():
     os.dup2(2, 1)
 
     def send(message):
-        replies.write(json.dumps(message).encode() + b"\n")
+        if message.get("images"):
+            # Base64 contains no JSON escapes. Stream one image at a time
+            # without making an intermediate string or a full-size join.
+            frames = message.pop("images")
+            replies.write(b'{"images":[')
+            for i, frame in enumerate(frames):
+                replies.write(b',"' if i else b'"')
+                replies.write(b64encode(frame))
+                replies.write(b'"')
+            replies.write(b'],')
+            replies.write(json.dumps(message).encode()[1:] + b"\n")
+        else:
+            replies.write(json.dumps(message).encode() + b"\n")
         replies.flush()
 
     try:
@@ -508,6 +708,8 @@ def main():
             send(reply)
             if reply.get("stale"):
                 break
+            # Don't pin the request or base64 images while waiting for work.
+            del line, reply
     finally:
         if playwright is not None:
             playwright.stop()

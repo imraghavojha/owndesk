@@ -1,0 +1,63 @@
+run 49068407518 job 150936056896 failure
+Control 3850c0fb7bb1e76729d669172952ab87383b0400
+SHA 08d9eb7d847eb7960271e6e469239bd7ec140327 on 7.0.0-1018-aws, 4 CPUs
+SAFE delayed_paste ms=12215.805
+SAFE delayed-input ms=23661.694 case=0 helper_ms=866 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=24457.793 case=1 helper_ms=761 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=25250.455 case=2 helper_ms=761 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=26645.871 case=3 helper_ms=764 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=26866.938 case=4 helper_ms=189 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=31078.312 case=5 helper_ms=4180 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed-input ms=34321.45 case=6 helper_ms=3212 exact=1 old=0 restored=1 down=1 paste=1 before=1 entered=1
+SAFE delayed_paste-ok ms=34606.453
+SAFE launch_locks ms=34606.481
+SAFE launch_locks-ok ms=37488.763
+SAFE recording ms=37488.791
+SAFE retained-recorder ms=39619.28 zombie=0
+SAFE interrupted-video ms=40604.581 invalid_left=0 decoded=1
+SAFE recording-ok ms=40781.909
+SAFE destination ms=40781.936
+SAFE destination-link ms=40806.469 launched=0 changed=0
+SAFE destination-ok ms=41493.22
+SAFE seeding ms=41493.245
+SAFE login-race ms=46916.827 overlapping=0
+SAFE seeding-ok ms=47265.581
+SAFE stale ms=47265.608
+SAFE stale-cleanup ms=49953.754 preserved=1
+SAFE stale-ok ms=50128.521
+SAFE routing ms=50128.546
+SAFE ambient-x11 ms=52442.375 wrong_screen=0 wrong_file=0 stuck=0 other_released=0
+SAFE routing-ok ms=52795.485
+SAFE reaping ms=52795.515
+SAFE reaping-failed ms=58450.116
+SAFE xcrash ms=58776.237
+SAFE after-xcrash ms=60080.392 lock=0 socket=0 runtime=0 group=0
+SAFE xcrash-ok ms=60357.074
+SAFE calc ms=60357.1
+SAFE calc-read ms=63214.272 moved=0 button=1 available=1 points=132 sheet=1 lines=136
+SAFE calc-read ms=64736.849 moved=1 button=1 available=1 points=123 sheet=1 lines=127
+SAFE calc-ok ms=65279.498
+SAFE calc_import ms=65279.529
+SAFE sheet-focus ms=95899.476 shown=1 focused=1 correct=1 cells=27 export=1 length=136
+SAFE sheet-width ms=97062.819 focused=1 shown=1 cells=27 lines=136
+SAFE calc_import-ok ms=97318.068
+SAFE calc_saved ms=97318.097
+SAFE sheet-focus ms=110743.737 shown=1 focused=1 correct=1 cells=27 export=1 length=136
+SAFE sheet-width ms=111920.945 focused=1 shown=1 cells=27 lines=136
+SAFE calc_saved-ok ms=112179.588
+SAFE tabs ms=112179.616
+SAFE web-controls-ok ms=115423.359
+SAFE tabs-ok ms=115890.445
+SAFE page_cleanup ms=115890.475
+SAFE page_cleanup-ok ms=118115.239
+SAFE tab_reselection ms=118115.273
+SAFE tab_reselection-ok ms=122904.006
+SAFE rich_clipboard ms=122904.032
+SAFE rich_clipboard-ok ms=125784.133
+SAFE failure ms=125784.885
+  lab.py:110 connect
+  faults.py:534 reaping
+  lab.py:94 command
+  runtime.py:39 run_cli
+TimeoutExpired
+Installed suite failed (exit 1, completed 0/1, skipped 0)
