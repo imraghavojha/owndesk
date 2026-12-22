@@ -12,7 +12,7 @@ diagnostics = ("EACCES", "Permission denied", "doesn't exist", "not found", "Mis
                "Operation not permitted", "resource temporarily unavailable")
 detected = set()
 passed = skipped = 0
-expected = {"e2e.py": 2, "live.py": 15}.get(Path(sys.argv[-2]).name, 1)
+expected = {"e2e.py": 2, "live.py": 15, "everyday.py": 6}.get(Path(sys.argv[-2]).name, 1)
 with subprocess.Popen(sys.argv[1:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                       text=True, errors="replace") as child:
     for line in child.stdout:

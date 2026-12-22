@@ -8,17 +8,20 @@ import json
 import math
 import os
 import re
+import shutil
 import stat
+import struct
 import subprocess
 import sys
 import time
 import traceback
 from base64 import b64encode
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from functools import cache
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryFile
+from types import SimpleNamespace
 from weakref import WeakSet
 
 namespace = {}
@@ -38,6 +41,7 @@ if "XDG_RUNTIME_DIR" in os.environ:
     lease_path = Path(os.environ["XDG_RUNTIME_DIR"]).parent / "lease"
 if "XDG_CONFIG_HOME" in os.environ:
     chrome_profile = Path(os.environ["XDG_CONFIG_HOME"]).parent / "chrome"
+downloads = Path(os.environ.get("OWNDESK_DOWNLOADS", Path.home() / "Downloads"))
 playwright = chrome = page = None
 crashed_pages = WeakSet()
 owned = set()
@@ -130,8 +134,9 @@ def chrome_endpoint(launched=False):
 
 
 def start_playwright():
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Page, sync_playwright
 
+    Page.expect_download = expect_download
     # Playwright inherits the worker environment when it spawns its Node driver.
     # Limit the driver's young generation and glibc arenas just for that spawn.
     defaults = {"NODE_OPTIONS": "--max-semi-space-size=2", "MALLOC_ARENA_MAX": "1"}
@@ -142,6 +147,58 @@ def start_playwright():
     finally:
         for name in temporary:
             os.environ.pop(name, None)
+
+
+class SavedDownload:
+    """The parts of a Playwright download that make sense for a file Chrome saved."""
+
+    def __init__(self, path):
+        self._path, self.suggested_filename = path, path.name
+
+    def path(self):
+        return self._path
+
+    def save_as(self, target):
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self._path, target)
+
+    def failure(self):
+        return None
+
+
+@contextmanager
+def expect_download(page, predicate=None, *, timeout=30_000):
+    """Replace Page.expect_download, which cannot see downloads that Chrome handles.
+
+    Playwright could take them over, but would then rename every file and
+    delete it on disconnect. Chrome keeps names, and works during a takeover."""
+    def finished():
+        return {path: path.stat().st_mtime_ns for path in downloads.glob("[!.]*")
+                if path.suffix != ".crdownload"}
+
+    before = finished()
+    event = SimpleNamespace(value=None)
+    yield event
+    start = time.monotonic()
+    while event.value is None:
+        for path, changed in finished().items():
+            saved = SavedDownload(path)
+            if before.get(path) != changed and (predicate is None or predicate(saved)):
+                event.value = saved
+                return
+        partial = next(downloads.glob("*.crdownload"), None)
+        waited = time.monotonic() - start
+        if waited > (max(60, timeout / 1000) if partial else timeout / 1000):
+            raise DesktopChromeError(
+                f"{partial.name} did not finish. Chrome may be asking about it, so check view()." if partial else
+                f"No download appeared in {downloads} within {timeout / 1000:g} s.")
+        page.wait_for_timeout(50)
+
+
+def keep_awake(page):
+    # A page behind another tab stops drawing, and a click on it would hang.
+    with suppress(Exception):
+        page.context.new_cdp_session(page).send("Emulation.setFocusEmulationEnabled", {"enabled": True})
 
 
 def browser():
@@ -166,6 +223,12 @@ def browser():
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
+                for context in chrome.contexts:
+                    context.set_default_timeout(10_000)
+                    context.set_default_navigation_timeout(30_000)
+                    context.on("page", keep_awake)
+                    for tab in context.pages:
+                        keep_awake(tab)
             if page is None or page.is_closed() or page in crashed_pages:
                 # A newly selected tab can still be loading its first DOM.
                 # Allow the connection timeout here and fail faster on reuse.
@@ -341,12 +404,27 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     return "\n".join(lines) or "No accessible elements in the app window."
 
 
+def open_windows():
+    with suppress(Exception):
+        return window_lines()
+    return {}
+
+
+def window_changes(before, seen):
+    """Name windows that opened or took the focus during a call, unless it printed them."""
+    changed = [line for xid, line in open_windows().items() if f"{xid:#010x}" not in seen
+               and (xid not in before or line.endswith("[focused]") > before[xid].endswith("[focused]"))]
+    # The first window on an empty desktop is no surprise.
+    return "\n".join(["", "New or newly focused window:", *changed, ""]) if before and changed else ""
+
+
 def ui(window=None, max_lines=100):
     from Xlib import Xatom
     from Xlib.error import BadDrawable, BadWindow
 
-    if type(max_lines) is not int or not 1 <= max_lines <= 250:
-        raise ValueError("max_lines must be an integer from 1 through 250.")
+    if type(max_lines) is not int or max_lines < 1:
+        raise ValueError("max_lines must be a positive integer.")
+    max_lines = min(max_lines, 250)
     if isinstance(window, str):
         window = int(window, 0)
     if window is not None and type(window) is not int:
@@ -379,7 +457,7 @@ def ui(window=None, max_lines=100):
     try:
         result = subprocess.run(
             ["/usr/bin/python3", "-IB", SERVER_DIR / "accessibility.py", *map(str, args)],
-            env=env, capture_output=True, encoding="utf-8", timeout=3,
+            env=env, capture_output=True, encoding="utf-8", timeout=4.5,
         )
     except subprocess.TimeoutExpired:
         return "The accessibility tree timed out."
@@ -422,7 +500,9 @@ def run_batch(code, send):
                 # The owner may have gone away during a takeover. Clear
                 # abandoned inputs before they affect the first new action.
                 previous -= release_input(previous)
+            before = open_windows()
             reply = run_code(code)
+            reply["text"] += window_changes(before, reply["text"])
             if reply["error"]:
                 with suppress(Exception):
                     release_input()
@@ -523,6 +603,22 @@ def pixel(x, y):
     return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
 
+def steady_typing(module):
+    typewrite = module.typewrite
+
+    def write(message, interval=0.0, _pause=True):
+        # Some apps drop a key that repeats while they handle its first press.
+        previous = None
+        for key in message:
+            if key == previous:
+                time.sleep(max(0, 0.15 - interval))
+            typewrite([key], interval=interval, _pause=False)
+            previous = key
+        module._handlePause(_pause)
+
+    return write
+
+
 def input_modules():
     # Window lists and Playwright don't need Tk, MouseInfo or Pillow. Defer
     # the actual modules, including explicit imports and writable attributes.
@@ -545,6 +641,8 @@ def input_modules():
                     else:
                         os.environ[key] = value
             module.screenshot, module.pixel = grab, pixel
+            if module.__name__ == "pyautogui":
+                module.write = module.typewrite = steady_typing(module)
 
     for name in ("pyscreeze", "pyautogui"):
         spec = util.find_spec(name)
@@ -594,7 +692,7 @@ def initialize_namespace():
             __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
             log=print, screenshot=grab, display=display,
             launch=launch, view=view, paste_text=paste_text,
-            browser=browser, windows=windows, ui=ui,
+            browser=browser, windows=windows, ui=ui, downloads=downloads,
         )
         initialized = True
 
@@ -672,6 +770,23 @@ def release_input(only=None):
         return released
 
 
+def confine_signals():
+    """Let agent code signal only the processes this worker started.
+
+    Every desktop runs as the same user, so a stray kill could reach another
+    agent's apps. Needs Landlock ABI 6 (Linux 6.12). Older kernels go without."""
+    import ctypes
+    create, restrict, no_new_privs, scope_signal = 444, 446, 38, 2
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.syscall(create, None, ctypes.c_size_t(0), 1) < 6:
+        return
+    rules = struct.pack("QQQ", 0, 0, scope_signal)
+    ruleset = libc.syscall(create, rules, ctypes.c_size_t(len(rules)), 0)
+    if ruleset < 0 or libc.prctl(no_new_privs, 1, 0, 0, 0) or libc.syscall(restrict, ruleset, 0):
+        sys.exit(f"Could not confine signals: {os.strerror(ctypes.get_errno())}")
+    os.close(ruleset)
+
+
 def main():
     if sys.argv[1:] == ["release"]:
         # Cancellation can race the guard or its acknowledgement. The front
@@ -679,6 +794,7 @@ def main():
         if desktop_command("_guard", timeout=3).returncode == 0:
             release_input()
         return
+    confine_signals()
     requests = os.fdopen(os.dup(0), "rb")
     replies = os.fdopen(os.dup(1), "wb")
     with open(os.devnull, "rb") as no_input:

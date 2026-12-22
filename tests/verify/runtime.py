@@ -23,6 +23,12 @@ def runtime(thread):
     return RUN / f"agent-desktop-{token(thread)}"
 
 
+def downloads(release, thread):
+    # Releases before the separate folders saved every download in one place.
+    separate = "OWNDESK_DOWNLOADS" in (release / "lib/common.sh").read_text()
+    return HOME / "Downloads/owndesk" / token(thread) if separate else HOME / "Downloads"
+
+
 def is_active(thread):
     return properties(unit(thread), "ActiveState")["ActiveState"] == "active"
 

@@ -1,10 +1,12 @@
 """Find and terminate processes left behind by one private desktop."""
 
 import argparse
+from contextlib import suppress
 import fcntl
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import stat
 import sys
@@ -153,6 +155,14 @@ def main():
         if args.check or time.monotonic() >= deadline:
             sys.exit("Remaining desktop processes: " + ", ".join(remaining))
         time.sleep(0.05)
+
+    if not args.check:
+        # The names match lib/common.sh. Keep downloads unless there are none.
+        scratch = Path(f"/tmp/owndesk-{args.token}")
+        if scratch.is_dir() and not scratch.is_symlink() and scratch.stat().st_uid == os.getuid():
+            shutil.rmtree(scratch, ignore_errors=True)
+        with suppress(OSError):
+            (Path.home() / "Downloads/owndesk" / args.token).rmdir()
 
     # The X server can still be running at the start of ExecStopPost. Check
     # after sweeping the cgroup, while this unit still reserves the display.

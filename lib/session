@@ -132,7 +132,7 @@ start_session() {
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
     seed_config
-    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" ||
+    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
         log "Could not seed Chrome preferences for $token."
     for ((attempt=0; attempt<100; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
@@ -236,6 +236,7 @@ stop_session() {
 stop_session_post() {
     touch -c -- "$data"
     unmount_document_portal || true
+    # It ends every other process in this unit, including this shell.
     exec python3 "$lib_dir/stop-clean.py" "$token"
 }
 
@@ -346,6 +347,12 @@ case $1 in
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
         seed_chrome_launchers
         seed_dialog_defaults
+        if [[ -e $scratch || -L $scratch ]]; then
+            [[ -d $scratch && -O $scratch && ! -L $scratch ]] || die "Remove the unexpected path $scratch."
+            rm -rf -- "$scratch"
+        fi
+        mkdir -m 0700 -- "$scratch"
+        mkdir -p -- "$downloads"
         set_desktop_env
         install -d -m 0700 -- "$XDG_RUNTIME_DIR"
         seed_session_bus

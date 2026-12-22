@@ -3,7 +3,7 @@
 from contextlib import suppress
 import json
 import sys
-from time import monotonic
+from time import monotonic, sleep
 
 import dbus
 
@@ -201,7 +201,13 @@ def main():
     pid, focused, x, y, width, height, limit = map(int, sys.argv[1:-1])
     global bus
     bus = connect()
-    root, relative = find_window(pid, sys.argv[-1], focused, (x, y))
+    # A new dialog can take about a second to appear in the tree.
+    deadline = monotonic() + 1.5
+    while True:
+        root, relative = find_window(pid, sys.argv[-1], focused, (x, y))
+        if root is not None or monotonic() >= deadline:
+            break
+        sleep(.1)
     if root is None:
         print(json.dumps("No matching accessible window."))
     else:

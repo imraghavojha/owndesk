@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 
-def seed_preferences(path):
+def seed_preferences(path, downloads):
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         prefs = json.loads(path.read_text())
@@ -23,6 +23,14 @@ def seed_preferences(path):
             if section.get(name) is not False:
                 section[name] = False
                 changed = True
+    # Save into this desktop's own folder without asking, whatever the
+    # profile or the login desktop it was copied from used before.
+    for section, name, value in (("download", "default_directory", str(downloads)),
+                                 ("savefile", "default_directory", str(downloads)),
+                                 ("download", "prompt_for_download", False)):
+        if prefs.setdefault(section, {}).get(name) != value:
+            prefs[section][name] = value
+            changed = True
     # Chromium stops offering the session-restore infobar after three shows.
     browser = prefs.setdefault("browser", {})
     count = browser.get("session_restore_infobar_times_shown")
@@ -43,4 +51,4 @@ def seed_preferences(path):
 
 
 if __name__ == "__main__":
-    seed_preferences(Path(sys.argv[1]))
+    seed_preferences(Path(sys.argv[1]), Path(sys.argv[2]))
