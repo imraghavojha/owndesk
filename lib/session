@@ -70,6 +70,7 @@ migrate_chrome_launcher() (
 seed_chrome_launchers() {
     local name entry generated applications=$runtime/share/applications
     mkdir -p -- "$runtime/bin" "$applications"
+    ln -sfnT -- "$lib_dir/sudo" "$runtime/bin/sudo"
     # The distro also registers com.google.Chrome as a URL handler.
     for name in google-chrome google-chrome-stable chromium chromium-browser com.google.Chrome; do
         ln -sfnT -- "$lib_dir/chrome-launch" "$runtime/bin/$name"

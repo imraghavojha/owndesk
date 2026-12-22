@@ -92,6 +92,10 @@ log(page.get_by_role('button').inner_text(), time.monotonic() - start < 5)""")
     log(subprocess.run(command, capture_output=True).returncode)
 child = subprocess.Popen(['sleep', '60']); child.kill(); log(child.wait())""")
     assert out.split() == ["1", "1", "-9"] and Path(f"/proc/{pid}").exists(), out
+    # A test account may lack sudo rights, but the signal limit must not be what stops it.
+    out = await ask(a, """done = subprocess.run(['sudo', '-n', 'id', '-u'], capture_output=True, text=True)
+log(done.returncode, done.stdout, done.stderr)""")
+    assert out.split()[:2] == ["0", "0"] or "password" in out or "sudoers" in out, out
     ok("one desktop cannot kill another desktop's app, and can still stop its own processes")
 
     out = await ask(b, """pyautogui.write('1122'); pyautogui.press('*'); pyautogui.write('11')

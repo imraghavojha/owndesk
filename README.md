@@ -58,7 +58,7 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Stuck code:** a call is stopped after 100 seconds. The desktop and its apps stay up.
 - **Downloads:** each desktop saves to its own folder in `~/Downloads/owndesk`. They stay after it stops. Its temporary files do not.
-- **Kept apart, not a sandbox:** on Linux 6.12 or newer, code in the `python` tool cannot kill another desktop's apps. It also cannot use `sudo`. Agents still run as your user, share your files and can do anything from their own shell.
+- **Kept apart, not a sandbox:** on Linux 6.12 or newer, code in the `python` tool cannot kill another desktop's apps. `sudo` works there as usual. Agents still run as your user, share your files and can do anything from their own shell.
 
 `agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.
 

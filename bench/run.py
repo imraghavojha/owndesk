@@ -16,6 +16,7 @@ from tasks import Task, PROMPTS, serve
 
 ROOT = Path.home()/'.local/lib/owndesk/current'
 RESULTS = Path.home()/'.local/state/owndesk-bench.jsonl'
+TRACES = Path.home()/'.local/state/owndesk-bench'
 CONFIG = {
     'permission': {'*': 'deny', 'desk_python': 'allow'},
     'mcp': {'desk': {'type': 'local', 'command': [
@@ -81,6 +82,10 @@ def attempt(args, kind):
                            check=True, stdout=subprocess.DEVNULL)
             token = sha256(ident.encode()).hexdigest()[:12]
             shutil.rmtree(Path.home()/'Downloads/owndesk'/token, ignore_errors=True)
+        TRACES.mkdir(parents=True, exist_ok=True)
+        trace = TRACES/f'{ident}.txt'
+        row['trace'] = str(trace)
+        steps = []
         for line in events:
             if not line.startswith('{'):
                 continue
@@ -93,12 +98,13 @@ def attempt(args, kind):
                 if part['tool'] != 'desk_python':
                     row['other_tool'] = part['tool']
                 state = part['state']
-                if args.trace:
-                    print(part['tool'], state['input'], str(state.get('output') or state.get('error'))[:600])
+                steps.append(f"## step {row['calls']} {part['tool']} {state['status']}\n"
+                             +str(state['input'].get('code', state['input']))
+                             +'\n>> '+str(state.get('output') or state.get('error'))[:4000])
                 said = str(state.get('error') or state.get('output'))
                 error = next((text for text in BROKEN if text in said), error)
-            if event['type'] == 'text' and args.trace:
-                print(part['text'][:500])
+            if event['type'] == 'text':
+                steps.append('## model says\n'+part['text'])
             if event['type'] == 'step_finish':
                 tokens = part.get('tokens') or {}
                 row['tokens'] += tokens.get('total') or sum(tokens.get(k, 0) for k in ('input','output','reasoning'))
@@ -109,6 +115,9 @@ def attempt(args, kind):
         reason = ' '.join(error.split())[:240] or (
             'used '+row['other_tool'] if 'other_tool' in row else
             'timeout' if timeout and not task.submits else task.grade())
+        trace.write_text('\n\n'.join(steps+[f'## result: {reason}', 'server saw: '+', '.join(task.requests)]))
+        if args.trace:
+            print(trace.read_text())
         if not error:
             row['status'] = 'pass' if reason == 'pass' else 'fail'
         return dict(row, reason=reason)
@@ -149,7 +158,7 @@ def main():
         print('Too few tries to call a difference.')
     print('Even at 24 tries per side only about a 40 percentage point gap is reliable.')
     for row in rows:
-        print(row['task'], row['status'], row['reason'])
+        print(row['task'], row['status'], row['reason'], row.get('trace', ''))
 
 
 if __name__ == '__main__':

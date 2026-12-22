@@ -107,7 +107,7 @@ measure() {
 
 case $1 in
     fast)
-        shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop bin/owndesk-opencode lib/session lib/chrome-launch install.sh mcp/*.sh tools/*.sh tests/*.sh tests/verify/*.sh
+        shellcheck -ax -P SCRIPTDIR -P lib bin/agent-desktop bin/owndesk-opencode lib/session lib/sudo lib/chrome-launch install.sh mcp/*.sh tools/*.sh tests/*.sh tests/verify/*.sh
         tests/run.sh
         ;;
     installed|isolation|profiles|gui|tasks|faults|soak|transfers|extended|baseline|pair|compare|profile|web|pressure|reclaim|budget|endurance|first|first-pressure|agents)
