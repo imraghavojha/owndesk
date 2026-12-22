@@ -22,6 +22,10 @@ CONFIG = {
         str(ROOT/'mcp/.venv/bin/python'), '-u', str(ROOT/'mcp/server.py')]}},
 }
 
+# Replies that mean owndesk failed, not the model.
+BROKEN = ('desktop did not start', 'desktop slots are busy', 'Could not start the desktop',
+          'private desktop display is unavailable', 'did not publish a debug endpoint')
+
 
 def attempt(args, kind):
     task = Task(kind)
@@ -87,12 +91,12 @@ def attempt(args, kind):
             if event['type'] == 'tool_use':
                 row['calls'] += 1
                 if part['tool'] != 'desk_python':
-                    error = 'unexpected tool '+part['tool']
+                    row['other_tool'] = part['tool']
                 state = part['state']
                 if args.trace:
                     print(part['tool'], state['input'], str(state.get('output') or state.get('error'))[:600])
-                if 'desktop did not start' in str(state.get('error') or state.get('output')).lower():
-                    error = 'desktop did not start'
+                said = str(state.get('error') or state.get('output'))
+                error = next((text for text in BROKEN if text in said), error)
             if event['type'] == 'text' and args.trace:
                 print(part['text'][:500])
             if event['type'] == 'step_finish':
@@ -102,7 +106,9 @@ def attempt(args, kind):
             error = 'opencode exited '+str(proc.returncode)
         if timeout and not row['calls']:
             error = error or 'timeout before first call'
-        reason = ' '.join(error.split())[:240] or ('timeout' if timeout else task.grade())
+        reason = ' '.join(error.split())[:240] or (
+            'used '+row['other_tool'] if 'other_tool' in row else
+            'timeout' if timeout and not task.submits else task.grade())
         if not error:
             row['status'] = 'pass' if reason == 'pass' else 'fail'
         return dict(row, reason=reason)

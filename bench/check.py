@@ -59,9 +59,14 @@ def solve(page, task, url):
 
     if task.kind == 'visual':
         replay(issue=selected[:-1])
-        replay(issue=selected+['Mobile Settings'])
+        replay(issue=[mode+' '+row for mode in MODES for row in ROWS])
+        assert Task('visual', 0).files != Task('visual', 0).files, 'image bytes identify the answer'
     else:
         replay(answer=[str(total+1)])
+        for unit in ('USD {}', '{} dollars', '${:,}', '{} projects'):
+            task.submits.clear()
+            task.post('/submit', fields | {'answer': [unit.format(total)]})
+            assert task.grade() == 'pass', unit
         for wrong in [data+b'\n', next(v for v in task.files.values() if v != data)]:
             task.submits.clear()
             if apply:
