@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Code in the python tool cannot signal other desktops' apps. Linux only allows
+# that limit together with one that stops sudo from working. When the limit
+# applies, let the user's service manager start sudo outside it.
+set -euo pipefail
+if ! grep -q '^NoNewPrivs:[[:space:]]*1' /proc/self/status; then exec /usr/bin/sudo "$@"; fi
+export XDG_RUNTIME_DIR=/run/user/$UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus
+exec systemd-run --user --quiet --pipe --wait --collect --same-dir \
+    --setenv=DISPLAY --setenv=XAUTHORITY -- /usr/bin/sudo "$@"
