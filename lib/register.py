@@ -46,3 +46,7 @@ else:
     print(shlex.join(["python3", str(release / "lib/register.py"), "codex"]))
     print(shlex.join(["claude", "mcp", "add", "--scope", "user", "pyautogui",
                       "--env", "T3CODE_THREAD_ID=${T3CODE_THREAD_ID}", *command]))
+    print("# OpenCode: merge this into ~/.config/opencode/opencode.jsonc. Then start OpenCode with")
+    print(f"# {release / 'bin/owndesk-opencode'}, or set that as the OpenCode binary in T3 Code.")
+    print(json.dumps({"mcp": {"pyautogui": {"type": "local", "command": command[1:],
+                                            "enabled": True, "timeout": 120000}}}))

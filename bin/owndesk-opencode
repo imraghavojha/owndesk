@@ -1,0 +1,6 @@
+#!/bin/sh
+# OpenCode does not name its thread. Give each OpenCode process its own desktop.
+: "${T3CODE_THREAD_ID:=opencode-$(cat /proc/sys/kernel/random/uuid)}"
+export T3CODE_THREAD_ID
+PATH=$PATH:$HOME/.opencode/bin
+exec opencode "$@"

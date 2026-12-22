@@ -36,6 +36,9 @@ select_desktop() {
     runtime=$manager_runtime/agent-desktop-$token
     state=$desktop_state/$token
     data=$desktop_data/$token
+    # Short enough for the Unix sockets that apps create inside it.
+    scratch=/tmp/owndesk-$token
+    downloads=$HOME/Downloads/owndesk/$token
     handoff_unit=agent-desktop-handoff@$token.service
 }
 
@@ -163,7 +166,8 @@ set_desktop_env() {
     # Keep filesystem access local and skip host removable-device monitors.
     export GIO_USE_VFS=local GVFS_DISABLE_FUSE=1 GIO_USE_VOLUME_MONITOR=unix
     export DISPLAY XAUTHORITY=$runtime/Xauthority DBUS_SESSION_BUS_ADDRESS
-    export AGENT_DESKTOP_TOKEN=$token
+    export AGENT_DESKTOP_TOKEN=$token OWNDESK_DOWNLOADS=$downloads
+    if [[ -d $scratch ]]; then export TMPDIR=$scratch; fi
     export XDG_RUNTIME_DIR=$runtime/xdg XDG_CACHE_HOME=$runtime/cache
     export XDG_CONFIG_HOME=$data/config XDG_STATE_HOME=$state XDG_DATA_HOME=$data/share
     export DCONF_PROFILE=$lib_dir/../config/dconf-profile GSETTINGS_BACKEND=dconf

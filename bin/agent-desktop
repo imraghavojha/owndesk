@@ -33,6 +33,7 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Print a mapped window and PNG when available
                          With --wait, allow 15 seconds for a mapped window (124 on timeout)
   record start|stop      Record the full desktop at 15 fps (H.264) and print the MP4 path
+                         Stop it before a sign-in or other private entry
   handoff [--view-only] [--wait [--timeout SECONDS]] [REASON]
                          Pause agent input and print a loopback noVNC URL
                          --view-only sets a viewer preference the operator can change
@@ -102,6 +103,7 @@ login_session() {
             die 'Could not open Chrome on the login desktop.'
     fi
     start_handoff '' 'Sign in to the sites agents should use'
+    log "Send this link to the human. When they have signed in, run \`AGENT_DESKTOP_ID=$login_desktop_id agent-desktop release\`."
     waiting_id=$(current_handoff_id) || { log "$finish"; handoff_listener_stopped; }
     exec {input_lock}>&- {batch_lock}>&-
     wait_release "$login_timeout" "$waiting_id" || status=$?
@@ -457,6 +459,7 @@ case $verb in
     status) describe_desktop; printf 'Desktop %s (%s), lease renewed.\n' "$thread_id" "$token" ;;
     handoff)
         start_handoff "$handoff_view_only" "$handoff_reason"
+        log 'Send this link to the human now. Input stays paused until `agent-desktop release`, even if they close the tab.'
         if "$handoff_wait"; then
             waiting_handoff_id=$(current_handoff_id) || handoff_listener_stopped
         fi

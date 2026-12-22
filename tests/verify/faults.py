@@ -13,7 +13,7 @@ import subprocess
 
 from isolation import COLORS, PROBE, open_probe
 from lab import HOME, group_of, is_active, require, run_lab, runtime, until
-from runtime import DATA, RUN, STATE, argv, ctl, pids, properties, token, unit, verify_desktop, worker_pid
+from runtime import DATA, RUN, STATE, argv, ctl, downloads, pids, properties, token, unit, verify_desktop, worker_pid
 from protocol import viewer_input
 from transfers import clipboard, restored
 from Xlib.display import Display
@@ -732,7 +732,7 @@ async def tabs(lab):
     from tasks import catalog
 
     t = lab.new("web")
-    path = HOME / "Downloads" / f"{t}-0.csv"
+    path = downloads(lab.release, t) / f"{t}-0.csv"
     with catalog.shop() as (url, records):
         async with lab.connect(t) as session:
             await open_tabs(lab, session, url, 0, path, 0)

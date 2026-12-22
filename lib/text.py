@@ -188,7 +188,8 @@ def wait_for_paste(temporary, wait):
                 if wait:
                     return wait()
                 received = True
-    raise RuntimeError("The focused window did not finish requesting the paste.")
+    raise RuntimeError("The focused window did not finish requesting the paste. "
+                       "It may be busy. Read windows() and the field before pasting again.")
 
 
 def paste(text):

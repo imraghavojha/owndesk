@@ -45,7 +45,7 @@ export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to
 
 The installer compiles a small Rust stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
 
-Run the printed commands for Codex or Claude and give agents [AGENTS.md](AGENTS.md). T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
+Run the printed commands for Codex or Claude, or add the printed setting for OpenCode, and give agents the short [AGENTS.md](AGENTS.md). Start OpenCode with `owndesk-opencode`, or set its full path as the OpenCode binary in T3 Code. It gives each OpenCode process its own desktop. T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
 
 ```sh
 T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scope -- codex
@@ -57,13 +57,18 @@ T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scop
 - **Take over:** ask the agent to run `agent-desktop handoff` and send you the link to its screen. Tell it when you are done and it runs `agent-desktop release`.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Stuck code:** a call is stopped after 100 seconds. The desktop and its apps stay up.
-- **Not a sandbox:** agents run as your user.
+- **Downloads:** each desktop saves to its own folder in `~/Downloads/owndesk`. They stay after it stops. Its temporary files do not.
+- **Kept apart, not a sandbox:** on Linux 6.12 or newer, code in the `python` tool cannot kill another desktop's apps. It also cannot use `sudo`. Agents still run as your user, share your files and can do anything from their own shell.
 
 `agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.
 
 ## Verification
 
 See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [first-round results](docs/results.md) and [experiment log](docs/experiments.md) cover earlier desktop resource use and latency. The [candidate review record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) accompanies the tested source after verification.
+
+## Compare models
+
+[bench](bench/README.md) runs three short tasks with pass or fail grading.
 
 ## Why one Python tool
 

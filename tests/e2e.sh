@@ -11,6 +11,6 @@ for dir in "$HOME/.local/"{share,state}"/agent-desktop/${digest:0:12}"; do
     fi
 done
 "$tests/client.sh"
-for check in e2e live; do
+for check in e2e live everyday; do
     python3 "$tests/verify/check.py" "$release/mcp/.venv/bin/python" -B "$tests/$check.py" "$release"
 done

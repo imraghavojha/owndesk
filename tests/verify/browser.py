@@ -9,7 +9,7 @@ from bench import SETTLE, environment, idle
 from lab import HOME, RESULTS, elapsed, require, run_lab, until
 import meter
 from browser_report import LIMITS, NO_SWAP, PLANS, QUIET, check_snapshot
-from runtime import ctl, verify_desktop
+from runtime import ctl, downloads, verify_desktop
 from tasks import catalog, grade
 
 
@@ -84,7 +84,7 @@ log(len(ctx.pages))
     last = catalog.receipt(catalog.order(i, previous-1)) if previous else ""
     require(response.splitlines() == ["catalog-step 1", last or "New profile", "catalog-step 2",
                                       "catalog-step 3", "draft=" + last, "3"], "profile state / tabs")
-    # no_defaults keeps the browser's download manager. Check the actual finished file.
+    # The worker saves each download under its real name in this desktop's folder.
     await until(path.is_file)
     grade.need(not path.is_symlink() and path.read_bytes() == catalog.sales().encode())
     return elapsed(start)
@@ -151,7 +151,7 @@ async def workload(lab, row, threads, url, records):
             connection = lab.connect(t, desktop_scope=plan == "budget", AGENT_DESKTOP_MAX=str(n))
             session = await stack.enter_async_context(connection)
             sessions.append(session)
-            path = HOME / "Downloads" / f"{t}-{previous}.csv"
+            path = downloads(lab.release, t) / f"{t}-{previous}.csv"
             require(not path.exists(), "old download")
             tabs = await open_tabs(lab, session, url, i, path, previous)
             starts.append(dict(cold_ms=elapsed(first), tabs_ms=tabs))

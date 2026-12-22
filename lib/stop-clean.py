@@ -1,10 +1,12 @@
 """Find and terminate processes left behind by one private desktop."""
 
 import argparse
+from contextlib import suppress
 import fcntl
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import stat
 import sys
@@ -126,6 +128,8 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--display", type=os.fsencode, help="display to check after its runtime is gone")
     parser.add_argument("--reclaim", type=os.fsencode, help="check a display during allocation")
+    parser.add_argument("--scratch", type=Path, help="temporary directory to remove after the processes")
+    parser.add_argument("--downloads", type=Path, help="download directory to remove if it is empty")
     args = parser.parse_args()
     if args.reclaim is not None:
         if args.check or args.display or not DISPLAY.fullmatch(args.reclaim):
@@ -153,6 +157,12 @@ def main():
         if args.check or time.monotonic() >= deadline:
             sys.exit("Remaining desktop processes: " + ", ".join(remaining))
         time.sleep(0.05)
+
+    if args.scratch:
+        shutil.rmtree(args.scratch, ignore_errors=True)
+    if args.downloads:
+        with suppress(OSError):
+            args.downloads.rmdir()
 
     # The X server can still be running at the start of ExecStopPost. Check
     # after sweeping the cgroup, while this unit still reserves the display.
