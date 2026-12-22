@@ -594,11 +594,19 @@ log(pyautogui.size() == (1280,800))""")
 
 def test_preferences(tmp):
     path = tmp / "synthetic" / "Default" / "Preferences"
-    seed = [sys.executable, "-IB", ROOT / "lib/chrome-preferences.py", path]
+    seed = [sys.executable, "-IB", ROOT / "lib/chrome-preferences.py", path, tmp / "Downloads/mine"]
     subprocess.run(seed, check=True)
     content = json.loads(path.read_text())
     assert content["browser"]["session_restore_infobar_times_shown"] == 3
     assert content["signin"] == dict(allowed=False, allowed_on_next_startup=False)
+    assert content["download"]["default_directory"] == str(tmp / "Downloads/mine")
+    # A folder copied with the login profile is replaced. One a person chose is kept.
+    for folder, kept in ((tmp / "Downloads/login", False), (tmp / "chosen", True)):
+        content["download"]["default_directory"] = str(folder)
+        path.write_text(json.dumps(content))
+        subprocess.run(seed, check=True)
+        saved = json.loads(path.read_text())["download"]["default_directory"]
+        assert saved == str(folder if kept else tmp / "Downloads/mine")
     content["custom"] = {"desktop": "独立"}
     content["browser"]["session_restore_infobar_times_shown"] = 7
     path.write_text(json.dumps(content, ensure_ascii=False, indent=2))

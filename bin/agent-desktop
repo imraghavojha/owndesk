@@ -459,7 +459,7 @@ case $verb in
     status) describe_desktop; printf 'Desktop %s (%s), lease renewed.\n' "$thread_id" "$token" ;;
     handoff)
         start_handoff "$handoff_view_only" "$handoff_reason"
-        log 'Send this link to the human now. Input stays paused until `agent-desktop release`, even if they close the tab.'
+        log "Send this link to the human now. Input stays paused until \`agent-desktop release\`, even if they close the tab."
         if "$handoff_wait"; then
             waiting_handoff_id=$(current_handoff_id) || handoff_listener_stopped
         fi
