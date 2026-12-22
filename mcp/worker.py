@@ -16,11 +16,12 @@ import sys
 import time
 import traceback
 from base64 import b64encode
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from functools import cache
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import TemporaryFile
+from types import SimpleNamespace
 from weakref import WeakSet
 
 namespace = {}
@@ -133,8 +134,9 @@ def chrome_endpoint(launched=False):
 
 
 def start_playwright():
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import Page, sync_playwright
 
+    Page.expect_download = expect_download
     # Playwright inherits the worker environment when it spawns its Node driver.
     # Limit the driver's young generation and glibc arenas just for that spawn.
     defaults = {"NODE_OPTIONS": "--max-semi-space-size=2", "MALLOC_ARENA_MAX": "1"}
@@ -147,27 +149,56 @@ def start_playwright():
             os.environ.pop(name, None)
 
 
-def save_download(download):
-    # Playwright gives downloads random names and deletes them on disconnect.
-    # Keep each one under its real name, as Chrome does without a debugger.
-    name = Path(download.suggested_filename)
-    try:
-        source = download.path()
-        for number in range(1000):
-            target = downloads / (f"{name.stem} ({number}){name.suffix}" if number else name.name)
-            with suppress(FileExistsError), target.open("xb") as saved, open(source, "rb") as received:
-                shutil.copyfileobj(received, saved)
+class SavedDownload:
+    """The parts of a Playwright download that make sense for a file Chrome saved."""
+
+    def __init__(self, path):
+        self._path, self.suggested_filename = path, path.name
+
+    def path(self):
+        return self._path
+
+    def save_as(self, target):
+        Path(target).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self._path, target)
+
+    def failure(self):
+        return None
+
+
+@contextmanager
+def expect_download(page, predicate=None, *, timeout=30_000):
+    """Replace Page.expect_download, which cannot see downloads that Chrome handles.
+
+    Playwright could take them over, but would then rename every file and
+    delete it on disconnect. Chrome keeps names, and works during a takeover."""
+    def finished():
+        return {path: path.stat().st_mtime_ns for path in downloads.glob("[!.]*")
+                if path.suffix != ".crdownload"}
+
+    before = finished()
+    event = SimpleNamespace(value=None)
+    yield event
+    start = time.monotonic()
+    while event.value is None:
+        for path, changed in finished().items():
+            saved = SavedDownload(path)
+            if before.get(path) != changed and (predicate is None or predicate(saved)):
+                event.value = saved
                 return
-    except Exception as error:
-        print(f"Could not save the download {name}: {error}")
+        partial = next(downloads.glob("*.crdownload"), None)
+        waited = time.monotonic() - start
+        if waited > (max(60, timeout / 1000) if partial else timeout / 1000):
+            raise DesktopChromeError(
+                f"{partial.name} did not finish. Chrome may be asking about it, so check view()." if partial else
+                f"No download appeared in {downloads} within {timeout / 1000:g} s.")
+        page.wait_for_timeout(50)
 
 
-def deliver_browser_events():
-    # Playwright only handles events while it runs. Let a download from an
-    # earlier call or a plain mouse click reach save_download().
-    if page is not None:
-        with suppress(Exception):
-            page.wait_for_timeout(20)
+def keep_awake(page):
+    # A page behind another tab stops drawing, and a click on it would hang.
+    with suppress(Exception):
+        page.context.new_cdp_session(page).send("Emulation.setFocusEmulationEnabled", {"enabled": True})
 
 
 def browser():
@@ -190,12 +221,14 @@ def browser():
                 endpoint = chrome_endpoint(launched)
                 launched = False
                 chrome = playwright.chromium.connect_over_cdp(
-                    endpoint, is_local=True, timeout=5000,
+                    endpoint, is_local=True, no_defaults=True, timeout=5000,
                 )
                 for context in chrome.contexts:
                     context.set_default_timeout(10_000)
                     context.set_default_navigation_timeout(30_000)
-                    context.on("download", save_download)
+                    context.on("page", keep_awake)
+                    for tab in context.pages:
+                        keep_awake(tab)
             if page is None or page.is_closed() or page in crashed_pages:
                 # A newly selected tab can still be loading its first DOM.
                 # Allow the connection timeout here and fail faster on reuse.
@@ -371,13 +404,18 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
     return "\n".join(lines) or "No accessible elements in the app window."
 
 
-def foreground():
-    # A dialog or another app can take the focus during a call.
+def open_windows():
     with suppress(Exception):
-        for xid, line in window_lines().items():
-            if line.endswith(" [focused]"):
-                return xid, line
-    return None, None
+        return window_lines()
+    return {}
+
+
+def window_changes(before, seen):
+    """Name windows that opened or took the focus during a call, unless it printed them."""
+    changed = [line for xid, line in open_windows().items() if f"{xid:#010x}" not in seen
+               and (xid not in before or line.endswith("[focused]") > before[xid].endswith("[focused]"))]
+    # The first window on an empty desktop is no surprise.
+    return "\n".join(["", "New or newly focused window:", *changed, ""]) if before and changed else ""
 
 
 def ui(window=None, max_lines=100):
@@ -462,13 +500,9 @@ def run_batch(code, send):
                 # The owner may have gone away during a takeover. Clear
                 # abandoned inputs before they affect the first new action.
                 previous -= release_input(previous)
-            deliver_browser_events()
-            before = foreground()
+            before = open_windows()
             reply = run_code(code)
-            deliver_browser_events()
-            after = foreground()
-            if before[0] and after[0] and after[0] != before[0] and f"{after[0]:#010x}" not in reply["text"]:
-                reply["text"] += f"\nThe focused window is now {after[1]}\n"
+            reply["text"] += window_changes(before, reply["text"])
             if reply["error"]:
                 with suppress(Exception):
                     release_input()
@@ -794,7 +828,6 @@ def main():
             del line, reply
     finally:
         if playwright is not None:
-            deliver_browser_events()
             playwright.stop()
 
 

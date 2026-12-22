@@ -84,7 +84,7 @@ log(len(ctx.pages))
     last = catalog.receipt(catalog.order(i, previous-1)) if previous else ""
     require(response.splitlines() == ["catalog-step 1", last or "New profile", "catalog-step 2",
                                       "catalog-step 3", "draft=" + last, "3"], "profile state / tabs")
-    # The worker saves each download under its real name in this desktop's folder.
+    # Chrome saves each download into this desktop's folder.
     await until(path.is_file)
     grade.need(not path.is_symlink() and path.read_bytes() == catalog.sales().encode())
     return elapsed(start)

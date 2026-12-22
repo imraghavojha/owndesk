@@ -237,7 +237,7 @@ stop_session_post() {
     touch -c -- "$data"
     unmount_document_portal || true
     # It ends every other process in this unit, including this shell.
-    exec python3 "$lib_dir/stop-clean.py" "$token" --scratch "$scratch" --downloads "$downloads"
+    exec python3 "$lib_dir/stop-clean.py" "$token"
 }
 
 reap_desktops() {
@@ -347,7 +347,10 @@ case $1 in
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
         seed_chrome_launchers
         seed_dialog_defaults
-        rm -rf -- "$scratch"
+        if [[ -e $scratch || -L $scratch ]]; then
+            [[ -d $scratch && -O $scratch && ! -L $scratch ]] || die "Remove the unexpected path $scratch."
+            rm -rf -- "$scratch"
+        fi
         mkdir -m 0700 -- "$scratch"
         mkdir -p -- "$downloads"
         set_desktop_env

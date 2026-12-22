@@ -23,13 +23,14 @@ def seed_preferences(path, downloads):
             if section.get(name) is not False:
                 section[name] = False
                 changed = True
-    # Give each desktop its own folder, including a profile copied from the
-    # login desktop. Leave a folder that someone chose in Chrome alone.
-    download = prefs.setdefault("download", {})
-    current = download.get("default_directory")
-    if current != str(downloads) and (not current or Path(current).parent == downloads.parent):
-        download["default_directory"] = str(downloads)
-        changed = True
+    # Save into this desktop's own folder without asking, whatever the
+    # profile or the login desktop it was copied from used before.
+    for section, name, value in (("download", "default_directory", str(downloads)),
+                                 ("savefile", "default_directory", str(downloads)),
+                                 ("download", "prompt_for_download", False)):
+        if prefs.setdefault(section, {}).get(name) != value:
+            prefs[section][name] = value
+            changed = True
     # Chromium stops offering the session-restore infobar after three shows.
     browser = prefs.setdefault("browser", {})
     count = browser.get("session_restore_infobar_times_shown")

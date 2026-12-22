@@ -1,5 +1,6 @@
 #!/bin/sh
-# OpenCode does not name its thread. Give each OpenCode process its own desktop.
+# OpenCode does not name its thread. T3 Code starts one OpenCode process per
+# thread, so give each process its own desktop. A restarted process gets a new one.
 : "${T3CODE_THREAD_ID:=opencode-$(cat /proc/sys/kernel/random/uuid)}"
 export T3CODE_THREAD_ID
 PATH=$PATH:$HOME/.opencode/bin

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import sys
 import threading
+import time
 from uuid import uuid4
 
 from protocol import call, client
@@ -14,18 +15,23 @@ from verify.runtime import DATA, STATE, downloads, run_cli, token
 release = Path(sys.argv[1])
 names = [f"owndesk-everyday-{uuid4().hex[:8]}" for _ in range(2)]
 editor = shutil.which("mousepad") or "gnome-text-editor"
-PAGE = b"""<title>Everyday</title><a href=/report.csv download>Report</a><button
+PAGE = b"""<title>Everyday</title><a href=/report.csv download>Report</a> <a href=/slow.bin download>Slow</a><button
 onclick="this.textContent='Clicked'">Press</button><p>"""
 
 
 class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        file = self.path == "/report.csv"
+        file = self.path in ("/report.csv", "/slow.bin")
         body = b"a,b\n1,2\n" if file else PAGE
         self.send_response(200)
         self.send_header("Content-Type", "text/csv" if file else "text/html")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
+        if self.path == "/slow.bin":
+            self.wfile.write(body[:4])
+            self.wfile.flush()
+            time.sleep(3)
+            body = body[4:]
         self.wfile.write(body)
 
     def log_message(self, *args):
@@ -45,15 +51,31 @@ async def download_checks(session, name, url):
     out = await ask(session, f"""page = browser(); page.goto({url!r})
 with page.expect_download(timeout=5000) as event:
     page.get_by_role('link', name='Report').click()
-log(event.value.suggested_filename, downloads)""")
+log(event.value.suggested_filename, downloads)
+assert event.value.path().read_text() == 'a,b\\n1,2\\n'""")
     assert out.split() == ["report.csv", str(folder)], out
     # A plain mouse click, with no Playwright call waiting for the file.
-    await ask(session, """box = page.get_by_role('link').bounding_box()
+    await ask(session, """box = page.get_by_role('link', name='Report').bounding_box()
 x, y = page.evaluate("[screenX + (outerWidth-innerWidth)/2, screenY + outerHeight-innerHeight]")
 pyautogui.click(x + box['x'] + 8, y + box['y'] + 8); time.sleep(1)""")
     out = await ask(session, "import os; log(sorted(os.listdir(downloads)))")
     assert out.strip() == "['report (1).csv', 'report.csv']", out
     assert (folder / "report.csv").read_bytes() == b"a,b\n1,2\n"
+    # A second client on the same desktop, and a file slower than the timeout.
+    async with client(release / "mcp/server.py", name) as other:
+        out = await ask(other, """page = browser()
+with page.expect_download(timeout=1500) as event:
+    page.get_by_role('link', name='Slow').click()
+log(event.value.path().stat().st_size)""")
+        assert out.strip() == "8", out
+        # Chrome finishes this one after its client has gone.
+        await ask(other, "page.get_by_role('link', name='Slow').click(); time.sleep(.5)")
+    for _ in range(40):
+        saved = sorted(path.name for path in folder.iterdir())
+        if "slow (1).bin" in saved:
+            break
+        await asyncio.sleep(.25)
+    assert saved == ["report (1).csv", "report.csv", "slow (1).bin", "slow.bin"], saved
 
 
 async def desktop_checks(a, b, url):
@@ -82,7 +104,7 @@ pyautogui.press('enter'); time.sleep(.5); log(ui(max_lines=5000))""")
     out = await ask(b, """paste_text('Zürich'); pyautogui.hotkey('ctrl', 's')
 deadline = time.monotonic() + 10
 while 'Save As' not in windows() and time.monotonic() < deadline: time.sleep(.05)""")
-    assert "The focused window is now" in out and "Save As" in out, out
+    assert "New or newly focused window:" in out and "Save As" in out, out
     out = await ask(b, "log(ui())")
     assert "Name:" in out, out
     ok("a dialog that takes the focus is reported and can be read at once")

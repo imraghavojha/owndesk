@@ -128,8 +128,6 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--display", type=os.fsencode, help="display to check after its runtime is gone")
     parser.add_argument("--reclaim", type=os.fsencode, help="check a display during allocation")
-    parser.add_argument("--scratch", type=Path, help="temporary directory to remove after the processes")
-    parser.add_argument("--downloads", type=Path, help="download directory to remove if it is empty")
     args = parser.parse_args()
     if args.reclaim is not None:
         if args.check or args.display or not DISPLAY.fullmatch(args.reclaim):
@@ -158,11 +156,13 @@ def main():
             sys.exit("Remaining desktop processes: " + ", ".join(remaining))
         time.sleep(0.05)
 
-    if args.scratch:
-        shutil.rmtree(args.scratch, ignore_errors=True)
-    if args.downloads:
+    if not args.check:
+        # The names match lib/common.sh. Keep downloads unless there are none.
+        scratch = Path(f"/tmp/owndesk-{args.token}")
+        if scratch.is_dir() and not scratch.is_symlink() and scratch.stat().st_uid == os.getuid():
+            shutil.rmtree(scratch, ignore_errors=True)
         with suppress(OSError):
-            args.downloads.rmdir()
+            (Path.home() / "Downloads/owndesk" / args.token).rmdir()
 
     # The X server can still be running at the start of ExecStopPost. Check
     # after sweeping the cgroup, while this unit still reserves the display.

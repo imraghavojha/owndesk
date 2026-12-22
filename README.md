@@ -45,7 +45,7 @@ export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to
 
 The installer compiles a small Rust stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
 
-Run the printed commands for Codex or Claude, or add the printed setting for OpenCode, and give agents the short [AGENTS.md](AGENTS.md). Start OpenCode with `owndesk-opencode`, or set its full path as the OpenCode binary in T3 Code. It gives each OpenCode process its own desktop. T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
+Run the printed commands for Codex or Claude, or add the printed setting for OpenCode, and give agents the short [AGENTS.md](AGENTS.md). Start OpenCode with `owndesk-opencode`, or set its full path as the OpenCode binary in T3 Code. It gives each OpenCode process its own desktop, so a thread whose OpenCode restarts also starts on a fresh desktop. T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
 
 ```sh
 T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scope -- codex
