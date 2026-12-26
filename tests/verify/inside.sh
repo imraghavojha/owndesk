@@ -40,6 +40,9 @@ select_release() {
     fi
     (cd "$source" && ./install.sh)
     release=$(realpath -e "$HOME/.local/lib/owndesk/current")
+    if [[ $1 == "$HOME/pre-upgrade" ]]; then
+        stat -c 'Legacy prefix mode=%a owner=%u' "$HOME/.local/lib/owndesk"
+    fi
     [[ ${release##*/} == "$(git -C "$source" rev-parse --short HEAD)" && -e $release/.complete ]]
     git -C "$source" diff --quiet HEAD -- AGENTS.md bin lib config mcp systemd
     git -C "$source" ls-files -z -- AGENTS.md bin lib config mcp systemd |

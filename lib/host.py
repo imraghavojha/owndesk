@@ -79,6 +79,13 @@ def config_home():
     return Path.home() / ".config"
 
 
+def probe_env(key):
+    # No client configuration, forwarded agents, tokens or private display values.
+    return dict(HOME=str(Path.home()), PATH="/usr/bin:/bin", LANG="C.UTF-8",
+                XDG_CONFIG_HOME=str(config_home()), XDG_RUNTIME_DIR=str(RUNTIME),
+                DBUS_SESSION_BUS_ADDRESS=f"unix:path={RUNTIME}/bus", AGENT_DESKTOP_ID=key, T3CODE_THREAD_ID=key)
+
+
 def capacity():
     # The allocator remains the authority, including override precedence and fallback.
     result = run(["bash", "--noprofile", "--norc", "-c", 'source "$1"; desktop_cap',

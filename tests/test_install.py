@@ -65,6 +65,24 @@ class Setup(unittest.TestCase):
             with self.assertRaises(Unsafe):
                 verify_legacy(path)
 
+    def test_legacy_prefix_allowance_is_narrow(self):
+        path = self.home / ".local/lib/owndesk"
+        path.mkdir(parents=True)
+        release = fixture_release(path, "78da6b0")
+        (path / "current").symlink_to(release.name)
+        path.chmod(0o770)
+        with self.assertRaises(Unsafe):
+            check_prefix(path, upgrade=True)
+        (release / ".complete").write_text("")
+        with self.assertRaises(Unsafe):
+            check_prefix(path)
+        self.assertEqual(check_prefix(path, upgrade=True), path)
+        args = argparse.Namespace(prefix=path, no_link=True, action="install", client=[])
+        app = Installation(args)
+        with patch("install.preflight"), patch.object(app, "idle"), self.assertRaises(Unsafe):
+            app.execute(False)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o770)  # unknown contents left alone
+
     def test_protect_other_installations_and_data(self):
         for path in (self.home, self.home / ".local/share/agent-desktop/data",
                      self.home / "Downloads", self.home / ".config/systemd/user"):

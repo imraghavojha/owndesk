@@ -57,6 +57,7 @@ userctl() {
                         CODEX_THREAD_ID="inner", CLAUDE_CODE_SESSION_ID="third",
                         WAYLAND_DISPLAY="unrelated", DISPLAY="localhost:10",
                         DBUS_SESSION_BUS_ADDRESS="unix:path=/unrelated")
+        self.sockets = {}
         self.inner = self.session("inner", 21)
         self.outer = self.session("outer", 22)
 
@@ -73,6 +74,7 @@ userctl() {
         for name in ("apps.sock", f"X{number}"):
             listener = socket.socket(socket.AF_UNIX)
             self.addCleanup(listener.close)
+            self.sockets[runtime / name] = listener
             listener.bind(str(runtime / name))
             listener.listen()
         return runtime
@@ -115,6 +117,18 @@ userctl() {
         (self.outer / "display").unlink()
         (self.outer / "display").symlink_to(self.inner / "display")
         self.cli_run("--", "true", ok=False)
+
+    def test_dead_socket_and_changed_reservation(self):
+        reservation = self.inner / "display-reservation"
+        reservation.write_text(":99\n")
+        self.assertFalse(ready(self.inner, self.inner))
+        reservation.write_text(":21\n")
+        self.assertTrue(ready(self.inner, self.inner))
+        endpoint = self.inner / "apps.sock"
+        self.sockets[endpoint].close()
+        self.assertTrue(endpoint.is_socket())
+        self.assertFalse(ready(self.inner, self.inner))
+        self.cli_run("--agent", "codex", "--", "true", ok=False)
 
     def test_scope_from_ssh(self):
         with patch.dict(os.environ, dict(self.env, PRIVATE_CANARY="not-forwarded"), clear=True), \

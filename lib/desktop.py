@@ -13,6 +13,19 @@ def owned(path, kind=stat.S_ISREG):
     return info
 
 
+def listening(paths):
+    # A socket inode can outlive its listener. Inspect only the kernel table,
+    # without opening an X client or waking a socket-activated app launcher.
+    with open("/proc/net/unix", "rb") as sockets:
+        for line in sockets:
+            fields = line.rstrip(b"\n").split(None, 7)
+            if len(fields) == 8 and fields[3:6] == [b"00010000", b"0001", b"01"]:
+                paths.discard(fields[7])
+                if not paths:
+                    return True
+    return False
+
+
 def ready(runtime, x11=Path("/tmp/.X11-unix")):
     try:
         if owned(runtime, stat.S_ISDIR).st_mode & 0o077:
@@ -24,15 +37,21 @@ def ready(runtime, x11=Path("/tmp/.X11-unix")):
         display, bus = (runtime / "display").read_text(encoding="ascii").splitlines()
         if not re.fullmatch(r":[2-9][0-9]", display):
             return False
-        owned(x11 / ("X" + display[1:]), stat.S_ISSOCK)
+        screen = x11 / ("X" + display[1:])
+        owned(screen, stat.S_ISSOCK)
+        reservation = runtime / "display-reservation"
+        if os.path.lexists(reservation):
+            if owned(reservation).st_size > 8 or reservation.read_text() != display + "\n":
+                return False
         match = re.fullmatch(r"unix:(path|abstract)=(/tmp/dbus-[a-zA-Z0-9]+),guid=[0-9a-f]{32}", bus)
         if not match:
             return False
+        address = match[2]
         if match[1] == "abstract":
-            with open("/proc/net/unix", encoding="ascii", errors="replace") as sockets:
-                return any(line.rstrip().endswith(" @" + match[2]) for line in sockets)
-        owned(Path(match[2]), stat.S_ISSOCK)
-        return True
+            address = "@" + address
+        else:
+            owned(Path(address), stat.S_ISSOCK)
+        return listening({os.fsencode(screen), os.fsencode(runtime / "apps.sock"), os.fsencode(address)})
     except (OSError, ValueError):
         return False
 

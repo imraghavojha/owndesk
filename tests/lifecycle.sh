@@ -389,7 +389,7 @@ CTL
 chmod +x "$fixture/manager/systemctl"
 export PATH=$fixture/manager:$PATH
 cp install.sh AGENTS.md "$fixture/"
-cp lib/{collect,host,install,register,releases}.py "$fixture/lib/"
+cp lib/{collect,host,install,mcp_probe,register,releases}.py "$fixture/lib/"
 # This host has a fixture user manager and a tiny build. Exercise preflight
 # separately against real system dependencies on the disposable runner.
 cat >> "$fixture/lib/host.py" <<'PREFLIGHT'
@@ -405,8 +405,21 @@ flock -nx "$fixture/agent-desktops.lock" true
 cd -- "$(dirname -- "$0")"
 if [[ -f $fixture/fail-build ]]; then exit 1; fi
 mkdir -p .venv/bin
-touch .venv/.runtime-ready server.py
-ln -s /usr/bin/true .venv/bin/python
+touch .venv/.runtime-ready
+cat > .venv/bin/python <<'PYTHON'
+#!/bin/bash
+if [[ ${2:-} != -c ]]; then exec /usr/bin/python3 "$@"; fi
+PYTHON
+chmod +x .venv/bin/python
+cat > server.py <<'SERVER'
+import json
+import sys
+for request in map(json.loads, sys.stdin):
+    if "id" in request:
+        assert request["method"] in ("initialize", "tools/list")
+        result = dict(capabilities=dict(tools={}), tools=[dict(name="python")])
+        print(json.dumps(dict(id=request["id"], result=result)), flush=True)
+SERVER
 cp /usr/bin/true owndesk-mcp
 if [[ -f $fixture/start-during-build ]]; then cp "$fixture/start-during-build" "$fixture/queued"; fi
 BUILD
