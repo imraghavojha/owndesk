@@ -144,7 +144,9 @@ def launch(*argv, wait=15):
     if (fast_session and argv and batch_thread == threading.get_ident()
             and not os.fsdecode(argv[0]).endswith(".desktop")):
         pid = launch_now(argv)
-        first_launch_input = True
+        first_launch_input = ("browser" if Path(os.fsdecode(argv[0])).name in {
+            "chrome", "chrome-temp", "google-chrome", "google-chrome-stable",
+            "chromium", "chromium-browser", "firefox"} else "application")
         if not wait:
             return
         # The system interpreter has Gio for startup-class fallback. Wait
@@ -572,7 +574,19 @@ def checked(result):
         raise RuntimeError(os.fsdecode(result.stderr).strip() or "Could not guard the private desktop.")
 
 
-def manager_confirms(runtime):
+def join_service(group, unit):
+    # Derive the sibling service from the authenticated manager, never
+    # from caller-supplied paths. A write of zero moves only this process.
+    if not group.startswith("0::/") or "\n" in group:
+        return False
+    parent = Path("/sys/fs/cgroup") / Path(group[4:]).parent
+    if parent.name != "agent-desktops.slice" or ".." in parent.parts:
+        return False
+    (parent / unit / "cgroup.procs").write_text("0\n")
+    return Path("/proc/self/cgroup").read_text().strip() == group.rsplit("/", 1)[0] + "/" + unit
+
+
+def manager_confirms(runtime, unit):
     """Query live state over the same systemd connection as the allocator."""
     import socket
     release = SERVER_DIR.parent.name
@@ -588,14 +602,16 @@ def manager_confirms(runtime):
                 return False
             conn.sendall(f"guard {bound_token}\n".encode())
             with conn.makefile("rb") as reply:
-                return reply.readline(32) == b"+active\n"
+                if reply.readline(32) != b"+active\n":
+                    return False
+            return initialized or join_service(group, unit)
     except OSError:
         return False
 
 
 def still_active():
     """Accept only a stable, active Openbox unit. Delegate transitions to _guard."""
-    if not (initialized and fast_session and bound_token and bound_thread
+    if not (fast_session and re.fullmatch(r"[0-9a-f]{12}", bound_token or "") and bound_thread
             and os.environ.get("T3CODE_THREAD_ID") == bound_thread
             and os.environ.get("AGENT_DESKTOP_TOKEN") == bound_token):
         return False
@@ -613,11 +629,15 @@ def still_active():
                 return False
             if (runtime / "display").read_text().splitlines() != [bound_display, bound_session_bus]:
                 return False
-            if not os.path.samestat(lease_path.stat(), os.fstat(active_lease().fileno())):
+            info = lease_path.stat()
+            if (f"{info.st_dev}:{info.st_ino}" != lease
+                    or not os.path.samestat(info, os.fstat(active_lease().fileno()))):
                 return False
-            if manager_confirms(manager):
+            if manager_confirms(manager, unit):
                 os.utime(active_lease().fileno(), None)
                 return True
+            if not initialized:
+                return False  # Only the CLI can do the initial migration without a manager.
             result = subprocess.run(
                 ["/usr/bin/systemctl", "--user", "show", "-p", "Id,ActiveState,Job", unit, handoff],
                 env={"XDG_RUNTIME_DIR": str(manager), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={manager}/bus"},
@@ -812,7 +832,9 @@ def settle_launch(shortcut):
     global first_launch_input
     if not first_launch_input:
         return
-    if shortcut:
+    # A page can report a focused field before the browser finishes
+    # transferring X input. Check the same foreground tree for text too.
+    if shortcut or first_launch_input == "browser":
         client = desktop_x11()
         target = desktop_clients(client)[2]
         time.sleep(.05)

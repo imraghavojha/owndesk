@@ -135,6 +135,13 @@ stop_desktop() {
     unlock_desktops
     while :; do
         wait_runtime stop
+        # A completed stop needs no invocation lookup. A restarted unit
+        # still requires the original InvocationID comparison below.
+        if [[ -S $pool_socket ]] && properties=$("$pool_client" --pool "$pool_socket" state "$token"); then
+            case $'\n'$properties$'\n' in
+                *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;;
+            esac
+        fi
         properties=$(userctl show -p ActiveState -p Job -p InvocationID "$unit")
         case $'\n'$properties$'\n' in
             *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;;

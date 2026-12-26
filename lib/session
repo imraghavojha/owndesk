@@ -157,7 +157,7 @@ start_session() {
     exec {display_lock}>&-
     set_desktop_env
     install -d -m 0700 -- "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$state" "$data"
-    touch -- "$XAUTHORITY"
+    : >> "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
     # Let glibc return temporary heap allocations after X initialization.
@@ -174,12 +174,16 @@ start_session() {
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Only the full desktop needs the XFCE profile and autostart filters.
     if [[ $session == openbox ]]; then
+        # X needs only its display and cookie. Join the two independent
+        # setup jobs before any private D-Bus or app inherits these paths.
+        wait "$launchers_pid"
+        wait "$defaults_pid"
+        set_desktop_env
         # Listen while X starts. No application is accepted by the CLI or
         # MCP until this service has published its checked display and lease.
         coproc LAUNCHER { managed_helper serve python3 -IS "$lib_dir/apps.py" serve --bind "$runtime" "$state" "${width}x${height}"; }
         apps_pid=$LAUNCHER_PID
         openbox_config
-        seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
         IFS= read -r -t 10 DBUS_SESSION_BUS_ADDRESS <&"${LAUNCHER[0]}" ||
             die "Private D-Bus did not start."
         export DBUS_SESSION_BUS_ADDRESS
@@ -246,7 +250,7 @@ start_session() {
     done
     (( attempt < 160 )) || die "$session did not become ready."
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
-    touch -- "$runtime/lease"
+    : > "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
 
     wait -n "$server_pid" "$session_pid" "$apps_pid"
@@ -429,7 +433,7 @@ case $1 in
             xfce) ;;
             openbox)
                 command -v openbox >/dev/null || die 'Install openbox or remove the OWNDESK_SESSION override.'
-                touch -- "$runtime/openbox"
+                : > "$runtime/openbox"
                 start_manager
                 ;;
             *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
@@ -446,11 +450,12 @@ case $1 in
             rm -rf -- "$scratch"
         fi
         mkdir -m 0700 -- "$scratch"
-        mkdir -p -- "$downloads"
-        install -d -m 0700 -- "$runtime/xdg"
-        wait "$launchers_pid"
-        wait "$defaults_pid"
-        set_desktop_env
+        mkdir -p -- "$downloads" "$runtime/xdg"
+        if [[ ${OWNDESK_SESSION:-xfce} != openbox ]]; then
+            wait "$launchers_pid"
+            wait "$defaults_pid"
+            set_desktop_env
+        fi
         # Only this launcher may announce readiness. Do not pass the notify
         # socket to private D-Bus or applications it activates.
         export DESKTOP_NOTIFY_SOCKET=${NOTIFY_SOCKET:?Missing systemd notification socket}

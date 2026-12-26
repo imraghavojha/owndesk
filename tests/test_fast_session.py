@@ -59,6 +59,13 @@ class StartupTests(unittest.TestCase):
         focus.focus = 0
         self.assertFalse(worker.focus_belongs_to(client, 35))
 
+    def test_browser_text_never_sent_after_focus_change(self):
+        with patch.object(worker, "first_launch_input", "browser"), patch.object(worker, "desktop_x11"), \
+                patch.object(worker, "desktop_clients", side_effect=[(None, None, 4), (None, None, 5)]), \
+                patch.object(worker, "send_keys") as send, self.assertRaisesRegex(RuntimeError, "Focus changed"):
+            worker.type_text("example")
+        send.assert_not_called()
+
     def test_pause_for_pastes(self):
         hotkey = Mock()
         gui = Mock(hotkey=hotkey, PAUSE=.005)
@@ -99,6 +106,31 @@ class WarmTests(unittest.TestCase):
                          f"Id=agent-desktop-handoff@{token}.service\nActiveState=inactive\nJob=\n").encode()
         self.manager = stack.enter_context(patch.object(worker.subprocess, "run"))
         self.manager.return_value = subprocess.CompletedProcess([], 0, self.response)
+
+    def test_first_guard_requires_migration_and_original_lease(self):
+        with patch.object(worker, "initialized", False), patch.object(worker, "manager_confirms") as confirm:
+            confirm.return_value = False
+            self.assertFalse(worker.still_active())
+            self.manager.assert_not_called()
+            confirm.return_value = True
+            self.assertTrue(worker.still_active())
+            confirm.assert_called_with(self.runtime.parent, "agent-desktop@0123456789ab.service")
+            with patch.object(worker, "lease", "0:0"):
+                self.assertFalse(worker.still_active())
+            self.assertEqual(confirm.call_count, 2)
+
+    def test_migration_only_targets_sibling_and_checks_result(self):
+        unit = "agent-desktop@0123456789ab.service"
+        parent = "0::/user.slice/agent-desktops.slice/"
+        with patch.object(Path, "write_text", autospec=True) as move, patch.object(Path, "read_text") as read:
+            self.assertFalse(worker.join_service("0::/app.slice/manager.service", unit))
+            move.assert_not_called()
+            read.return_value = parent + "unrelated.service"
+            self.assertFalse(worker.join_service(parent + "manager.service", unit))
+            read.return_value = parent + unit
+            self.assertTrue(worker.join_service(parent + "manager.service", unit))
+            move.assert_called_with(Path("/sys/fs/cgroup/user.slice/agent-desktops.slice") / unit / "cgroup.procs",
+                                    "0\n")
 
     def test_manager_changes(self):
         self.assertTrue(worker.still_active())
