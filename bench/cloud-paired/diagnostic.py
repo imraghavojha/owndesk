@@ -87,6 +87,15 @@ def verified_image(desk, color):
                 "screenshot-pixel")
 
 
+def foreground(desk):
+    """One post-idle read in the instrumented cohort. No focus or input requests."""
+    try:
+        title = desk.read("xdotool", "getactivewindow", "getwindowname").lower()
+        return dict(window=bool(title.strip()), chrome="chrome" in title, bench="bench" in title)
+    except Exception as exc:
+        return dict(error=type(exc).__name__)
+
+
 def trace(lab, cohort, restart, threads):
     start = now()
     scenario = PLAN["suite"] == "forensics"
@@ -137,6 +146,8 @@ def trace(lab, cohort, restart, threads):
                     time.sleep(8)
                     row["idle"] = dict(ms=milliseconds(t), cpu=spent(base))
                     row["settled"] = snapshot()
+                    if row["events"]:
+                        row["pre_key"] = list(pool.map(foreground, desks))
         row["checks"] = [assess(d, c, step) for d, c in zip(desks, COLORS)]
         require(all(check.get("exact") for check in row["checks"]), "wrong-field")
         for d, color in zip(desks, COLORS):
