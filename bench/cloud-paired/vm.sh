@@ -63,7 +63,7 @@ if [[ $candidate ]]; then
 fi
 
 # A common Ubuntu base. No OS installer, global user units, tailnet, agents,
-# credentials, sysctls or Chrome policies. Only the two test slices are capped.
+# credentials, sysctls or Chrome policies. Only the disposable account slices are capped.
 sources=/etc/apt/sources.list.d/ubuntu.sources
 if [[ ! -s $sources ]]; then sources=/etc/apt/sources.list; fi
 apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
@@ -180,12 +180,18 @@ for arm in $order; do
     fi
     if [[ $arm == own && $suite == forensics ]]; then
         as_lab bash -ec 'cd "$HOME"; /usr/bin/python3 -B lab/scope_probe.py plain' |
-            tee -a reports/host.jsonl
+            tee -a reports/host.jsonl || status=1
         as_lab bash -ec 'cd "$HOME"; systemd-run --user --scope --quiet -- /usr/bin/python3 -B lab/scope_probe.py scoped' |
-            tee -a reports/host.jsonl
+            tee -a reports/host.jsonl || status=1
     fi
-    sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" || status=1
-    if as_lab test -f "$home/results.jsonl"; then
+    if [[ $suite == placement ]]; then
+        "$lab/loopback.sh" "$arm" "$seed" || status=1
+    else
+        sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" || status=1
+    fi
+    if [[ $suite == placement ]]; then
+        [[ -s reports/$arm.jsonl ]] || status=1
+    elif as_lab test -f "$home/results.jsonl"; then
         as_lab cat "$home/results.jsonl" > "reports/$arm.jsonl"
     else
         status=1
