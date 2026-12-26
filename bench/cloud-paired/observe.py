@@ -83,7 +83,7 @@ def snapshot(group):
 
 
 def main(arm, seed):
-    assert os.getuid() == 0 and arm in ("t3", "own", "opt") and seed.isdecimal()
+    assert os.getuid() == 0 and arm in ("t3", "own", "opt", "rc3") and seed.isdecimal()
     account = pwd.getpwnam("lab" + arm)
     uid, home = account.pw_uid, account.pw_dir
     assert uid >= 1000 and home == "/home/lab" + arm

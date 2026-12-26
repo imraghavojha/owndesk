@@ -8,13 +8,14 @@ source /etc/os-release
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted || ${PAIRED_DISPOSABLE_VM:-} == yes ]]
 [[ -r /sys/fs/cgroup/cgroup.controllers ]]
 [[ $1 =~ ^[0-9]{1,9}$ ]]
-for account in labown labt3 labopt; do
+for account in labown labt3 labopt labrc3; do
     if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
         echo 'Start on a fresh VM.' >&2
         exit 1
     fi
 done
 [[ ! -e /tmp/t3os-spaces && ! -e /usr/local/lib/t3os && ! -e /etc/xdg/t3os ]]
+rc3=e34dc636a937afc60cfca2ed12c47369eeb73c3c
 own=78da6b070d661f483a5c88e9487ad74b8fea357c
 t3=808d72338a3f6459b57f8f6be5b9ac6f38ce233f
 git merge-base --is-ancestor "$own" HEAD
@@ -126,6 +127,7 @@ for arm in $order; do
     else
         revision=$own
         if [[ $arm == opt ]]; then revision=$candidate; fi
+        if [[ $arm == rc3 ]]; then revision=$rc3; fi
         as_lab tee "$home/source.bundle" < "$work/owndesk.bundle" >/dev/null
         as_lab git clone -q "$home/source.bundle" "$home/src"
         as_lab git -C "$home/src" checkout --detach -q "$revision"
@@ -147,6 +149,9 @@ for arm in $order; do
     home=/home/$account
     uid=$(id -u "$account")
     echo "Running $arm"
+    revision=$t3
+    if [[ $arm != t3 ]]; then revision=$(as_lab git -C "$home/src" rev-parse HEAD); fi
+    jq -nc --arg arm "$arm" --arg rev "$revision" '{event:"release",arm:$arm,sha:$rev}' >> reports/host.jsonl
     [[ $(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1) == "$digest" ]]
     if [[ $arm == t3 ]]; then
         as_lab systemd-run --user --quiet --wait --collect --pipe -- /bin/bash -ec \
