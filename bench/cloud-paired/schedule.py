@@ -1,0 +1,22 @@
+"""Block on disposable VM. Balance position by permuting all orders within a block."""
+import itertools
+import json
+from pathlib import Path
+import random
+import sys
+
+PLAN = json.loads(Path(__file__).with_name("plan.json").read_text())
+
+
+def order(seed, plan=PLAN):
+    if plan["suite"] == "diagnostic":
+        return ["own"]
+    arms = ("own", "t3", "opt") if plan.get("candidate") else ("own", "t3")
+    perms = list(itertools.permutations(arms))
+    block, slot = divmod(plan["seeds"].index(seed), len(perms))
+    random.Random(plan["seeds"][0] + block).shuffle(perms)
+    return perms[slot]
+
+
+if __name__ == "__main__":
+    print(*order(int(sys.argv[1])))

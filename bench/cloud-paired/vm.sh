@@ -5,7 +5,7 @@ cd -- "$(dirname -- "$0")/../.."
 source /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 24.04 && $UID != 0 && $(cat /proc/1/comm) == systemd ]]
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted || ${PAIRED_DISPOSABLE_VM:-} == yes ]]
-[[ -s /sys/fs/cgroup/cgroup.controllers || -r /sys/fs/cgroup/cgroup.controllers ]]
+[[ -r /sys/fs/cgroup/cgroup.controllers ]]
 [[ $1 =~ ^[0-9]{1,9}$ ]]
 for account in labown labt3 labopt; do
     if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
@@ -34,3 +34,135 @@ systemd-run --version
 systemd-run --help | grep expand-environment
 ls -l /usr/bin/google-chrome*
 df -h .
+
+lab=$PWD/bench/cloud-paired
+suite=$(jq -er .suite "$lab/plan.json")
+[[ $suite != preflight ]] || exit 0
+seed=$1
+candidate=$(jq -r '.candidate // empty' "$lab/plan.json")
+if [[ $candidate ]]; then
+    [[ $candidate =~ ^[0-9a-f]{40}$ ]]
+    git merge-base --is-ancestor "$candidate" HEAD
+fi
+
+# A common Ubuntu base. No OS installer, global user units, tailnet, agents,
+# credentials, sysctls or Chrome policies. Only the two test slices are capped.
+sources=/etc/apt/sources.list.d/ubuntu.sources
+if [[ ! -s $sources ]]; then sources=/etc/apt/sources.list; fi
+apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
+"${apt[@]}" update -qq
+"${apt[@]}" install -y -qq --no-install-recommends \
+    cargo rustc dbus-user-session dbus-daemon dbus-x11 libglib2.0-bin at-spi2-core \
+    xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar dconf-cli \
+    tigervnc-standalone-server tigervnc-tools xauth xclip x11-xserver-utils scrot \
+    xdotool wmctrl x11-utils imagemagick mousepad iproute2 fonts-noto-cjk fonts-noto-color-emoji \
+    python3-venv python3-pip python3-tk python3-dbus python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 \
+    openbox tint2 feh xterm python3-pyatspi python3-pil fonts-noto-core fonts-noto-mono \
+    fonts-liberation2 fonts-dejavu-core fonts-dejavu-mono
+[[ $(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1) == "$digest" ]]
+dpkg-query -W -f='${Package}=${Version}\n' systemd python3 tigervnc-standalone-server openbox tint2 \
+    xfce4-session xfwm4 xdotool google-chrome-stable mousepad | jq -Rsc '{event:"versions",packages:split("\n")[:-1]}' | tee -a reports/host.jsonl
+
+# Only the paths the official space daemon, panel and Chrome wrapper reference
+# lexically. Do not replace an existing installation.
+root=$work/t3os/stick/root
+[[ ! -e /usr/local/bin/t3os-space && ! -e /usr/local/bin/google-chrome ]]
+for path in etc/xdg/t3os usr/local/lib/t3os/{desktop_mcp.py,panel,release} \
+        usr/local/bin/{t3os-space,google-chrome} usr/local/share/{t3os,fonts/t3os,themes/t3os}; do
+    [[ ! -e /$path ]]
+    sudo mkdir -p "/$(dirname "$path")"
+    sudo cp -R "$root/$path" "/$path"
+    sudo chmod -R u=rwX,go=rX "/$path"
+    diff -qr "$root/$path" "/$path"
+done
+# Use upstream's own Openbox transformation, without the rest of its setup.
+sed -n '/^sed -e /,/^  \/etc\/xdg\/openbox\/rc.xml /p' "$root/usr/local/sbin/t3os-desktop-setup" > "$work/openbox"
+# Last command redirects directly to /etc/xdg/t3os. Generate as the ordinary user.
+sed -i 's| >/etc/xdg/t3os/openbox-rc.xml||' "$work/openbox"
+bash -e "$work/openbox" > "$work/openbox-rc.xml"
+grep -q '<name>t3os</name>' "$work/openbox-rc.xml"
+sudo install -m644 "$work/openbox-rc.xml" /etc/xdg/t3os/
+command -v Xvnc vncpasswd
+[[ ! -e /dev/dri/renderD128 ]] || { echo 'Requires software-rendering VM'; exit 1; }
+
+git bundle create "$work/owndesk.bundle" HEAD
+order=$(python3 "$lab/schedule.py" "$seed")
+echo "Seed $seed, sequence $order"
+echo "$order" | jq -Rc '{event:"order",arms:split(" ")}' >> reports/host.jsonl
+as_lab() {
+    (cd / && sudo -u "$account" env -i HOME="$home" USER="$account" LOGNAME="$account" LANG=C.UTF-8 \
+        PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" XDG_RUNTIME_DIR="/run/user/$uid" \
+        XDG_CONFIG_HOME="$home/.config" XDG_CACHE_HOME="$home/.cache" XDG_DATA_HOME="$home/.local/share" \
+        XDG_STATE_HOME="$home/.local/state" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" "$@")
+}
+
+# Complete provisioning before any timed trial.
+for arm in $order; do
+    account=lab$arm
+    home=/home/$account
+    sudo useradd -m -s /bin/bash "$account"
+    uid=$(id -u "$account")
+    sudo systemctl start "user@$uid.service"
+    as_lab mkdir -p "$home"/{.config/systemd/user,.local/bin,Downloads,lab}
+    as_lab systemctl --user import-environment PATH XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME LANG
+    git archive HEAD:bench/cloud-paired -- '*.py' plan.json | as_lab tar -C "$home/lab" -x
+    if [[ $arm == t3 ]]; then
+        as_lab mkdir -p "$home/.config/t3os"
+        # A random one-VM VNC secret is created and consumed privately.
+        as_lab bash -c 'umask 077; openssl rand -hex 4 | vncpasswd -f > "$HOME/.config/t3os/vncpasswd"'
+        tar -C "$root/etc" -cf - gtk-3.0/settings.ini gtk-4.0/settings.ini \
+            systemd/user/t3os-{display,panel,wm,spaced}.service systemd/user/t3os-space-.slice.d | \
+            as_lab tar -xf - -C "$home/.config"
+        as_lab gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+        if ! command -v magick >/dev/null; then
+            # Noble packages ImageMagick 6. Only the main wallpaper uses the new command name.
+            as_lab ln -s /usr/bin/convert "$home/.local/bin/magick"
+        fi
+        as_lab systemctl --user daemon-reload
+    else
+        revision=$own
+        if [[ $arm == opt ]]; then revision=$candidate; fi
+        as_lab tee "$home/source.bundle" < "$work/owndesk.bundle" >/dev/null
+        as_lab git clone -q "$home/source.bundle" "$home/src"
+        as_lab git -C "$home/src" checkout --detach -q "$revision"
+        [[ $(as_lab git -C "$home/src" rev-parse HEAD) == "$revision" ]]
+        as_lab bash -c 'cd "$HOME/src" && ./install.sh'
+        as_lab systemctl --user is-active agent-desktop-reaper.timer
+        as_lab bash -ec 'cd "$HOME/src"
+        for file in bin/agent-desktop lib/* mcp/{front.rs,server.py,worker.py,tool.json}; do
+            cmp "$file" "$HOME/.local/lib/owndesk/current/$file"
+        done'
+    fi
+    sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200% \
+        MemoryMax=6G MemorySwapMax=0 IPAddressDeny=any IPAddressAllow=localhost
+done
+
+status=0
+for arm in $order; do
+    account=lab$arm
+    home=/home/$account
+    uid=$(id -u "$account")
+    echo "Running $arm"
+    [[ $(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1) == "$digest" ]]
+    if [[ $arm == t3 ]]; then
+        as_lab systemctl --user start t3os-{display,wm,panel,spaced}
+        for i in {1..100}; do
+            [[ -S /tmp/t3os-spaces/ctl.sock ]] && as_lab t3os-space list && break
+            sleep .1
+        done
+        as_lab systemctl --user is-active t3os-{display,wm,panel,spaced}
+    fi
+    sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" || status=1
+    if as_lab test -f "$home/results.jsonl"; then
+        as_lab cat "$home/results.jsonl" > "reports/$arm.jsonl"
+    else
+        status=1
+    fi
+    if [[ $arm == t3 ]]; then
+        as_lab systemctl --user stop t3os-{spaced,panel,wm,display}
+    fi
+    # Stop only the dedicated account we created on this disposable VM.
+    sudo systemctl stop "user@$uid.service"
+done
+sha256sum reports/*.jsonl
+exit "$status"
