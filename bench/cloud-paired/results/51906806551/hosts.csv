@@ -1,0 +1,7 @@
+seed,job,status,order,cpu,cpus,kernel,image,chrome,chrome_sha256
+17201,160482709532,failure,t3 own box, AMD EPYC 7763 64-Core Processor,"0,2",7.0.0-1020-azure,20261129.29.1,Google Chrome 158.0.8127.88 ,4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998
+17202,160482709565,failure,own t3 box, AMD EPYC 9V74 80-Core Processor,"0,2",7.0.0-1020-azure,20261129.29.1,Google Chrome 158.0.8127.88 ,4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998
+17203,160482709481,failure,own box t3, AMD EPYC 9V74 80-Core Processor,"0,2",7.0.0-1020-azure,20261129.29.1,Google Chrome 158.0.8127.88 ,4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998
+17204,160482709496,failure,box own t3, INTEL(R) XEON(R) PLATINUM 8573C,"0,2",7.0.0-1020-azure,20261129.29.1,Google Chrome 158.0.8127.88 ,4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998
+17205,160482709519,failure,box t3 own, Intel(R) Xeon(R) 6973P-C,"0,2",7.0.0-1020-azure,20261129.29.1,Google Chrome 158.0.8127.88 ,4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998
+17206,160482709592,failure,t3 box own, Intel(R) Xeon(R) 6975P-C,"0,1",7.0.0-1018-aws,20261129.29.1,Google Chrome 158.0.8127.88 ,4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998
