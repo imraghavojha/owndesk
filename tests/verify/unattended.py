@@ -233,7 +233,8 @@ def observe():
                 started = time.monotonic()
                 result = check("monitor", "--json", *(["--ssh", HOST] if remote else []))
                 samples.append((time.monotonic() - started) * 1000)
-                assert result["queue"]["capacity"] == result["queue"]["waiting"] == 1
+                assert result["queue"]["capacity"] == 1
+                assert result["queue"]["waiting"] == 1
                 row, = result["desktops"]
                 assert row["ready"] and row["lease_age_s"] is not None and row["memory_mib"] > 0
                 assert result["resources"]["pool_memory_mib"] > 0 and lease.stat().st_mtime_ns == stamp
