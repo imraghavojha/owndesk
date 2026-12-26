@@ -101,6 +101,25 @@ userctl() {
         self.assertEqual(env["XAUTHORITY"], str(self.inner / "Xauthority"))
         self.assertNotIn("WAYLAND_DISPLAY", env)
         self.assertNotIn(str(self.outer), json.dumps(env))
+        self.assertFalse(any(key.startswith("AGENT_DESKTOP_EXPECTED_") for key in env))
+
+    def test_no_new_or_linked_state_on_attachment(self):
+        state = self.home / ".local/state/agent-desktop"
+        before = set(state.iterdir())
+        self.cli_run("--id", "unused", "--", "true", ok=False)
+        self.assertEqual(set(state.iterdir()), before)
+        (state / self.inner.name[-12:] / "input.lock").symlink_to(self.project / "WRONG")
+        self.cli_run("--agent", "codex", "--", "true", ok=False)
+        self.assertFalse((self.project / "WRONG").exists())
+
+    def test_fresh_client_discards_stale_agent_ids(self):
+        with patch.dict(os.environ, self.env, clear=True), patch.object(launch, "delegated", return_value=True), \
+                patch.object(os, "execvpe") as execute:
+            launch.main("scope", ["--new", "--", "client"])
+        _, _, env = execute.call_args.args
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
+        self.assertNotIn("CODEX_THREAD_ID", env)
+        self.assertNotEqual(env["T3CODE_THREAD_ID"], "outer")
 
     def test_stale_incomplete_and_takeover(self):
         for extra in (dict(AGENT_DESKTOP_ID="wrong"), dict(T3CODE_THREAD_ID="owndesk-login"),

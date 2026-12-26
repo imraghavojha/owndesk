@@ -40,7 +40,12 @@ def identity(args, env):
 
 
 def delegated():
-    return f"/user@{os.getuid()}.service/" in Path("/proc/self/cgroup").read_text()
+    try:
+        cgroups = Path("/proc/self/cgroup").read_text()
+    except (OSError, UnicodeError):
+        return False
+    return any(line.startswith("0::") and f"/user@{os.getuid()}.service/" in line
+               for line in cgroups.splitlines())
 
 
 def clean(env):
@@ -71,21 +76,22 @@ def main(mode, argv):
         os.execvpe(argv[0], argv, env)
 
     parser = argparse.ArgumentParser(prog=f"agent-desktop {mode}", allow_abbrev=False)
-    parser.add_argument("--cwd", type=Path)
+    parser.add_argument("--cwd", type=Path, help="project directory (default: current working directory)")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--agent", choices=IDS)
     choice.add_argument("--id")
-    choice.add_argument("--new", action="store_true")
-    parser.add_argument("command", nargs=argparse.REMAINDER)
+    if mode != "shell":
+        choice.add_argument("--new", action="store_true", help="allocate a fresh session identity")
+    if mode != "mcp":
+        parser.add_argument("command", nargs=argparse.REMAINDER, help="-- COMMAND [ARGS...]")
+    parser.set_defaults(new=False, command=[])
     args = parser.parse_args(argv)
     command = args.command
     if command[:1] == ["--"]:
         command = command[1:]
     if mode == "mcp":
-        if command:
-            parser.error("mcp takes no command")
         command = [str(ROOT / "mcp/.venv/bin/python"), "-Bu", str(ROOT / "mcp/server.py")]
-    elif not command or (mode == "shell" and args.new):
+    elif not command:
         parser.error("supply an existing session and -- COMMAND [ARG ...]")
     env = dict(os.environ)
     key = identity(args, env)
@@ -95,6 +101,9 @@ def main(mode, argv):
     display = env.get("DISPLAY")
     bus = env.get("DBUS_SESSION_BUS_ADDRESS")
     clean(env)
+    if args.new:
+        for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID"):
+            env.pop(name, None)
     if args.cwd:
         os.chdir(args.cwd)
     env.update(T3CODE_THREAD_ID=key, PWD=os.getcwd())
