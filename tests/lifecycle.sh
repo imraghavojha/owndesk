@@ -540,6 +540,11 @@ status=0
 [[ $status == 1 && $(<"$fixture/login.err") == *'again when one is free.'* ]]
 disconnect
 echo 'PASS a full pool of connected desktops stays busy'
+# They are idle and now disconnected. A real start could evict either one.
+if AGENT_DESKTOP_ID=owndesk-smoke-0123456789abcdef0123456789abcdef "$cli" start 2>/dev/null; then exit 1; fi
+running one
+running two
+echo 'PASS synthetic checks cannot evict an idle desktop'
 
 # A queued start takes the slot when one of them leaves.
 pool one=1 two=1

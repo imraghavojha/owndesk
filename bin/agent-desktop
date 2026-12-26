@@ -26,6 +26,8 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Observe queue, leases, readiness, resources and recent failures
   network [--dns NAME] [--ssh HOST] [--tailscale] [--json]
                          Probe connectivity with bounded retries and no automatic repairs
+  smoke [--json] [--prefix DIR]
+                         Exercise one fresh unseeded desktop and MCP call, then stop and clean up
   doctor [--json|--report] [--client NAME] [--prefix DIR]
                          Check dependencies, disk, systemd and MCP without starting a desktop
   scope [--new | --id ID | --agent t3|codex|claude] [--cwd DIR] -- COMMAND [ARGS...]
@@ -233,6 +235,9 @@ lock_desktop_slot() {
         fi
         if (( ${#occupied[@]} < cap )); then return; fi
         unlock_desktops
+        if [[ $thread_id =~ ^owndesk-smoke-[0-9a-f]{32}$ ]]; then
+            die 'No free slot for a synthetic smoke check.'
+        fi
         # Without the allocation lock, try to free a slot from a desktop no session uses.
         if "$lib_dir/session" _evict "$token"; then continue; fi
         if [[ -z $wait_seconds ]]; then
@@ -358,6 +363,7 @@ case $verb in
     gc) shift; exec /usr/bin/python3 -IBS "$lib_dir/collect.py" "$@" ;;
     monitor) shift; exec /usr/bin/python3 -IBS "$lib_dir/monitor.py" "$@" ;;
     network) shift; exec /usr/bin/python3 -IBS "$lib_dir/network.py" "$@" ;;
+    smoke) shift; exec /usr/bin/python3 -IBS "$lib_dir/smoke.py" "$@" ;;
     doctor) shift; exec /usr/bin/python3 -IBS "$lib_dir/doctor.py" "$@" ;;
     scope|mcp|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
