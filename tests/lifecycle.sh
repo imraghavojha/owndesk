@@ -360,16 +360,45 @@ set -eu
 [[ $1 == --user ]]
 shift
 source "$fixture/lib/common.sh"
+if [[ ${!#} == agent-desktop-reaper.timer ]]; then
+    case $1 in
+        is-active)
+            if [[ -s $fixture/timer && $(<"$fixture/timer") == enable ]]; then echo active; exit 0; fi
+            exit 3 ;;
+        is-enabled)
+            [[ -L $XDG_CONFIG_HOME/systemd/user/timers.target.wants/agent-desktop-reaper.timer ]]
+            echo enabled; exit 0 ;;
+        show)
+            if [[ -e $fixture/fail-verify ]]; then rm "$fixture/fail-verify"; exit 1; fi
+            echo "$XDG_CONFIG_HOME/systemd/user/agent-desktop-reaper.timer"; exit 0 ;;
+        start) echo enable > "$fixture/timer"; exit 0 ;;
+        stop) echo disable > "$fixture/timer"; exit 0 ;;
+    esac
+fi
 userctl "$@"
 CTL
 chmod +x "$fixture/manager/systemctl"
 export PATH=$fixture/manager:$PATH
 cp install.sh AGENTS.md "$fixture/"
+cp lib/{collect,host,install,register,releases}.py "$fixture/lib/"
+# This host has a fixture user manager and a tiny build. Exercise preflight
+# separately against real system dependencies on the disposable runner.
+cat >> "$fixture/lib/host.py" <<'PREFLIGHT'
+
+def preflight(report, prefix, **kwargs):
+    report.check("fixture.prerequisite", not (prefix.parent / "missing-dep").exists(), "missing")
+PREFLIGHT
 cp -r config systemd "$fixture/"
 cat > "$fixture/mcp/build-venv.sh" <<'BUILD'
 #!/usr/bin/env bash
 set -eu
 flock -nx "$fixture/agent-desktops.lock" true
+cd -- "$(dirname -- "$0")"
+if [[ -f $fixture/fail-build ]]; then exit 1; fi
+mkdir -p .venv/bin
+touch .venv/.runtime-ready server.py
+ln -s /usr/bin/true .venv/bin/python
+cp /usr/bin/true owndesk-mcp
 if [[ -f $fixture/start-during-build ]]; then cp "$fixture/start-during-build" "$fixture/queued"; fi
 BUILD
 chmod +x "$fixture/mcp/build-venv.sh"
@@ -379,9 +408,21 @@ commit=(git -C "$fixture" -c user.name=Fixture -c user.email=fixture@example.org
 "${commit[@]}" first
 installer=("$fixture/install.sh" --prefix "$prefix")
 rm -- "$unit"
+"${installer[@]}" --dry-run --client none >/dev/null
+[[ ! -e $prefix && ! -e $fixture/timer ]]
+touch "$fixture/missing-dep"
+if "${installer[@]}" >/dev/null 2>&1; then exit 1; fi
+[[ ! -e $prefix && ! -e $fixture/timer ]]
+rm "$fixture/missing-dep"
 first=$("${installer[@]}")
 [[ $first -ef $prefix/current && $(<"$fixture/timer") == enable ]]
+"${installer[@]}" --verify >/dev/null
+[[ $("${installer[@]}") == "$first" && ! -L $prefix/rollback ]]
 "${commit[@]}" second --allow-empty
+touch "$fixture/fail-build"
+if "${installer[@]}" >/dev/null 2>&1; then exit 1; fi
+[[ $first -ef $prefix/current && ! -L $prefix/rollback ]]
+rm "$fixture/fail-build"
 
 refused() {
     local status=0 message
@@ -397,8 +438,23 @@ done
 echo "$cold" > "$fixture/start-during-build"
 refused
 rm -- "$fixture/start-during-build" "$fixture/queued"
+touch "$fixture/fail-verify"
+if "${installer[@]}" >/dev/null 2>&1; then exit 1; fi
+[[ $first -ef $prefix/current && ! -L $prefix/rollback && $(<"$fixture/timer") == enable ]]
 second=$("${installer[@]}")
-[[ $first != "$second" && $second -ef $prefix/current ]]
+[[ $first != "$second" && $second -ef $prefix/current && $first -ef $prefix/rollback ]]
+"${installer[@]}" --rollback --dry-run >/dev/null
+[[ $second -ef $prefix/current ]]
+"${installer[@]}" --rollback >/dev/null
+[[ $first -ef $prefix/current && $second -ef $prefix/rollback ]]
+"${installer[@]}" --verify >/dev/null
+echo changed >> "$second/lib/common.sh"
+if "${installer[@]}" --rollback >/dev/null 2>&1; then exit 1; fi
+[[ $first -ef $prefix/current && $second -ef $prefix/rollback ]]
+cp "$fixture/lib/common.sh" "$second/lib/common.sh"
+"${installer[@]}" --rollback >/dev/null
+[[ $second -ef $prefix/current ]]
+echo 'PASS install plan, failed build, activation recovery, verified rollback and tamper refusal'
 echo 'PASS the installer builds outside the pool lock and refuses a start queued before selection'
 
 mkdir -p "$prefix/decaf" "$fixture/unrelated" "$fixture/data/$healthy"

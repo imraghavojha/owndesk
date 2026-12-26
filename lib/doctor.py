@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from host import (CLIENTS, DEFAULT_PREFIX, ROOT, TIMER, UNITS, Report, capacity, config_home,
                   ctl, preflight, run)
 from launch import delegated
+from releases import Unsafe, selector, verify
 
 
 def same_file(path, target):
@@ -26,9 +27,15 @@ def diagnose(prefix, clients):
     report.check("pool.capacity", valid, "Set MAX_DESKTOPS to a number from 1 to 8.", detail=cap)
     current = prefix / "current"
     unit_dir = config_home() / "systemd/user"
-    report.check("release.current", current.is_symlink() and (current / ".complete").is_file()
-                 and os.access(current / "bin/agent-desktop", os.X_OK),
-                 "Verify the selected release or reinstall from a trusted checkout.")
+    valid_release = False
+    try:
+        selected = selector(prefix, "current", required=True)
+        verify(selected)
+        valid_release = True
+    except (Unsafe, OSError, RecursionError):
+        pass
+    report.check("release.current", valid_release,
+                 "Verify the selected release manifest or install a fresh revision.")
     report.check("systemd.units", all(same_file(unit_dir / unit, current / "systemd" / unit)
                                       for unit in UNITS), "Repair the managed unit links with install.sh.")
     active = ctl("is-active", TIMER)
@@ -40,8 +47,9 @@ def diagnose(prefix, clients):
     report.check("mcp.supervisor", os.access(mcp / "owndesk-mcp", os.X_OK) and (mcp / "server.py").is_file(),
                  "Rebuild the locked MCP supervisor with install.sh.")
     # No worker import, display connection, browser or conversation.
-    imports = run([mcp / ".venv/bin/python", "-IB", "-c", "import tkinter, PIL, Xlib, playwright"])
-    report.check("mcp.python", not imports.code and (mcp / ".venv/.runtime-ready").is_file(),
+    imports = valid_release and run([selected / "mcp/.venv/bin/python", "-IB", "-c",
+                                     "import tkinter, PIL, Xlib, playwright"]).code == 0
+    report.check("mcp.python", imports and (mcp / ".venv/.runtime-ready").is_file(),
                  "Rebuild the Python environment with matching Tk and pinned packages.")
     return report
 
