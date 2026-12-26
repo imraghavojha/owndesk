@@ -109,7 +109,7 @@ def replace_link(path, target):
 
 class Installation:
     def __init__(self, args):
-        self.prefix = check_prefix(args.prefix)
+        self.prefix = check_prefix(args.prefix, upgrade=args.action == "install")
         self.runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or RUNTIME)
         self.link = not args.no_link
         self.action = args.action
@@ -228,6 +228,8 @@ class Installation:
             print("Clients", ", ".join(self.clients) or "none", "(print instructions only)")
             if build_needed:
                 print("Would build locked Cargo and pinned Python dependencies.")
+            if self.prefix.exists() and self.prefix.stat().st_mode & 0o022:
+                print("Would restrict the verified legacy OwnDesk prefix to its owner.")
         if self.action != "uninstall":
             report = Report("preflight")
             preflight(report, self.prefix, build=build_needed, runtime=self.runtime, clients=self.clients, link=self.link)
@@ -250,10 +252,22 @@ class Installation:
             return
         if self.action == "install":
             self.prefix.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with locked(self.prefix, wait=10):
+        with locked(self.prefix, wait=10) as prefix_info:
             with allocation(self.runtime):
                 initial = self.inspect()
                 self.idle()
+            if prefix_info.st_mode & 0o022:
+                check_prefix(self.prefix, upgrade=self.action == "install")
+                verify_legacy(initial[0])
+                fd = os.open(self.prefix, os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    if not os.path.samestat(prefix_info, os.fstat(fd)):
+                        raise Unsafe("Installation changed during migration.")
+                    os.fchmod(fd, 0o700)
+                finally:
+                    os.close(fd)
+                check_prefix(self.prefix)
+                print("Restricted the verified legacy OwnDesk prefix to its owner.", file=sys.stderr)
             if self.action == "install" and initial[0] and initial[0] != self.target:
                 verify_code(initial[0])
             if self.target:

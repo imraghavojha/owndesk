@@ -20,7 +20,7 @@ class Unsafe(Exception):
     pass
 
 
-def check_prefix(path):
+def check_prefix(path, *, upgrade=False):
     path = Path(os.path.abspath(path))
     home = Path.home()
     if path.is_symlink() or not re.fullmatch(r"[a-zA-Z0-9_./ -]+", str(path)):
@@ -34,8 +34,15 @@ def check_prefix(path):
         raise Unsafe("Reserved install prefix.")
     if path.exists():
         info = path.stat()
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-            raise Unsafe("Use an owned installation directory without group or other write access.")
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+            raise Unsafe("Use an installation directory owned by the desktop account.")
+        if info.st_mode & 0o022:
+            # A default ACL can override the legacy installer's umask. Allow
+            # only the conventional prefix and only during migration. The
+            # installer must check the old source and privatize it under lock.
+            current = selector(path, "current") if upgrade and path == (home / ".local/lib/owndesk").resolve() else None
+            if current is None or (current / ".complete").stat().st_size != 0:
+                raise Unsafe("Use an installation directory without group or other write access.")
     return path
 
 
