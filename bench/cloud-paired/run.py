@@ -33,6 +33,26 @@ def activation(desk):
         return None
 
 
+def switcher_config(desk):
+    """Check the generated XML after the timed batch, before desktop stop."""
+    import hashlib
+    import xml.etree.ElementTree as ET
+    from pathlib import Path
+    from metrics import UID
+
+    if not desk or not desk.display:
+        return None
+    path = Path(f"/run/user/{UID}/agent-desktop-{token(desk.thread)}/openbox-rc.xml")
+    try:
+        data = path.read_bytes()
+        actions = [node for node in ET.fromstring(data).findall(".//{*}action")
+                   if node.get("name") in ("NextWindow", "PreviousWindow")]
+        return dict(sha256=hashlib.sha256(data).hexdigest(), actions=[node.get("name") for node in actions],
+                    noninteractive=[node.findtext("{*}interactive") == "no" for node in actions])
+    except (OSError, ET.ParseError) as exc:
+        return dict(probe_error=type(exc).__name__)
+
+
 class Lab:
     def __init__(self, arm, seed):
         self.arm, self.seed = arm, seed
@@ -119,6 +139,8 @@ class Lab:
                 stats["snapshot"] = snapshot()
                 if self.arm != "t3":
                     stats["activation_ms"] = [activation(d) for d in desks]
+                if self.arm == "box" and PLAN.get("noninteractive"):
+                    stats["switchers"] = [switcher_config(d) for d in desks]
                 if task in ("idle", "form"):
                     time.sleep(4)
                     base = counters()
