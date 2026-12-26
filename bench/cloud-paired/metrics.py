@@ -33,6 +33,7 @@ def limits(arm):
     quota, period = map(int, values["cpu.max"].split())
     require(quota == 2 * period and len(os.sched_getaffinity(0)) == 2, "cpu-limit")
     require(int(values["memory.max"]) == 6 << 30 and values["memory.swap.max"] == "0", "memory-limit")
+    values["delegated_scope"] = True
     return values
 
 

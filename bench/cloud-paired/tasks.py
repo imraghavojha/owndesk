@@ -2,7 +2,6 @@
 import os
 from pathlib import Path
 import signal
-import time
 
 from client import until
 from metrics import Failure, HOME, milliseconds, require
@@ -17,7 +16,7 @@ def setup(ticket, task):
         ticket.note = HOME / f"{ticket.tag}.txt"
         ticket.note.touch(exist_ok=False)
     if task == "unicode":
-        ticket.decoy = HOME / f"hold-{ticket.tag}.txt"
+        ticket.decoy = HOME / f"{ticket.tag}-hold.txt"
         ticket.decoy.write_text("do not change\n")
 
 

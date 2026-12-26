@@ -9,7 +9,7 @@ from tasks import TASKS
 OWN = "78da6b070d661f483a5c88e9487ad74b8fea357c"
 T3 = "808d72338a3f6459b57f8f6be5b9ac6f38ce233f"
 RC3 = "e34dc636a937afc60cfca2ed12c47369eeb73c3c"
-COLD = ("native", "form", "tools", "mixed", "unicode", "recovery", "visit")
+COLD = ("native", "form", "mixed", "unicode", "recovery", "visit")
 
 
 def verify(ok, reason):
@@ -135,6 +135,15 @@ def check_arm(arm, rows, seed, suite):
     return rows[0]["limits"]
 
 
+def expand_cpus(value):
+    # lscpu may say 0,1 while the kernel renders the same set as 0-1.
+    cpus = set()
+    for item in value.split(","):
+        first, _, last = item.partition("-")
+        cpus.update(range(int(first), int(last or first) + 1))
+    return cpus
+
+
 def paired(manifest, job, files, plan):
     from schedule import order
     seed = job["seed"]
@@ -150,6 +159,6 @@ def paired(manifest, job, files, plan):
         verify([(r["arm"], r["sha"]) for r in files["host"] if r["event"] == "release"] ==
                [(a, pins[a]) for a in arms], "installed revisions")
     limits = [check_arm(a, files[a], seed, host["suite"]) for a in arms]
-    verify(all(x == limits[0] and x["cpuset.cpus.effective"] == host["cpus"] for x in limits),
+    verify(all(x == limits[0] and expand_cpus(x["cpuset.cpus.effective"]) == expand_cpus(host["cpus"]) for x in limits),
            "unequal budgets")
     return arms

@@ -1,0 +1,97 @@
+"""Offline specification tests. Never counted as installed desktop work."""
+import ast
+import copy
+import itertools
+import json
+from pathlib import Path
+import unittest
+import urllib.request
+
+from audit import post_digest, regrade
+import diagnostic
+from schedule import order
+from site_fixture import Site, Ticket, digest
+
+
+class Tests(unittest.TestCase):
+    def test_balance(self):
+        for arms in (("own", "t3"), ("own", "t3", "opt")):
+            orders = sorted(itertools.permutations(arms))
+            for start in range(6):
+                seeds = list(range(start, start + len(orders)))
+                plan = dict(seeds=seeds, suite="test", candidate=("opt" in arms))
+                self.assertEqual(orders, sorted(order(i, plan) for i in seeds))
+
+    def test_historical_action(self):
+        # Load just the pure stimulus generators, without importing the SDK or the test client.
+        old = Path(__file__).resolve().parents[2] / "tests/verify/bench.py"
+        ns = {"rgb": lambda s: tuple(bytes.fromhex(s)), "quote": diagnostic.quote}
+        for node in ast.parse(old.read_text()).body:
+            if isinstance(node, ast.FunctionDef) and node.name in {"web", "marker", "first_code", "wait_for_color"}:
+                exec(ast.unparse(node), ns)
+        for color in diagnostic.COLORS:
+            self.assertEqual(ns["first_code"]("chrome", color, None), diagnostic.start_code(color, False))
+            for parity in (True, False):
+                self.assertEqual(ns["wait_for_color"](color, parity), diagnostic.ack_code(color, parity))
+
+    def test_order(self):
+        t = Ticket(17, "form", 1, 0)
+        with Site() as site:
+            try:
+                url = site.url(t, "form")
+                with urllib.request.urlopen(url, timeout=2) as page:
+                    self.assertIn(b"<form", page.read())
+                bad = urllib.request.Request(url.replace("/form", "/order"), data=b"item=wrong")
+                with self.assertRaises(urllib.error.HTTPError) as result:
+                    urllib.request.urlopen(bad, timeout=2)
+                self.assertEqual(result.exception.code, 422)
+                self.assertFalse(t.posts[0]["exact"])
+                self.assertFalse(t.downloads)
+            finally:
+                site.shutdown()
+
+    def test_forged_or_duplicate(self):
+        t = Ticket(17, "form", 1, 0)
+        payload = post_digest(dict(item=t.item, qty=t.qty, priority="yes"))
+        proof = dict(observed=digest(t.csv), expected=digest(t.csv), bytes=len(t.csv), count=1)
+        site = dict(hits=["form", "download"], ready=["form", "receipt"], downloads=1, first=["form"],
+                    wrong_profile=False, untrusted=0, posts=[dict(action="order", exact=True, sha256=payload)])
+        calls = [{"op": k} for k in ("initialize", "notifications/initialized", "tools/list", "python.private",
+                                     "python.web", "python.first", "python.submit", "python.download")]
+        base = dict(arm="own", seed=17, tag=t.tag, n=1, i=0, task="form", calls=calls, ok=True,
+                    admit_ms=0, screen_ms=1, connect_ms=.5, ready_ms=2, input_ms=3,
+                    elapsed_ms=4, finish_ms=4, site=site, download=proof)
+        regrade(base)
+        for key, value in (("site.downloads", 2), ("site.untrusted", 1), ("site.first", []),
+                           ("site.wrong_profile", True), ("site.posts", site["posts"] * 2),
+                           ("download.observed", digest(t.csv[:-1])), ("download.bytes", 0)):
+            changed = copy.deepcopy(base)
+            parent, name = key.split(".")
+            changed[parent][name] = value
+            with self.assertRaises(ValueError):
+                regrade(changed)
+
+    def test_visit_is_outcome_based(self):
+        for known in (True, False):
+            t = Ticket(17, "return", 4, 3)
+            self.assertEqual(t.accept("join", f"member={t.tag}".encode(), "")[0], 200)
+            cookie = t.tag if known else ""
+            _, page, _ = t.get("visit", cookie)
+            self.assertEqual(t.remembered, known)
+            self.assertIn("resume" if known else "identify", page)
+            self.assertNotIn("confirm", [p["action"] for p in t.posts])
+            data = ("" if known else f"member={t.tag}&") + f"qty={t.qty}"
+            self.assertEqual(t.accept("confirm", data.encode(), cookie)[0], 200)
+        t.get("visit", "another-profile")
+        self.assertTrue(t.wrong_profile)
+
+    def test_trusted_only(self):
+        t = Ticket(17, "form", 1, 0)
+        for flag in [False, True]:
+            t.accept("input", json.dumps(dict(stage="form", trusted=flag, value=t.item)).encode(), "")
+            self.assertEqual("form" in t.first, flag)
+        self.assertEqual(t.untrusted, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

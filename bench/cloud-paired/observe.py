@@ -37,6 +37,8 @@ def role(root):
             return "harness"
         if b"/playwright/driver/" in arg:
             return "playwright"
+    if name == "Xvnc" or args[0].split(b"/")[-1] in (b"Xtigervnc", b"Xvnc"):
+        return "Xtigervnc"
     if name in {"Xtigervnc", "openbox", "tint2", "xfwm4", "xfdesktop", "xfce4-panel",
                 "xfce4-session", "mousepad", "systemd", "dbus-daemon", "systemd-run"}:
         return name

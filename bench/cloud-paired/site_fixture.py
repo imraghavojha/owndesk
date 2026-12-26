@@ -29,6 +29,7 @@ class Ticket:
         self.posts = []
         self.first = set()
         self.downloads = 0
+        self.copies = []
         self.remembered = None
         self.wrong_profile = False
         self.untrusted = 0
@@ -37,11 +38,15 @@ class Ticket:
     def grade(self):
         with self.lock:
             return dict(ready=sorted(self.ready), hits=list(self.hits), posts=list(self.posts),
-                        first=sorted(self.first), downloads=self.downloads, remembered=self.remembered,
+                        first=sorted(self.first), copies=list(self.copies), downloads=self.downloads, remembered=self.remembered,
                         wrong_profile=self.wrong_profile, untrusted=self.untrusted)
 
     def accept(self, step, data, cookie):
         with self.lock:
+            if step == "copied":
+                received = json.loads(data)
+                self.copies.append({k: bool(received.get(k)) for k in ("trusted", "focused", "full")})
+                return 204, "", {}
             if step in ("ready", "input"):
                 event = json.loads(data)
                 stage = event["stage"]
@@ -128,6 +133,10 @@ class Ticket:
           }}
         }}
         if (box) box.addEventListener("input", e=>signal("input",{{trusted:e.isTrusted,value:box.value}}));
+        if (stage==="copy") addEventListener("copy",e=>signal("copied",{{
+          trusted:e.isTrusted, focused:document.hasFocus(),
+          full:box.selectionStart===0 && box.selectionEnd===box.value.length
+        }}));
         addEventListener("focus", ready, true);
         addEventListener("visibilitychange", ready);
         addEventListener("load", ready);
