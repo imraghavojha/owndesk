@@ -23,7 +23,11 @@ def link_services(destination, roots):
                 link.symlink_to(entry)
 
 
-if __name__ == "__main__":
+def prepare(destination):
     env = os.environ
-    link_services(Path(sys.argv[1]), (env["XDG_RUNTIME_DIR"], env["XDG_DATA_HOME"],
-                                     *env["XDG_DATA_DIRS"].split(":"), "/var/lib/snapd"))
+    roots = (env["XDG_RUNTIME_DIR"], env["XDG_DATA_HOME"], *env["XDG_DATA_DIRS"].split(":"), "/var/lib/snapd")
+    link_services(destination, roots)
+
+
+if __name__ == "__main__":
+    prepare(Path(sys.argv[1]))

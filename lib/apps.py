@@ -12,6 +12,24 @@ import sys
 import time
 
 
+def private_bus(runtime):
+    """Bring up the same filtered activation directory while X initializes."""
+    import runpy
+    lib = Path(__file__).resolve().parent
+    runpy.run_path(str(lib / "session-bus.py"))["prepare"](runtime / "dbus-services")
+    config = runtime / "session-bus.conf"
+    config.write_bytes((lib.parent / "config/session-bus.conf").read_bytes())
+    daemon = subprocess.Popen(["dbus-daemon", "--nofork", "--print-address=1", "--config-file=" + str(config)],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+    with daemon.stdout as out:
+        address = out.readline(256).decode("ascii").strip()
+    if not address.startswith("unix:") or daemon.poll() is not None:
+        raise RuntimeError("Private D-Bus startup failed.")
+    os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
+    print(address, flush=True)
+    return daemon
+
+
 class DesktopApps(socketserver.UnixStreamServer):
     def __init__(self, runtime, state, size, *, bind=False):
         self.state = state
@@ -20,7 +38,17 @@ class DesktopApps(socketserver.UnixStreamServer):
         self.apps = []
         self.log = (runtime / "apps.log").open("ab", buffering=0)
         self.runtime = runtime
+        self.bus = private_bus(runtime) if bind else None
         if bind:
+            # Reuse the listener interpreter for profile setup. Publish
+            # readiness only after the atomic preferences update completes.
+            import runpy
+            prefs = runpy.run_path(str(Path(__file__).with_name("chrome-preferences.py")))
+            profile = Path(os.environ["XDG_CONFIG_HOME"]).parent / "chrome"
+            try:
+                prefs["seed_preferences"](profile / "Default/Preferences", Path(os.environ["OWNDESK_DOWNLOADS"]))
+            except (OSError, ValueError, TypeError, AttributeError):
+                print("Could not seed Chrome preferences.", file=sys.stderr)
             super().__init__(str(runtime / "apps.sock"), AppRequest)
             (runtime / "apps.ready").touch()
             return
@@ -62,6 +90,8 @@ class DesktopApps(socketserver.UnixStreamServer):
         raise ValueError(f"Unknown application request {action}")
 
     def service_actions(self, *_signal):
+        if self.bus is not None and self.bus.poll() is not None:
+            raise SystemExit("Private D-Bus exited.")
         self.apps = [app for app in self.apps if app.poll() is None]
         # Keep its exit status for stop_recording to validate the file later.
         if self.recording:
@@ -269,6 +299,7 @@ def main():
                 # Reap apps on exit. The normal post-request pass also covers
                 # a child that exits before dispatch has appended its Popen.
                 signal.signal(signal.SIGCHLD, server.service_actions)
+                server.service_actions()
                 server.serve_forever(poll_interval=None)
         elif operation in {"open", "launch"}:
             worker = operation == "launch"

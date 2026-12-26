@@ -75,6 +75,8 @@ downloads = Path(os.environ.get("OWNDESK_DOWNLOADS", Path.home() / "Downloads"))
 fast_session = bool(lease and lease_path and (lease_path.parent / "openbox").is_file())
 bound_state = Path(os.environ["XDG_STATE_HOME"]) if fast_session else None
 batch_thread = None
+bound_thread = os.environ.get("T3CODE_THREAD_ID")
+bound_token = os.environ.get("AGENT_DESKTOP_TOKEN")
 playwright = chrome = page = None
 crashed_pages = WeakSet()
 owned = set()
@@ -550,14 +552,59 @@ def checked(result):
         raise RuntimeError(os.fsdecode(result.stderr).strip() or "Could not guard the private desktop.")
 
 
+def still_active():
+    """Accept only a stable, active Openbox unit. Delegate transitions to _guard."""
+    if not (initialized and fast_session and bound_token and bound_thread
+            and os.environ.get("T3CODE_THREAD_ID") == bound_thread
+            and os.environ.get("AGENT_DESKTOP_TOKEN") == bound_token):
+        return False
+    runtime = lease_path.parent
+    manager = runtime.parent
+    unit = f"agent-desktop@{bound_token}.service"
+    handoff = f"agent-desktop-handoff@{bound_token}.service"
+    # Match the CLI lock order. A busy lock, pending job, prior handoff
+    # or incomplete manager response takes the fully diagnostic path.
+    try:
+        with (bound_state / "input.lock").open("ab") as gate, (manager / "agent-desktops.lock").open("ab") as pool:
+            for handle in (gate, pool):
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if (runtime / "last-handoff").exists() or (bound_state / "thread-id").read_text() != bound_thread + "\n":
+                return False
+            if (runtime / "display").read_text().splitlines() != [bound_display, bound_session_bus]:
+                return False
+            if not os.path.samestat(lease_path.stat(), os.fstat(active_lease().fileno())):
+                return False
+            result = subprocess.run(
+                ["/usr/bin/systemctl", "--user", "show", "-p", "Id,ActiveState,Job", unit, handoff],
+                env={"XDG_RUNTIME_DIR": str(manager), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={manager}/bus"},
+                capture_output=True, timeout=5)
+            if result.returncode:
+                return False
+            parts = result.stdout.decode().strip().split("\n\n")
+            if len(parts) != 2:
+                return False
+            desktop, listener = [dict(line.split("=", 1) for line in part.splitlines()) for part in parts]
+            if desktop != {"Id": unit, "ActiveState": "active", "Job": ""}:
+                return False
+            if listener.get("ActiveState") not in ("inactive", "failed"):
+                return False
+            if listener.get("Id") != handoff or listener.get("Job") != "":
+                return False
+            os.utime(active_lease().fileno(), None)
+            return True
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
 def run_batch(code, send):
     global owned, batch_thread
     try:
         # The first guarded batch moves this worker into the desktop's cgroup.
-        result = desktop_command("_guard", *(() if initialized else (str(os.getpid()),)))
-        if result.returncode == 4:
-            return {"stale": True}
-        checked(result)
+        if not still_active():
+            result = desktop_command("_guard", *(() if initialized else (str(os.getpid()),)))
+            if result.returncode == 4:
+                return {"stale": True}
+            checked(result)
         send({"started": True})
         lease_file = active_lease()
         try:
@@ -693,12 +740,21 @@ def repeat_delay():
     return .15
 
 
+def paste_chord(names):
+    # Selection transfer is asynchronous. A following save must give the
+    # recipient time to request and consume the clipboard from its owner.
+    return tuple(str(n).lower() for n in names) in (
+        ("ctrl", "v"), ("ctrl", "shift", "v"), ("shift", "insert"))
+
+
 def key(*names):
     """Tap a shortcut, for example key("ctrl", "s"). No held modifiers."""
     if not names or not all(isinstance(name, str) and name for name in names):
         raise ValueError("Pass one or more nonempty key names.")
     if not fast_session or not send_keys([names]):
         namespace["pyautogui"].hotkey(*names)
+    elif paste_chord(names):
+        time.sleep(.075)
 
 
 def type_text(text):
@@ -775,6 +831,18 @@ def steady_typing(module):
     return write
 
 
+def paced_hotkey(module):
+    hotkey = module.hotkey
+
+    def tap(*names, **kwargs):
+        result = hotkey(*names, **kwargs)
+        if kwargs.get("_pause", True) and module.PAUSE and paste_chord(names):
+            time.sleep(max(0, .08 - module.PAUSE))
+        return result
+
+    return tap
+
+
 def input_modules():
     # Window lists and Playwright don't need Tk, MouseInfo or Pillow. Defer
     # the actual modules, including explicit imports and writable attributes.
@@ -802,6 +870,8 @@ def input_modules():
                 # within a batch. Keep a short, caller-adjustable pause. Slow
                 # controls can still use interval or set pyautogui.PAUSE.
                 module.PAUSE = 0.005 if fast_session else 0.04
+                if fast_session:
+                    module.hotkey = paced_hotkey(module)
                 module.write = module.typewrite = steady_typing(module)
 
     for name in ("pyscreeze", "pyautogui"):

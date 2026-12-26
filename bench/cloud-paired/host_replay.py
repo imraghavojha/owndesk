@@ -1,0 +1,95 @@
+"""Small serial acceptance check on the selected local installation. Never use account data."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "lib"))
+sys.path.insert(0, str(HERE))
+from client import CLI, ROOT, Desktop
+from metrics import milliseconds, now
+from schedule import PLAN
+from site_fixture import Site, Ticket
+from smoke import Synthetic, RUNTIME
+from tasks import file_grade, work
+
+EDITOR = """
+import sys, tkinter as tk
+from pathlib import Path
+root = tk.Tk()
+root.title(sys.argv[1])
+entry = tk.Text(root)
+entry.pack()
+entry.focus_set()
+def save(event):
+    Path(sys.argv[2]).write_text(entry.get("1.0", "end-1c"))
+    return "break"
+root.bind("<Control-s>", save)
+root.mainloop()
+"""
+
+
+def replay(task, seed, site):
+    test = Synthetic(Path.home(), RUNTIME)
+    if not test.linked(ROOT):
+        raise RuntimeError("Selected service is not linked.")
+    row = dict(task=task, seed=seed, release=ROOT.resolve().name, native_keys=PLAN["native_keys"], calls=[])
+    desk = Desktop("box", test.key, 1, row["calls"])
+    desk.env = test.env.copy()
+    ticket = Ticket(seed, task, 1, 0)
+    attempted = False
+    try:
+        test.reserve()
+        # Older installations lack the non-evicting smoke guard. Run alone.
+        result = subprocess.check_output([CLI, "list"], env=test.env, timeout=5)
+        if result.strip() not in (b"", b"No agent desktops running."):
+            raise RuntimeError("Run only on an empty desktop pool.")
+        attempted = True
+        t = now()
+        desk.start()
+        desk.screen()
+        row["screen_ms"] = milliseconds(t)
+        if task == "form":
+            work(desk, ticket, row, site, t)
+            csv = test.downloads / f"{ticket.tag}.csv"
+            if not csv.is_symlink() and csv.read_bytes() == ticket.csv:
+                csv.unlink()
+        else:
+            path = test.state / "note.txt"
+            argv = ["/usr/bin/python3", "-IB", "-c", EDITOR, ticket.tag, str(path)]
+            desk.python(f"launch(*{argv!r}, wait=0)", "editor")
+            desk.focus(ticket.tag)
+            row["ready_ms"] = milliseconds(t)
+            desk.keys((ticket.item,), "ctrl+s", stage="draft")
+            file_grade(row, "draft", path, ticket.item)
+            row["input_ms"] = milliseconds(t)
+            desk.keys("ctrl+End", "Return", (ticket.qty,), "ctrl+s", stage="finish")
+            file_grade(row, "note", path, ticket.item + "\n" + ticket.qty)
+        row["finish_ms"] = milliseconds(t)
+        row["openbox"] = (test.folder / "openbox").is_file()
+    finally:
+        try:
+            desk.stop()
+        finally:
+            if not test.cleanup(CLI, attempted):
+                raise RuntimeError("Smoke cleanup failed.")
+    row["total_ms"] = milliseconds(t)
+    print(json.dumps(row), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--native-keys", action="store_true")
+    parser.add_argument("--rounds", type=int, default=3)
+    args = parser.parse_args()
+    PLAN["native_keys"] = args.native_keys
+    site = Site()
+    try:
+        for seed in range(71, 71 + args.rounds):
+            for task in ("editor", "form"):
+                replay(task, seed, site)
+    finally:
+        site.shutdown()
+        site.server_close()

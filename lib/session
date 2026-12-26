@@ -147,15 +147,18 @@ start_session() {
     if [[ $session == openbox ]]; then
         # Listen while X starts. No application is accepted by the CLI or
         # MCP until this service has published its checked display and lease.
-        python3 -IS "$lib_dir/apps.py" serve --bind "$runtime" "$state" "${width}x${height}" &
-        apps_pid=$!
+        coproc LAUNCHER { exec python3 -IS "$lib_dir/apps.py" serve --bind "$runtime" "$state" "${width}x${height}"; }
+        apps_pid=$LAUNCHER_PID
         openbox_config
         seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
+        IFS= read -r -t 10 DBUS_SESSION_BUS_ADDRESS <&"${LAUNCHER[0]}" ||
+            die "Private D-Bus did not start."
+        export DBUS_SESSION_BUS_ADDRESS
     else
         seed_config
+        python3 -IBS "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
+            log "Could not seed Chrome preferences for $token."
     fi
-    python3 -IBS "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
-        log "Could not seed Chrome preferences for $token."
     for ((attempt=0; attempt<110; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
         if xdpyinfo >/dev/null 2>&1; then break; fi
@@ -184,8 +187,6 @@ start_session() {
         wait "$visuals_pid"
         GTK_MODULES=gail:atk-bridge xfce4-session &
         session_pid=$!
-    fi
-    if [[ $session == xfce ]]; then
         # The first launch or recording replaces this listener in the same PID.
         # Pass environment names, never their values, on the command line.
         local -a exported
@@ -406,11 +407,15 @@ case $1 in
         wait "$launchers_pid"
         wait "$defaults_pid"
         set_desktop_env
-        seed_session_bus
         # Only this launcher may announce readiness. Do not pass the notify
         # socket to private D-Bus or applications it activates.
         export DESKTOP_NOTIFY_SOCKET=${NOTIFY_SOCKET:?Missing systemd notification socket}
         unset NOTIFY_SOCKET
+        if [[ ${OWNDESK_SESSION:-xfce} == openbox ]]; then
+            start_session
+            exit
+        fi
+        seed_session_bus
         # dbus-run-session uses direct Exec= activation. Do not enable systemd
         # activation: services need the private XDG paths and desktop cgroup.
         exec dbus-run-session --config-file="$runtime/session-bus.conf" -- \
