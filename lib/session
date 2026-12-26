@@ -138,7 +138,11 @@ start_session() {
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
     # Let glibc return temporary heap allocations after X initialization.
     # Scope glibc's threshold to the X server, preserving any operator override.
-    MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" \
+    # Keep X initialized between xdpyinfo exiting and Openbox connecting.
+    # Each unit still owns a fresh process and cookie for its whole lifetime.
+    local -a server_options=()
+    if [[ $session == openbox ]]; then server_options+=(-noreset); fi
+    MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" "${server_options[@]}" \
         -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
@@ -167,12 +171,14 @@ start_session() {
     done
     (( attempt < 110 )) || die "Xtigervnc on $DISPLAY did not become ready."
 
-    dbus-update-activation-environment DISPLAY XAUTHORITY AGENT_DESKTOP_TOKEN
     if [[ $session == xfce ]]; then
+        dbus-update-activation-environment DISPLAY XAUTHORITY AGENT_DESKTOP_TOKEN
         # Cache GL visuals without making the XFCE session retain Mesa and LLVM.
         xfce4-session --version >/dev/null &
         local visuals_pid=$!
     else
+        # Unlike dbus-run-session, private_bus starts after DISPLAY and
+        # XAUTHORITY are exported. Activation already has all three values.
         # Openbox has no dependency on the AT-SPI activation below.
         openbox --sm-disable --config-file "$runtime/openbox-rc.xml" &
         session_pid=$!

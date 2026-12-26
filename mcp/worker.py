@@ -64,6 +64,7 @@ DESKTOP_CLI = SERVER_DIR.parent / "bin/agent-desktop"
 lease = os.environ.get("AGENT_DESKTOP_LEASE_ID")
 bound_display = os.environ.get("DISPLAY")
 bound_client = None
+first_launch_input = False
 bound_authority = os.environ.get("XAUTHORITY")
 bound_session_bus = os.environ.get("DBUS_SESSION_BUS_ADDRESS")
 lease_path = chrome_profile = None
@@ -132,6 +133,7 @@ def launch_now(argv):
 
 
 def launch(*argv, wait=15):
+    global first_launch_input
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
     import threading
@@ -142,6 +144,7 @@ def launch(*argv, wait=15):
     if (fast_session and argv and batch_thread == threading.get_ident()
             and not os.fsdecode(argv[0]).endswith(".desktop")):
         pid = launch_now(argv)
+        first_launch_input = True
         if not wait:
             return
         # The system interpreter has Gio for startup-class fallback. Wait
@@ -764,10 +767,27 @@ def paste_chord(names):
         ("ctrl", "v"), ("ctrl", "shift", "v"), ("shift", "insert"))
 
 
+def settle_launch(shortcut):
+    # A newly mapped editor can advertise its title before finishing
+    # cursor restoration. The first navigation shortcut may be lost or
+    # undone. Do not delay subsequent shortcuts or replay any input.
+    global first_launch_input
+    if not first_launch_input:
+        return
+    if shortcut:
+        client = desktop_x11()
+        target = client.get_input_focus().focus
+        time.sleep(.05)
+        if target != client.get_input_focus().focus:
+            raise RuntimeError("Focus changed after launch. Check the active window before sending keys.")
+    first_launch_input = False
+
+
 def key(*names):
     """Tap a shortcut, for example key("ctrl", "s"). No held modifiers."""
     if not names or not all(isinstance(name, str) and name for name in names):
         raise ValueError("Pass one or more nonempty key names.")
+    settle_launch(len(names) > 1)
     if not fast_session or not send_keys([names]):
         namespace["pyautogui"].hotkey(*names)
     elif paste_chord(names):
@@ -778,6 +798,8 @@ def type_text(text):
     """Insert ordinary text, using the guarded clipboard for Unicode."""
     if not isinstance(text, str):
         raise TypeError("type_text expects a string.")
+    if text:
+        settle_launch(False)
     if not text.isascii():
         return namespace["paste_text"](text)
     if not fast_session or not send_keys([(char,) for char in text]):
@@ -836,6 +858,8 @@ def steady_typing(module):
     typewrite = module.typewrite
 
     def write(message, interval=0.0, _pause=True):
+        if message:
+            settle_launch(False)
         # Some apps drop a key that repeats while they handle its first press.
         previous = None
         for key in message:
@@ -852,6 +876,7 @@ def paced_hotkey(module):
     hotkey = module.hotkey
 
     def tap(*names, **kwargs):
+        settle_launch(len(names) > 1)
         result = hotkey(*names, **kwargs)
         if kwargs.get("_pause", True) and module.PAUSE and paste_chord(names):
             time.sleep(max(0, .08 - module.PAUSE))

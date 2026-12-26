@@ -26,6 +26,24 @@ class StartupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             worker.read_environment(BytesIO(b"\xff" * 8))
 
+    def test_first_shortcut_after_launch(self):
+        with patch.object(worker, "first_launch_input", True), patch.object(worker, "desktop_x11") as display, \
+                patch.object(worker.time, "sleep") as sleep, patch.object(worker, "send_keys") as send, \
+                patch.object(worker, "fast_session", True):
+            focus = display.return_value.get_input_focus
+            focus.side_effect = [Mock(focus=i) for i in (12, 13, 13, 13)]
+            with self.assertRaisesRegex(RuntimeError, "Focus changed"):
+                worker.key("ctrl", "end")
+            send.assert_not_called()
+            worker.key("ctrl", "end")
+            worker.key("ctrl", "s")
+            self.assertEqual(send.call_count, 2)
+            self.assertEqual(sleep.call_count, 2)
+            worker.first_launch_input = True
+            worker.type_text("hello")
+            worker.key("ctrl", "s")
+            self.assertEqual(sleep.call_count, 2)
+
     def test_pause_for_pastes(self):
         hotkey = Mock()
         gui = Mock(hotkey=hotkey, PAUSE=.005)
