@@ -104,7 +104,7 @@ def ssh(args, command):
 
 
 def tailscale(timeout):
-    result = run(["tailscale", "status", "--json"], timeout=timeout)
+    result = run(["tailscale", "status", "--json", "--peers=false"], timeout=timeout)
     if result.code == 127:
         return "unavailable"
     if result.code == 124:
@@ -112,10 +112,12 @@ def tailscale(timeout):
     try:
         data = json.loads(result.out)
         state = data.get("BackendState")
-        if state in ("Stopped", "NeedsLogin", "NeedsMachineAuth", "Starting"):
+        if state in ("Stopped", "NeedsLogin", "NeedsMachineAuth", "Starting", "InUseOtherUser", "NoState"):
             return state
         if state == "Running" and result.code == 0:
-            return "offline" if (data.get("Self") or {}).get("Online") is False else "running"
+            online = (data.get("Self") or {}).get("Online")
+            if type(online) is bool:
+                return "running" if online else "offline"
     except (ValueError, AttributeError, RecursionError):
         pass
     return "unknown"
@@ -126,6 +128,8 @@ TAIL_FIX = {
     "Stopped": "Tailscale is stopped. Confirm operator intent.",
     "NeedsLogin": "Arrange a private Tailscale login with the operator.",
     "NeedsMachineAuth": "Ask the tailnet administrator to approve this device.",
+    "InUseOtherUser": "Check which local account controls Tailscale with the administrator.",
+    "NoState": "Wait for the local daemon to load its state and check tailscaled if it persists.",
     "Starting": "Wait for Tailscale startup and check the network route.",
     "offline": "Check connectivity to the Tailscale control plane.",
     "timeout": "Check local tailscaled responsiveness.",
@@ -174,7 +178,7 @@ def check(args):
     if args.tailscale:
         def vpn():
             state = tailscale(args.timeout)
-            return state, state in ("Starting", "offline", "timeout", "unknown")
+            return state, state in ("Starting", "NoState", "offline", "timeout", "unknown")
 
         state = retry(args.attempts, vpn)
         report.check("network.tailscale", state == "running", TAIL_FIX.get(state), detail=state)

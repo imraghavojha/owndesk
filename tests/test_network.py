@@ -81,7 +81,7 @@ class Network(unittest.TestCase):
                 return Result(0, "default via gateway dev " + PRIVATE)
             if argv[0] == "getent":
                 return next(dns)
-            if argv == ["tailscale", "status", "--json"]:
+            if argv == ["tailscale", "status", "--json", "--peers=false"]:
                 return Result(0, json.dumps({"BackendState": next(tail), "AuthURL": PRIVATE, "Peer": PRIVATE}))
             if argv[0] == "ssh":
                 return Result(255, PRIVATE, "Permission denied " + PRIVATE)
@@ -126,6 +126,10 @@ wait
     def test_tailscale_whitelist(self):
         for body, expected in (("bad json", "unknown"), ('{"BackendState":"NeedsLogin"}', "NeedsLogin"),
                                ('{"BackendState":"Stopped"}', "Stopped"),
+                               ('{"BackendState":"InUseOtherUser"}', "InUseOtherUser"),
+                               ('{"BackendState":"NoState"}', "NoState"),
+                               ('{"BackendState":"Running"}', "unknown"),
+                               ('{"BackendState":"Running","Self":{"Online":"secret"}}', "unknown"),
                                ('{"BackendState":"Running","Self":{"Online":false}}', "offline"),
                                ('{"BackendState":"Running","Self":{"Online":true}}', "running"),
                                ('{"BackendState":"arbitrary-secret"}', "unknown")):
