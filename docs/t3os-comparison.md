@@ -1,12 +1,51 @@
 # OwnDesk and T3OS on a two-core laptop
 
-25 December 2026, Chicago time · [OwnDesk 78da6b0](https://github.com/imraghavojha/owndesk/tree/78da6b070d661f483a5c88e9487ad74b8fea357c) · owndesk-xps 8aeb59e · [T3OS alpha 0.0.6](https://github.com/pingdotgg/t3os/releases/tag/v0.0.6) ([808d723](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f))
+25–26 December 2026, Chicago time · [OwnDesk baseline 78da6b0](https://github.com/imraghavojha/owndesk/tree/78da6b070d661f483a5c88e9487ad74b8fea357c) · owndesk-xps 8aeb59e · [T3OS alpha 0.0.6](https://github.com/pingdotgg/t3os/releases/tag/v0.0.6) ([808d723](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f))
 
 **The relevant outcome is correct unattended work per hour.** Both stacks provide private desktops. Source inspection establishes which mechanisms exist. It cannot rank production reliability, throughput or cost per successful task. Saved session support has synthetic checks only. The owner has never used it in production. Takeover has no weight in this evaluation. Hardware-specific policies belong to the XPS comparison.
 
 The two projects overlap at the desktop. Above it, [T3OS](https://github.com/pingdotgg/t3os/blob/v0.0.6/README.md) provisions a dedicated Ubuntu 26.04 Server PC from a USB installer that erases the target. [OwnDesk](../README.md) installs per user on an existing Ubuntu 24.04-class system. The separate **owndesk-xps** project supplies machine policy, jobs and deployment. The local mode named `t3os` belongs to that project. T3 Code can orchestrate both systems.
 
-## What we measured
+## Did the changes make OwnDesk faster?
+
+**For the final mixed workload, the Openbox candidate completed more correct jobs per hour. T3OS usually finished an individual successful job sooner.** These are scripted MCP replays on disposable Ubuntu 24.04 GitHub Actions VMs, with no model or remote viewer in the timing loop. The Codex cloud sessions developed and ran the tests. The VMs exercised the desktop components, not the USB installer or the entire OS. Rates apply only to the measured task mix, concurrency and deadlines.
+
+### Final six-VM comparison
+
+Each VM ran the same six workflows on three stacks in one of the six possible orders. Each workflow had one, two and four simultaneous submissions, yielding 42 jobs per VM per stack. The [candidate](https://github.com/imraghavojha/owndesk/commit/aa977b449ae7e1b24a9d75cc0617f19539c967a8) combines a 40 ms PyAutoGUI pause with [opt-in Openbox](xps.md#try-an-agent-desktop-with-openbox) and noninteractive window switching. The [archived results](https://github.com/imraghavojha/owndesk/tree/fcc42e4bf782fd68010edfa335532d18654d9838/bench/cloud-paired/results/51908779387) and [raw records](https://github.com/imraghavojha/owndesk/tree/fcc42e4bf782fd68010edfa335532d18654d9838/bench/cloud-paired/raw/51908779387) preserve every arm. A failure on any arm makes its [workflow job](https://github.com/imraghavojha/owndesk/actions/runs/51908779387) red.
+
+| Measured outcome | Original OwnDesk | OwnDesk candidate | T3OS |
+|---|---:|---:|---:|
+| Correct jobs | 252/252 | 252/252 | 234/252 |
+| Correct jobs/hour | 2,810 | 4,266 | 3,279 |
+| Correct jobs/hour, including teardown | 2,466 | 3,584 | 2,627 |
+| Median private screen | 1.469 s | 0.541 s | 0.217 s |
+| Median correct completion | 3.124 s | 1.971 s | 1.431 s |
+| All-attempt completion p95 | 5.925 s | 3.986 s | Unreached |
+| CPU seconds per correct job | 1.84 | 1.24 | 1.26 |
+| Median proportional memory after four browser form jobs | 1,291 MiB | 1,158 MiB | 1,352 MiB |
+
+The candidate won the mixed-workload throughput comparison on all six VMs. It was 51.8% ahead of original OwnDesk and 30.1% ahead of T3OS. It finished sooner on 250 of 252 matched successes against original OwnDesk, but just 44 of 234 against T3OS. The overall rate reflects failed tasks and the time spent waiting for them. T3OS missed nine return visits, three browser forms, three recovery saves, two Unicode tasks and one browser-to-editor transfer. Excluding the synthetic return visit entirely leaves 4,245 versus 3,720 correct jobs/hour for the candidate and T3OS.
+
+| Workload | Candidate | T3OS | Interpretation |
+|---|---:|---:|---|
+| Single active desktop | 2,766/h | 3,347/h | Both passed 36/36. T3OS remained faster before teardown. |
+| Two active desktops | 4,040/h | 2,655/h | 72/72 versus 64/72 passed. |
+| Four active desktops | 5,100/h | 3,672/h | 144/144 versus 134/144 passed. |
+| Separate queued editor workload | 5,845/h | 10,605/h | Both passed 126/126. T3OS cleared this backlog much faster. |
+
+**Choice for the branch.** Retain XFCE as the compatibility default. Enable the 40 ms input pause in each worker. In the [separate 12-VM pacing test](https://github.com/imraghavojha/owndesk/tree/2db8b2b78715f536067c3dffabaa6f3eed2cc9e4/bench/cloud-paired/results/51905742806), the two XFCE versions both passed 504/504. Throughput rose 11.1% from 2,617 to 2,908 correct jobs/hour and 9.3% with teardown. The change won on 11 of 12 VMs. Use Openbox for an agent pool after checking its actual applications and shortcuts. The next speed targets are cold start and queued editor turnover. Retain exact checks for input, downloads, focus and isolation.
+
+The three timed versions were benchmark-specific commits. The combined checkout also includes operations and clipboard changes and has its own local tests. Control results varied substantially across VM groups. Compare controls within a run. A prewritten task on loopback says little about production auth, WAN conditions, model cost, or takeover latency.
+
+### Evidence and caveats
+
+* The [cloud report](https://github.com/imraghavojha/owndesk/blob/67fe9ef2d5572f022b5e2ec6bb9528f4763f912f/bench/cloud-paired/REPORT.md) includes all four comparison rounds. Local verification reproduced the tables, checked 12 campaigns and 54 seed jobs, and passed all 15 harness tests. The archive retains 36 jobs marked failed. See the [supplement](https://github.com/imraghavojha/owndesk/blob/67fe9ef2d5572f022b5e2ec6bb9528f4763f912f/bench/cloud-paired/SUPPLEMENT.md) for the CSV grader correction, 288 unusable optional foreground observations and one enrollment timing discrepancy. The affected foreground probes provide no evidence about focus.
+* The earlier four-browser timeout remains unexplained after 132 successful unperturbed restarts. Closing a browser reproduced a process-count drop. Covering the observed pixel could cause a timeout even with correct field content. Independently verify the field, the saved value and the frame before attributing the fault to a missed key.
+* All six workflows passed on the [operations commit](https://github.com/imraghavojha/owndesk/commit/cb0776a02f97b4c09cf6d043eabcc78b4c30a18f). The [installed suite](https://github.com/imraghavojha/owndesk/actions/runs/51910256853) covered real loopback SSH, upgrade, rollback, smoke, lease observation and live client protection. The other suites covered [unit and integration tests](https://github.com/imraghavojha/owndesk/actions/runs/51910254692), [profile migration](https://github.com/imraghavojha/owndesk/actions/runs/51910261584), [isolation](https://github.com/imraghavojha/owndesk/actions/runs/51910259361), [faults](https://github.com/imraghavojha/owndesk/actions/runs/51910263928) and [soak tests](https://github.com/imraghavojha/owndesk/actions/runs/51910254355). The Tailscale check used synthetic daemon responses. There was no live tailnet outage or production account trial.
+* The [integrated code](../bin/agent-desktop) passed the local full suite, including 50 unit tests, the real clipboard delay case and 24 rapid Openbox focus changes. The XPS host stayed on its previously installed release. The current and rollback sources matched their original Git revisions. Three local monitor checks left lease timestamps unchanged. A later check took 304–418 ms per snapshot after changing the journal query to filter indexed failure codes first.
+
+## Earlier measurements
 
 **T3OS finished sooner in every pair where both stacks passed the local input replay.** In the [same-guest experiment](../bench/paired/README.md), all six native tasks passed on each stack. Median completion was 1.52 s on T3OS against 5.42 s on stock OwnDesk. Chrome passed 3/6 on T3OS and 4/6 on OwnDesk. Only three Chrome pairs had two successes. Both stacks missed focus events and T3OS occasionally dropped leading characters. The sample cannot establish a browser reliability advantage.
 
