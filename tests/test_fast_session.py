@@ -1,0 +1,109 @@
+"""Shortcuts must fail back to the CLI whenever ownership is uncertain."""
+from contextlib import ExitStack
+import fcntl
+from io import BytesIO
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mcp"))
+import worker
+
+
+class StartupTests(unittest.TestCase):
+    def test_environment_framing(self):
+        data = b"HOME=/x=\xff\x00OTHER=with\nnewline\x00"
+        stream = BytesIO(len(data).to_bytes(8, "big") + data + b'{"code":"pass"}\n')
+        self.assertEqual(worker.read_environment(stream), {b"HOME": b"/x=\xff", b"OTHER": b"with\nnewline"})
+        self.assertEqual(stream.read(), b'{"code":"pass"}\n')
+        for frame in (b"", b"\x00"*7, (100).to_bytes(8, "big") + data):
+            with self.assertRaises(EOFError):
+                worker.read_environment(BytesIO(frame))
+        with self.assertRaises(ValueError):
+            worker.read_environment(BytesIO(b"\xff" * 8))
+
+    def test_pause_for_pastes(self):
+        hotkey = Mock()
+        gui = Mock(hotkey=hotkey, PAUSE=.005)
+        with patch.object(worker.time, "sleep") as sleep:
+            tap = worker.paced_hotkey(gui)
+            tap("ctrl", "s")
+            tap("ctrl", "v", _pause=False)
+            sleep.assert_not_called()
+            tap("ctrl", "v")
+            sleep.assert_called_once_with(.075)
+        self.assertEqual(hotkey.call_count, 3)
+
+
+class WarmTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        home = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        self.state = home / "state"
+        self.state.mkdir()
+        self.runtime = home / "runtime"
+        self.runtime.mkdir()
+        self.lease = self.runtime / "lease"
+        self.lease.touch()
+        self.handle = stack.enter_context(self.lease.open("r+b"))
+        st = self.lease.stat()
+        self.id = f"{st.st_dev}:{st.st_ino}"
+        (self.runtime / "display").write_text(":20\nunix:private\n")
+        (self.state / "thread-id").write_text("client\n")
+        token = "0123456789ab"
+        stack.enter_context(patch.dict(os.environ, AGENT_DESKTOP_TOKEN=token, T3CODE_THREAD_ID="client",
+                                       DISPLAY=":20", XAUTHORITY="authority"))
+        stack.enter_context(patch.multiple(worker, initialized=True, fast_session=True, bound_thread="client",
+                                           bound_token=token, bound_state=self.state, lease_path=self.lease,
+                                           lease=self.id, bound_display=":20", bound_authority="authority",
+                                           bound_session_bus="unix:private", active_lease=lambda: self.handle))
+        self.response = (f"Id=agent-desktop@{token}.service\nActiveState=active\nJob=\n\n"
+                         f"Id=agent-desktop-handoff@{token}.service\nActiveState=inactive\nJob=\n").encode()
+        self.manager = stack.enter_context(patch.object(worker.subprocess, "run"))
+        self.manager.return_value = subprocess.CompletedProcess([], 0, self.response)
+
+    def test_manager_changes(self):
+        self.assertTrue(worker.still_active())
+        for stale in (b"", self.response.replace(b"Job=", b"Job=41"),
+                      self.response.replace(b"inactive", b"active"),
+                      self.response.replace(b"=active", b"=failed"),
+                      self.response.replace(b"handoff", b"unknown")):
+            self.manager.return_value = subprocess.CompletedProcess([], 0, stale)
+            self.assertFalse(worker.still_active())
+        self.manager.side_effect = subprocess.TimeoutExpired("systemctl", 5)
+        self.assertFalse(worker.still_active())
+
+    def test_locks_handoff_and_lease(self):
+        for file in (self.state / "input.lock", self.runtime.parent / "agent-desktops.lock"):
+            with file.open("ab") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.assertFalse(worker.still_active())
+        marker = self.runtime / "last-handoff"
+        marker.touch()
+        self.assertFalse(worker.still_active())
+        marker.unlink()
+        self.assertTrue(worker.still_active())
+        self.lease.unlink()
+        self.lease.touch()
+        self.assertFalse(worker.still_active())
+        with self.assertRaisesRegex(RuntimeError, "lease changed"):
+            worker.launch_now(("some-app",))
+
+    def test_socket_request_is_not_replayed(self):
+        apps = Mock()
+        apps.launch_command.return_value = ["google-chrome", "about:blank"]
+        apps.request.side_effect = TimeoutError
+        with patch.object(worker, "launcher", return_value=apps):
+            with self.assertRaises(TimeoutError):
+                worker.launch_now(("chrome", "about:blank"))
+            apps.request.assert_called_once()
+            (self.runtime / "display").write_text(":21\nunix:private\n")
+            self.assertFalse(worker.still_active())
+            with self.assertRaisesRegex(RuntimeError, "display changed"):
+                worker.launch_now(("chrome",))
+            apps.request.assert_called_once()

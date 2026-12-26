@@ -284,7 +284,7 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
             previous = None
         # Recheck quickly at launch and once one window appears. Keep
         # the lower polling rate for applications with longer load times.
-        time.sleep(.05 if previous is not None or time.monotonic() < start + .15 else .15)
+        time.sleep(.02 if previous is not None or time.monotonic() < start + .15 else .1)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 
@@ -301,6 +301,12 @@ def main():
                 signal.signal(signal.SIGCHLD, server.service_actions)
                 server.service_actions()
                 server.serve_forever(poll_interval=None)
+        elif operation == "wait":
+            pid, seconds, known, app = args
+            row = wait_window(app, int(pid), set(known.split()), float(seconds), new_only=True)
+            if row is None:
+                sys.exit(124)
+            print(row[0])
         elif operation in {"open", "launch"}:
             worker = operation == "launch"
             if worker:

@@ -4,10 +4,12 @@ set -euo pipefail
 source "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")/common.sh"
 select_desktop "${AGENT_DESKTOP_TOKEN:-}"
 require_profile_path
+app=chrome
+if [[ ${0##*/} == chrome-temp ]]; then app=chrome-temp; fi
 
 # Shells using `agent-desktop env` may live outside the desktop cgroup.
 if [[ $(</proc/self/cgroup) != *"/$unit" ]]; then
-    AGENT_DESKTOP_ID=$(<"$state/thread-id") exec "$lib_dir/../bin/agent-desktop" open chrome "$@"
+    AGENT_DESKTOP_ID=$(<"$state/thread-id") exec "$lib_dir/../bin/agent-desktop" open "$app" "$@"
 fi
 
 for argument in "$@"; do
@@ -20,13 +22,30 @@ for argument in "$@"; do
     esac
 done
 
+profile=$data/chrome
+cache=()
+if [[ $app == chrome-temp ]]; then
+    # Never copy the login profile. This directory disappears with the unit.
+    profile=$runtime/temporary-chrome
+    [[ ! -L $profile && ! -L $profile/Default && ! -L $profile/Default/Preferences ]] ||
+        die 'Refusing a linked temporary Chrome profile.'
+    if [[ ! -f $profile/Default/Preferences ]]; then
+        # RuntimeDirectory also holds the manager sockets. Refuse to start a
+        # fresh profile under pressure. Never silently switch to saved logins.
+        available=$(df -Pk -- "$runtime" | awk 'END {print $4}')
+        (( available >= 131072 )) || die 'Temporary Chrome needs 128 MiB free in the user runtime directory.'
+        python3 -IBS "$lib_dir/chrome-preferences.py" "$profile/Default/Preferences" "$downloads"
+    fi
+    cache=(--disk-cache-size=33554432 --media-cache-size=8388608)
+fi
+
 # Use the same binary for every alias, with absolute paths to avoid recursion.
 for browser in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium /usr/bin/chromium-browser; do
     if [[ -x $browser ]]; then
         # Component updates and optimization hints download about 160 MB into
         # every new profile, on top of the page load. Without them Chrome uses
         # the components bundled with its release until the package updates.
-        exec "$browser" "--user-data-dir=$data/chrome" --no-first-run \
+        exec "$browser" "--user-data-dir=$profile" "${cache[@]}" --no-first-run \
             --password-store=basic --no-default-browser-check --disable-background-mode \
             --disable-sync --disable-gpu --disable-component-update \
             --disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints \

@@ -223,6 +223,14 @@ for arm in $order; do
             grep -E 'failed|[Ff]ailed|denied|[Ee]rror|not found|not supported|[Tt]imed out' | tail -20 || :
         as_lab systemctl --user stop t3os-{spaced,panel,wm,display}
     fi
+    if [[ $arm == box ]]; then
+        # Extra acceptance checks, excluded from the comparison totals.
+        for probe in --profiles --temporary --wait-window; do
+            as_lab systemd-run --user --quiet --scope -- /usr/bin/python3 -IB \
+                "$home/src/bench/cloud-paired/host_replay.py" --native-keys --rounds 1 "$probe" \
+                >> "reports/probes.jsonl" || status=1
+        done
+    fi
     # Stop only the dedicated account we created on this disposable VM.
     sudo loginctl disable-linger "$account"
     sudo systemctl stop "user@$uid.service"

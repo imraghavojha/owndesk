@@ -77,7 +77,8 @@ bound_state = Path(os.environ["XDG_STATE_HOME"]) if fast_session else None
 batch_thread = None
 bound_thread = os.environ.get("T3CODE_THREAD_ID")
 bound_token = os.environ.get("AGENT_DESKTOP_TOKEN")
-playwright = chrome = page = None
+playwright = None
+browser_sessions = {}
 crashed_pages = WeakSet()
 owned = set()
 
@@ -127,22 +128,30 @@ def launch_now(argv):
         apps = launcher()
         command = apps.launch_command(os.fsdecode(argv[0]), [os.fsdecode(arg) for arg in argv[1:]])
         cwd = os.environ.get("OWNDESK_PROJECT_DIR", str(Path.home()))
-        apps.request(runtime, ["open-with-pid", cwd, *command])
+        return apps.request(runtime, ["open-with-pid", cwd, *command])
 
 
 def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
-    if fast_session and not wait and argv and not os.fsdecode(argv[0]).endswith(".desktop"):
-        import threading
-        if batch_thread == threading.get_ident():
-            return launch_now(argv)
+    import threading
     options = ()
     if wait:
         before = " ".join(f"{xid:#010x}" for xid in window_lines())
         options = ("--wait", str(float(wait)), before)
-    result = desktop_command("_launch", *options, *argv,
-                             cwd=os.environ.get("OWNDESK_PROJECT_DIR", Path.home()), timeout=55 + float(wait))
+    if (fast_session and argv and batch_thread == threading.get_ident()
+            and not os.fsdecode(argv[0]).endswith(".desktop")):
+        pid = launch_now(argv)
+        if not wait:
+            return
+        # The system interpreter has Gio for startup-class fallback. Wait
+        # outside the input lock and never repeat an accepted launch.
+        result = subprocess.run(
+            ["/usr/bin/python3", "-IB", SERVER_DIR.parent / "lib/apps.py", "wait",
+             str(pid), str(float(wait)), before, argv[0]], capture_output=True, timeout=5 + float(wait))
+    else:
+        result = desktop_command("_launch", *options, *argv,
+                                 cwd=os.environ.get("OWNDESK_PROJECT_DIR", Path.home()), timeout=55 + float(wait))
     if result.returncode != 124:
         checked(result)
         if not wait:
@@ -153,8 +162,9 @@ def launch(*argv, wait=15):
     return f"{windows()}\nNo new app window appeared within {wait:g} seconds."
 
 
-def chrome_process():
-    lock = chrome_profile / "SingletonLock"
+def chrome_process(profile=None):
+    profile = profile or chrome_profile
+    lock = profile / "SingletonLock"
     try:
         pid = lock.readlink().name.rsplit("-", 1)[-1]
         started = lock.lstat().st_mtime_ns
@@ -162,7 +172,7 @@ def chrome_process():
             proc = Path("/proc") / pid
             # Chrome can rewrite argv into a single, space-delimited title.
             args = b" " + (proc / "cmdline").read_bytes().replace(b"\0", b" ") + b" "
-            profile_arg = os.fsencode(f" --user-data-dir={chrome_profile} ")
+            profile_arg = os.fsencode(f" --user-data-dir={profile} ")
             if (profile_arg in args
                     and (proc / "cgroup").read_bytes() == Path("/proc/self/cgroup").read_bytes()):
                 return pid, started, b" --remote-debugging-port=0 " in args
@@ -171,10 +181,11 @@ def chrome_process():
     return None
 
 
-def read_chrome_endpoint(started):
+def read_chrome_endpoint(started, profile=None):
+    profile = profile or chrome_profile
     # Chrome can leave this file behind when it exits. The lock is per launch.
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with suppress(OSError), os.fdopen(os.open(chrome_profile / "DevToolsActivePort", flags), "rb") as endpoint:
+    with suppress(OSError), os.fdopen(os.open(profile / "DevToolsActivePort", flags), "rb") as endpoint:
         info = os.fstat(endpoint.fileno())
         if stat.S_ISREG(info.st_mode) and info.st_mtime_ns >= started:
             match = re.fullmatch(rb"([0-9]{1,5})\n(/devtools/browser/[0-9a-f-]{36})\n?", endpoint.read(128))
@@ -183,19 +194,19 @@ def read_chrome_endpoint(started):
     return None
 
 
-def chrome_endpoint(launched=False):
+def chrome_endpoint(launched=False, *, profile=None, app="chrome"):
     deadline = time.monotonic() + 45
     while True:
-        process = chrome_process()
+        process = chrome_process(profile)
         if process:
             _, started, debugging = process
             if not debugging:
                 raise DesktopChromeError("Close Chrome and reopen it with launch('chrome') to enable browser().")
-            endpoint = read_chrome_endpoint(started)
-            if endpoint and chrome_process() == process:
+            endpoint = read_chrome_endpoint(started, profile)
+            if endpoint and chrome_process(profile) == process:
                 return endpoint
         elif not launched:
-            launch("chrome", "about:blank", wait=0)
+            launch(app, "about:blank", wait=0)
             launched = True
         if time.monotonic() >= deadline:
             raise DesktopChromeError("Chrome did not publish a debug endpoint within 45 s. Retry browser().")
@@ -270,14 +281,19 @@ def keep_awake(page):
         page.context.new_cdp_session(page).send("Emulation.setFocusEmulationEnabled", {"enabled": True})
 
 
-def browser():
-    global playwright, chrome, page
+def browser(*, temporary=False):
+    global playwright
+    if type(temporary) is not bool:
+        raise TypeError("temporary must be a boolean")
+    profile = lease_path.parent / "temporary-chrome" if temporary else chrome_profile
+    app = "chrome-temp" if temporary else "chrome"
+    chrome, page = browser_sessions.get(profile, (None, None))
     launched = False
     if playwright is None:
         # Start both processes together. Still verify Chrome's PID, profile,
         # endpoint, selected renderer and tab before handing the Page back.
-        if chrome_process() is None:
-            launch("chrome", "about:blank", wait=0)
+        if chrome_process(profile) is None:
+            launch(app, "about:blank", wait=0)
             launched = True
         playwright = start_playwright()
     from playwright.sync_api import Error, TimeoutError
@@ -287,7 +303,7 @@ def browser():
         try:
             if chrome is None or not chrome.is_connected():
                 page = None
-                endpoint = chrome_endpoint(launched)
+                endpoint = chrome_endpoint(launched, profile=profile, app=app)
                 launched = False
                 chrome = playwright.chromium.connect_over_cdp(
                     endpoint, is_local=True, no_defaults=True, timeout=5000,
@@ -315,6 +331,7 @@ def browser():
             page.bring_to_front()
             if not chrome.is_connected() or page.is_closed() or page in crashed_pages:
                 raise Error("The selected Chrome tab is no longer available.")
+            browser_sessions[profile] = chrome, page
             return page
         except Error as error:
             if page is not None and chrome.is_connected() and not page.is_closed() and page not in crashed_pages:
