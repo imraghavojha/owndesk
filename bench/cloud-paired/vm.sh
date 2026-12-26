@@ -8,7 +8,7 @@ source /etc/os-release
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted || ${PAIRED_DISPOSABLE_VM:-} == yes ]]
 [[ -r /sys/fs/cgroup/cgroup.controllers ]]
 [[ $1 =~ ^[0-9]{1,9}$ ]]
-for account in labown labt3 labopt labrc3; do
+for account in labown labt3 labopt labbox labrc3; do
     if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
         echo 'Start on a fresh VM.' >&2
         exit 1
@@ -126,6 +126,17 @@ for arm in $order; do
         XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME LANG
     as_lab systemctl --user start dbus.socket
     git archive HEAD:bench/cloud-paired -- '*.py' plan.json | as_lab tar -C "$home/lab" -x
+    # The installer links the user units and reloads this account's manager.
+    # Write the combined arm's drop-in before that reload, never in a control.
+    dropin="$home/.config/systemd/user/agent-desktop@.service.d"
+    if [[ $arm == box ]]; then
+        command -v openbox
+        as_lab mkdir -p "$dropin"
+        printf '%s\n' '[Service]' 'Environment=OWNDESK_SESSION=openbox' |
+            as_lab tee "$dropin/10-paired.conf" >/dev/null
+    else
+        as_lab test ! -e "$dropin"
+    fi
     if [[ $arm == t3 ]]; then
         as_lab mkdir -p "$home/.config/t3os"
         # A random one-VM VNC secret is created and consumed privately.
@@ -141,7 +152,7 @@ for arm in $order; do
         as_lab systemctl --user daemon-reload
     else
         revision=$own
-        if [[ $arm == opt ]]; then revision=$candidate; fi
+        if [[ $arm == opt || $arm == box ]]; then revision=$candidate; fi
         if [[ $arm == rc3 ]]; then revision=$rc3; fi
         as_lab tee "$home/source.bundle" < "$work/owndesk.bundle" >/dev/null
         as_lab git clone -q "$home/source.bundle" "$home/src"
@@ -149,6 +160,16 @@ for arm in $order; do
         [[ $(as_lab git -C "$home/src" rev-parse HEAD) == "$revision" ]]
         as_lab bash -c 'cd "$HOME/src" && ./install.sh'
         as_lab systemctl --user is-active agent-desktop-reaper.timer
+        current=$(as_lab systemctl --user show -p Environment --value agent-desktop@000000000000.service)
+        if [[ $arm == box ]]; then
+            [[ $current == OWNDESK_SESSION=openbox ]]
+            selected=openbox
+        else
+            [[ $current != *OWNDESK_SESSION=* ]]
+            selected=xfce
+        fi
+        jq -nc --arg arm "$arm" --arg session "$selected" \
+            '{event:"session",arm:$arm,session:$session}' >> reports/host.jsonl
         as_lab bash -ec 'cd "$HOME/src"
         for file in bin/agent-desktop lib/* mcp/{front.rs,server.py,worker.py,tool.json}; do
             cmp "$file" "$HOME/.local/lib/owndesk/current/$file"

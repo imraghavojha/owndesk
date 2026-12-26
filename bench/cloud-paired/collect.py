@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent
 RAW = ROOT / "raw"
 REPO = "imraghavojha/owndesk"
 BRANCH = "cloud/owndesk-t3os-paired"
-ARMS = ("own", "t3", "opt", "rc3")
+ARMS = ("own", "t3", "opt", "box", "rc3")
 
 
 def sha(data):

@@ -155,7 +155,7 @@ def paired(manifest, job, files, plan):
     verify(set(files) == {"host", *arms}, "missing arm")
     verify(next(r["arms"] for r in files["host"] if r["event"] == "order") == arms, "wrong order")
     if host["suite"] != "pilot":
-        pins = dict(own=OWN, t3=T3, rc3=RC3, opt=plan.get("candidate"))
+        pins = dict(own=OWN, t3=T3, rc3=RC3, opt=plan.get("candidate"), box=plan.get("candidate"))
         verify([(r["arm"], r["sha"]) for r in files["host"] if r["event"] == "release"] ==
                [(a, pins[a]) for a in arms], "installed revisions")
     limits = [check_arm(a, files[a], seed, host["suite"]) for a in arms]
