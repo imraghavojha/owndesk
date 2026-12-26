@@ -90,11 +90,15 @@ async def first_input(lab, thread, index, cycle):
 page.goto('data:text/html,<title>first-{index}</title><input autofocus>')
 page.locator("input").focus()
 paste_text({value!r})
-log(page.locator("input").input_value())""")
+log("exact-paste", page.locator("input").input_value() == {value!r})""")
         finally:
             require(path.read_text() == "", "input reached old window")
-        lab.event("first-paste", cycle=cycle, index=index, correct=int(result == value), duration=elapsed(tick))
-        require(result == value, "missing or duplicated first paste")
+        # The worker appends window-change notices when Chrome opens over the
+        # editor. Compare the exact DOM value before the reply is formatted.
+        correct = result.partition("\n")[0] == "exact-paste True"
+        lab.event("first-paste", cycle=cycle, index=index, correct=int(correct), duration=elapsed(tick),
+                  notice=int("New or newly focused window:" in result))
+        require(correct, "missing or duplicated first paste")
         verify_desktop(lab.release, thread, chrome=True)
     lab.stop(thread)
 
