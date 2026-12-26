@@ -101,7 +101,22 @@ sys.exit(17)
 
 
 def dormant_client():
-    release = (PREFIX / "current").resolve()
+    # Use an identical, unselected copy at a longer valid Git abbreviation.
+    # Neither selector nor a running desktop protects it. Run the real front.
+    current = (PREFIX / "current").resolve()
+    previous = (PREFIX / "rollback").resolve()
+    revision = json.loads((current / ".complete").read_bytes())["commit"]
+    release = PREFIX / revision
+    assert current != release and previous != release and not release.exists()
+    shutil.copytree(current, release, symlinks=True)
+
+    def gc(*options):
+        snapshot = check("gc", "--days", "0", "--json", *options)
+        reasons = {r["release"]: r["reason"] for r in snapshot["releases"]}
+        assert reasons[current.name] == "current" and reasons[previous.name] == "rollback"
+        return reasons[release.name]
+
+    assert gc("--dry-run") == "would-remove" and release.exists()
     with subprocess.Popen([release / "mcp/.venv/bin/python", "-Bu", release / "mcp/server.py"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env=dict(os.environ, T3CODE_THREAD_ID="cold-pilot")) as client:
@@ -111,6 +126,11 @@ def dormant_client():
             assert select.select([client.stdout], [], [], 5)[0]
             assert json.loads(client.stdout.readline())["result"] == {}
             assert not (STATE / token("cold-pilot")).exists()
+            assert gc("--apply") == "busy" and release.exists()
+            client.stdin.write(b'{"jsonrpc":"2.0","method":"ping","id":2}\n')
+            client.stdin.flush()
+            assert select.select([client.stdout], [], [], 5)[0]
+            assert json.loads(client.stdout.readline())["id"] == 2
             fd = os.open(release, os.O_DIRECTORY)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -123,6 +143,7 @@ def dormant_client():
         finally:
             client.stdin.close()
             assert client.wait(timeout=5) == 0
+    assert gc("--apply") == "removed" and not release.exists()
     print("PASS dormant-release-pin", flush=True)
 
 

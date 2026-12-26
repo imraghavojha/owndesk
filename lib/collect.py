@@ -142,14 +142,18 @@ def main():
             rows = collect(prefix, RUNTIME, apply=args.apply, days=args.days)
         disk = space(prefix)
         if args.json:
-            print(json.dumps(dict(schema=1, command="gc", apply=args.apply, releases=rows, disk=disk)))
+            print(json.dumps(dict(schema=1, command="gc", ok=True, apply=args.apply, releases=rows, disk=disk)))
         else:
             print("Apply" if args.apply else "Preview only. Use --apply to remove eligible releases.")
             for row in rows:
                 print(row["release"], row["reason"], row.get("bytes", "-"))
             print("Available", disk)
     except (OSError, Unsafe, RuntimeError):
-        sys.exit("Cannot safely collect releases. Check the prefix, selectors, runtime and locks.")
+        fix = "Cannot safely collect releases. Check the prefix, selectors, runtime and locks."
+        if args.json:
+            print(json.dumps(dict(schema=1, command="gc", ok=False, apply=args.apply, fix=fix)))
+            sys.exit(1)
+        sys.exit(fix)
 
 
 if __name__ == "__main__":

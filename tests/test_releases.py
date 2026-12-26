@@ -206,6 +206,11 @@ class Releases(unittest.TestCase):
         self.assertEqual(json.loads(subprocess.check_output(cmd))["releases"], parsed["releases"])
         self.assertEqual(subprocess.run([*cmd, "--apply"], capture_output=True).returncode, 2)
         self.assertTrue(self.old.is_dir())
+        with releases.locked(self.prefix):
+            result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(json.loads(result.stdout)["ok"])
+        self.assertNotIn(str(self.prefix), result.stdout + result.stderr)
 
 
 if __name__ == "__main__":
