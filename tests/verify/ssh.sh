@@ -38,9 +38,17 @@ Host od-pilot
     StrictHostKeyChecking yes
     UpdateHostKeys no
 CONF
+# sudo can retain the runner's group-write umask. Keep OpenSSH StrictModes enabled.
+"${as_user[@]}" chmod 0700 "$home"
+"${as_user[@]}" chmod 0600 "$home/.ssh/"{config,known_hosts,key,key.pub}
 sudo mkdir -p /run/sshd
 sudo systemd-run --quiet --unit="$unit" --collect --service-type=exec -p RuntimeMaxSec=600 \
     /usr/sbin/sshd -D -f /dev/null -h "$keys/host" -p "$port" -o ListenAddress=127.0.0.1 \
     -o PidFile="$keys/pid" -o UsePAM=yes -o DisableForwarding=yes -o AllowUsers="$account" \
     -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o AuthorizedKeysFile=.ssh/key.pub
-"${as_user[@]}" python3 -IB "$home/src/tests/verify/unattended.py"
+if ! "${as_user[@]}" python3 -IB "$home/src/tests/verify/unattended.py"; then
+    sudo journalctl -u "$unit" --no-pager -o cat |
+        grep -Eo 'Server listening|bad ownership or modes|Authentication refused|not allowed|Accepted publickey|Failed publickey|Connection closed|Permission denied|fatal:' |
+        sort | uniq -c || :
+    exit 1
+fi

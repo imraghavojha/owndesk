@@ -46,6 +46,11 @@ def check(*args, timeout=90):
                 "network.ssh", "systemd.user", "systemd.reaper", "release.current", "mcp.python"
             }:
                 print("Failed check", item["id"], flush=True)
+                if item["id"] == "network.ssh" and item.get("detail") in {
+                    "timeout", "unavailable", "auth", "refused", "offline", "dns",
+                    "host_key", "transport", "invalid", "remote"
+                }:
+                    print("SSH category", item["detail"], flush=True)
         raise AssertionError("unsuccessful probe")
     assert proc.returncode == 0
     return data
