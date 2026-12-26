@@ -41,6 +41,21 @@ lab=$PWD/bench/cloud-paired
 suite=$(jq -er .suite "$lab/plan.json")
 [[ $suite != preflight ]] || exit 0
 seed=$1
+if [[ $suite == forensics && $(jq -r .legacy "$lab/plan.json") == "$seed" ]]; then
+    # The pre-existing rc.3 suite installs the historical control too. Its CLI
+    # uses seed 17 as documented. Keep this separate from the paired estimates.
+    git worktree add -q --detach "$work/rc3" "$rc3"
+    status=0
+    (cd "$work/rc3" && tests/verify/ubuntu.sh profile suite 17 candidate optimized) |
+        tee "$work/rc3.log" || status=$?
+    if [[ -f $work/rc3/reports/profile.jsonl ]]; then
+        cp "$work/rc3/reports/profile.jsonl" reports/profile.jsonl
+    fi
+    jq -nc --arg rc3 "$rc3" --argjson exit "$status" '{event:"legacy",sha:$rc3,exit:$exit}' >> reports/host.jsonl
+    grep -E '^SAFE [a-z.-]+( [a-zA-Z_0-9.-]+=[0-9.-]+)+$' "$work/rc3.log" |
+        jq -Rc '{event:"legacy-log",value:.}' >> reports/host.jsonl || :
+    exit "$status"
+fi
 candidate=$(jq -r '.candidate // empty' "$lab/plan.json")
 if [[ $candidate ]]; then
     [[ $candidate =~ ^[0-9a-f]{40}$ ]]
@@ -162,6 +177,12 @@ for arm in $order; do
             sleep .1
         done
         as_lab systemctl --user is-active t3os-{display,wm,panel,spaced}
+    fi
+    if [[ $arm == own && $suite == forensics ]]; then
+        as_lab bash -ec 'cd "$HOME"; /usr/bin/python3 -B lab/scope_probe.py plain' |
+            tee -a reports/host.jsonl
+        as_lab bash -ec 'cd "$HOME"; systemd-run --user --scope --quiet -- /usr/bin/python3 -B lab/scope_probe.py scoped' |
+            tee -a reports/host.jsonl
     fi
     sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" || status=1
     if as_lab test -f "$home/results.jsonl"; then

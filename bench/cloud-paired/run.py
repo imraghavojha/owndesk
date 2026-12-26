@@ -148,7 +148,7 @@ class Lab:
 
     def run(self):
         try:
-            if PLAN["suite"] == "diagnostic":
+            if PLAN["suite"] in ("diagnostic", "forensics"):
                 from diagnostic import exercise
                 exercise(self)
             else:

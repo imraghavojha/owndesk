@@ -89,7 +89,10 @@ def verified_image(desk, color):
 
 def trace(lab, cohort, restart, threads):
     start = now()
-    row = dict(cohort=cohort, restart=restart, events=bool(cohort % 2), ok=False, steps=[])
+    scenario = PLAN["suite"] == "forensics"
+    fault = (None, "occlude", "address", "close")[restart] if scenario else None
+    row = dict(cohort=cohort, restart=restart, events=scenario or bool(cohort % 2),
+               fault=fault, ok=False, steps=[])
     desks = [Desktop(lab.arm, name, 4, []) for name in threads]
     row["tokens"] = [token(t) for t in threads]
     row["calls"] = [d.calls for d in desks]
@@ -120,8 +123,13 @@ def trace(lab, cohort, restart, threads):
                     row["failed_step"] = step
                     row["checks"] = list(pool.map(lambda i: assess(desks[i], COLORS[i], step), range(4)))
                     row["at_error"] = snapshot()
+                    if fault and step == 1 and "acknowledged input" in str(result[0]) and result[1:] == [True] * 3:
+                        row["expected_miss"] = True
+                        return
                     raise Failure("acknowledgment")
                 if step == 0:
+                    if fault:
+                        perturb(desks[0], fault)
                     time.sleep(6)
                     row["before"] = snapshot()
                     base = counters()
@@ -136,6 +144,7 @@ def trace(lab, cohort, restart, threads):
                 out = d.python(f"log({name}())", name)
                 require(out and "unavailable" not in out and "timed out" not in out, "text-read")
             verified_image(d, color)
+        require(not fault, "miss-not-detected")
         row["ok"] = True
     except Exception as exc:
         row["error"] = str(exc) if isinstance(exc, Failure) else type(exc).__name__
@@ -152,3 +161,23 @@ def exercise(lab):
         for restart in range(4):
             print("TRACE", lab.arm, cohort, restart)
             trace(lab, cohort, restart, threads)
+
+
+def perturb(desk, fault):
+    """One intentional intervention on display zero before the 6+8 second quiet period."""
+    if fault == "occlude":
+        # Override-redirect prevents a focus transfer. The underlying Chrome field still receives keys.
+        code = """from Xlib import X, display as xd
+blocker = xd.Display()
+overlay = blocker.screen().root.create_window(620,430,40,40,0,X.CopyFromParent,
+          background_pixel=0x101010,override_redirect=True)
+overlay.map()
+blocker.sync()
+assert pyautogui.pixel(640,450) == (16,16,16)"""
+    elif fault == "address":
+        code = "pyautogui.hotkey('ctrl','l')"
+    elif fault == "close":
+        code = "pyautogui.hotkey('alt','f4')"
+    else:
+        raise ValueError(fault)
+    desk.python(code, "controlled-" + fault)

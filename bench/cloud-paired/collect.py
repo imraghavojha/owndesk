@@ -34,7 +34,7 @@ def unpack(archive, out, run, artifact, head):
         if (header["run"], header["seed"], header["harness"]) != (str(run), seed, head):
             raise ValueError("wrong run/seed/commit")
         for name in sorted(z.namelist()):
-            if name not in {s + ".jsonl" for s in ("host", *ARMS)}:
+            if name not in {s + ".jsonl" for s in ("host", "profile", *ARMS)}:
                 raise ValueError(f"unexpected ZIP member {name!r}")
             data = z.read(name)
             for line in data.splitlines():

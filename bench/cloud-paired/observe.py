@@ -20,12 +20,11 @@ def role(root):
     args = (root / "cmdline").read_bytes().split(b"\0")[:12]
     name = (root / "comm").read_text().strip()
     if name.startswith("chrome"):
-        for arg in args:
-            if arg.startswith(b"--type="):
-                kind = arg[7:].decode(errors="ignore")
-                if kind in ("gpu-process", "utility", "zygote", "renderer"):
-                    return "chrome." + kind
-        return "chrome.other" if "crashpad" in name else "chrome.main"
+        # Chrome can rewrite argv as one long, space-separated title.
+        match = re.search(rb"(?:^| )--type=([a-z-]+)", b" ".join(args))
+        if match and match[1] in (b"gpu-process", b"utility", b"zygote", b"renderer"):
+            return "chrome." + match[1].decode()
+        return "chrome.other" if "crashpad" in name or match else "chrome.main"
     for arg in args[:5]:
         if arg.endswith((b"/mcp/owndesk-mcp", b"/desktop_mcp.py")):
             return "mcp"

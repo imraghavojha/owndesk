@@ -9,7 +9,7 @@ PLAN = json.loads(Path(__file__).with_name("plan.json").read_text())
 
 
 def order(seed, plan=PLAN):
-    arms = ("own", "rc3") if plan["suite"] == "diagnostic" else ("own", "t3")
+    arms = ("own", "rc3") if plan["suite"] in ("diagnostic", "forensics") else ("own", "t3")
     if plan.get("candidate"):
         arms += ("opt",)
     perms = list(itertools.permutations(arms))
