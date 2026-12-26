@@ -14,6 +14,38 @@ Switching OwnDesk to Openbox reduced paired native task time by a median 33%. At
 
 These are real desktop tools driven by scripts on a shared, I/O-constrained XPS. They exclude model latency, reconnects to third-party accounts and fresh host provisioning. The installed OwnDesk revision 4d331a7 has the same Git tree as 78da6b0. No upstream installer was applied to the host. The capability table describes the original revisions, before the experiments below.
 
+### Eight cloud VMs, stock versions
+
+The [baseline run](https://github.com/imraghavojha/owndesk/actions/runs/51904649021) used separate accounts in fresh Ubuntu 24.04 runners with two CPU cores, a 6 GiB limit and no swap per test slice. Each VM ran both pinned stacks in balanced order. A deterministic MCP client submitted six tasks at widths 1, 2 and 4. Each outcome required independent evidence from the app, server or saved file. A failed task also fails its workflow job. All eight VMs produced both arms. See the [protocol](https://github.com/imraghavojha/owndesk/blob/687550c3a5d1c63683ac62c75d06720bcadd51f3/bench/cloud-paired/PROTOCOL.md), [raw trials](https://github.com/imraghavojha/owndesk/tree/687550c3a5d1c63683ac62c75d06720bcadd51f3/bench/cloud-paired/raw/51904649021) and [computed tables](https://github.com/imraghavojha/owndesk/tree/687550c3a5d1c63683ac62c75d06720bcadd51f3/bench/cloud-paired/results/51904649021).
+
+| Outcome | OwnDesk 78da6b0 | T3OS 0.0.6 |
+|---|---:|---:|
+| Correct primary tasks | 336/336 | 313/336 |
+| Median time to private screen | 1.406 s | 0.214 s |
+| Median first verified input, when reached | 2.419 s | 1.087 s |
+| Median correct completion | 3.038 s | 1.379 s |
+| 95th percentile completion across all attempts | 6.064 s | Unreached |
+| CPU seconds per correct task | 1.80 | 1.22 |
+| Correct tasks/hour, excluding stop | 2,856 | 3,304 |
+| Correct tasks/hour, including stop | 2,511 | 2,710 |
+| Separate bounded backlog test | 168/168 | 168/168 |
+| Correct backlog jobs/hour | 3,418 | 9,838 |
+
+These rates divide successes by summed batch wall time, including failures, then scale to one hour. They exclude model inference, provisioning and deliberate idle. T3OS was faster on six of eight VMs before teardown. Its completion rate fell below 95%, so it has no finite all-attempt p95. Neither arm had an OOM kill.
+
+| Task | OwnDesk correct | T3OS correct | Median correct completion, OwnDesk / T3OS |
+|---|---:|---:|---:|
+| Edit and save | 56/56 | 56/56 | 2.58 / 0.85 s |
+| Chrome form with verified CSV | 56/56 | 50/56 | 4.34 / 2.25 s |
+| Copy browser receipt to editor | 56/56 | 51/56 | 4.35 / 2.45 s |
+| Switch editors and write Unicode | 56/56 | 52/56 | 3.41 / 3.23 s |
+| Recover after editor exit | 56/56 | 54/56 | 2.83 / 1.05 s |
+| Return after desktop teardown | 56/56 | 50/56 | 3.37 / 1.89 s |
+
+**Where OwnDesk earned credit.** More submissions reached their exact target state, particularly browser downloads and second visits. Across the full synthetic sign-in cycle, including enrollment and stops, OwnDesk verified 1,278 visits/hour against 1,126. The test allowed re-entry on a missing cookie. It proves neither real account longevity nor safe unattended handling of MFA. The same-machine SSH pilot exposed a separate deployment gap. A plain client failed on OwnDesk outside the delegated cgroup. T3OS worked in both placements.
+
+**Where T3OS earned credit.** Lower CPU cost and private screen setup latency carried through to faster short jobs. Its median idle desktop footprint was 141 MiB against 164 MiB in the separate idle workload. Equal backlogs drained substantially sooner. This is distinct from admission policy. With two occupied OwnDesk slots, the third caller waited and later finished in all eight tests. T3OS had room for another screen and admitted it immediately. A cap protects a small host, while spare capacity can improve throughput.
+
 ## Where the differences matter
 
 | Workflow | OwnDesk and the XPS | T3OS 0.0.6 | What to verify |
