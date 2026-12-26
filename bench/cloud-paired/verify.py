@@ -27,9 +27,11 @@ CAMPAIGNS = {
     "51906311372": ("review", "7346d40"),
     "51906434526": ("diagnostic", "184cb1a"),
     "51906806551": ("combined", "c570aae"),
+    "51908779387": ("combined", "38160b0"),
 }
 OPT = "67b666c8de2ba92184d0ef43bc3c90fb1390f3c9"
 BOX = "9d218e0f0bc37d7bd7f9b2271c116b308f834033"
+SWITCH = "aa977b449ae7e1b24a9d75cc0617f19539c967a8"
 CHROME = "4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998"
 
 
@@ -48,6 +50,9 @@ def check_patches():
            "common.sh patch")
     verify(git("rev-parse", BOX + ":lib/session").strip() == b"6642c255df8f898e59525a5bb980db978ec6ccd4",
            "session patch")
+    verify(product_changes(BOX, SWITCH) == ["lib/session"], "unexpected switcher changes")
+    verify(git("rev-parse", SWITCH + ":lib/session").strip() == b"861a8fbaa3ae951c96fe302b7a339cf72c1a5981",
+           "switcher patch")
     verify(git("rev-parse", BOX + ":mcp/worker.py") == git("rev-parse", OPT + ":mcp/worker.py"),
            "pacing patch missing")
 
@@ -60,6 +65,14 @@ def component_and_gui():
         verify(info["default"] == default and info["package"] == "0.9.54", "wrong component default")
         verify(sorted((r["i"], r["pause"]) for r in data if r["received_once"]) ==
                [(i, p) for i in range(10) for p in (.04, .1)], "component trial")
+    data = (base / "component" / "focus-stock.jsonl").read_text().splitlines()
+    header, *switches = map(json.loads, data)
+    verify(header["default"] == .04 and header["wm"] == "Openbox 3.6.1", "component WM")
+    expected = sorted([(.04, 0, 0), (.10, 0, 0), (.04, .025, 0), (.04, 0, .25)])
+    verify(len(switches) == 32 and sum(r["ok"] for r in switches) == 31, "component switches")
+    for i in range(8):
+        verify(sorted((r["pause"],r["interval"],r["settle"]) for r in switches if r["block"] == i)
+               == expected, "missing switch")
     gui = base / "installed"
     m = json.loads((gui / "manifest.json").read_bytes())
     data = (gui / m["file"]).read_bytes()
@@ -79,7 +92,11 @@ def check_artifacts(run, folder, check_png):
     verify(plan["suite"] == suite and manifest["run"] == run, "campaign ID")
     verify(sorted(job["seed"] for _, job, _ in jobs) == sorted(plan["seeds"]), "seed coverage")
     if plan.get("candidate"):
-        verify(plan["candidate"] == (BOX if suite == "combined" else OPT), "wrong candidate")
+        pin = SWITCH if plan.get("noninteractive") else BOX if plan.get("openbox") else OPT
+        verify(plan["candidate"] == pin, "wrong candidate")
+        if plan.get("noninteractive"):
+            original = analyze.plan_for("c570aae")
+            verify(plan["seeds"] == original["seeds"] and plan["openbox"], "changed comparison seeds")
     for m, job, files in jobs:
         verify(job["files"] and re.fullmatch("[a-f0-9]{64}", job["zip_sha256"]), "missing artifact")
         host = files["host"][0]

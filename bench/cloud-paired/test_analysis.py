@@ -41,6 +41,9 @@ class Analysis(unittest.TestCase):
     def test_combined_order(self):
         plan = plan_for("c570aae")
         sequence = [order(s, plan) for s in plan["seeds"]]
+        final = plan_for("38160b0")
+        self.assertTrue(final["noninteractive"] and final["openbox"])
+        self.assertEqual(sequence, [order(s, final) for s in final["seeds"]])
         self.assertEqual(len(set(sequence)), 6)
         for arms in sequence:
             self.assertEqual(set(arms), {"box", "own", "t3"})

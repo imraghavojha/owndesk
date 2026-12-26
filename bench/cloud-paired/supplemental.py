@@ -93,6 +93,8 @@ def trace_result(row):
         verify(row["fault"] and row["failed_step"] == 1 and "acknowledged input" in steps[-1][0]
                and steps[-1][1:] == [True]*3, "bad fault control")
     zero = checks[0] if checks else {}
+    pre = row.get("pre_key", [])
+    pre_errors = [c["error"] for c in pre if "error" in c]
     times = [call["ms"] for seq in row["calls"] for call in seq if
              re.fullmatch("python.input[1-6]", call["op"]) and not call.get("error")]
     return dict(seed=row["seed"], arm=row["arm"], cohort=row["cohort"], restart=row["restart"],
@@ -103,7 +105,8 @@ def trace_result(row):
                 first_field_exact=zero.get("exact"), first_field_length=zero.get("length"),
                 first_visible_pixel=zero.get("pixel"), first_dom_paint=zero.get("paint"),
                 first_page_error=zero.get("page_error", False), first_window=zero.get("window"),
-                focus_before=sum(c.get("bench", False) for c in row["pre_key"]) if "pre_key" in row else None,
+                pre_key_attempts=len(pre), pre_key_errors=len(pre_errors), pre_key_error=" ".join(sorted(set(pre_errors))),
+                focus_before=sum(c["bench"] for c in pre) if pre and not pre_errors else None,
                 processes=sum(counts.values()) - counts.get("harness", 0),
                 chrome=sum(v for k,v in counts.items() if k.startswith("chrome.")),
                 playwright=counts.get("playwright", 0), pss_mib=round(pss(snap), 3) if snap else None,

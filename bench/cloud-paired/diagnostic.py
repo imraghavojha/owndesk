@@ -90,6 +90,9 @@ def verified_image(desk, color):
 def foreground(desk):
     """One post-idle read in the instrumented cohort. No focus or input requests."""
     try:
+        # The historical first call is the entire paste, bypassing screen().
+        if not desk.display:
+            desk.bind_own_display()
         title = desk.read("xdotool", "getactivewindow", "getwindowname").lower()
         return dict(window=bool(title.strip()), chrome="chrome" in title, bench="bench" in title)
     except Exception as exc:

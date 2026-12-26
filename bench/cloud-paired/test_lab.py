@@ -63,6 +63,24 @@ class Tests(unittest.TestCase):
             with self.assertRaisesRegex(Failure, "duplicate-download"):
                 download(SimpleNamespace(t3=True), ticket, {})
 
+    def test_diagnostic_attaches_without_another_input(self):
+        from client import Desktop, token
+
+        d = Desktop("own", "diag-thread", 4, [])
+        with TemporaryDirectory() as folder, patch("client.Path", return_value=Path(folder)):
+            (Path(folder) / "display").write_text(":26\nunix:path=synthetic\n")
+
+            def read(*args):
+                self.assertEqual(args, ("xdotool", "getactivewindow", "getwindowname"))
+                self.assertEqual(d.display, ":26")
+                self.assertEqual(d.xauth, str(Path(folder) / "Xauthority"))
+                self.assertEqual(d.desk, token("diag-thread"))
+                return "Bench - Google Chrome"
+
+            d.read = read
+            self.assertEqual(diagnostic.foreground(d), dict(window=True, chrome=True, bench=True))
+            self.assertEqual(d.calls, [])
+
     def test_order(self):
         t = Ticket(17, "form", 1, 0)
         with Site() as site:

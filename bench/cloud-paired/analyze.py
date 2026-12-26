@@ -174,16 +174,46 @@ def visit_cycle(arm, batches, n):
 
 def inventory(arm, batches):
     """Dedicated account processes left running at terminal verification."""
+    positions = Counter()
     for b in batches:
+        positions[b["seed"]] += 1
         if "snapshot" not in b:
             continue
         s = b["snapshot"]
         counts = s["counts"]
-        yield dict(seed=b["seed"], arm=arm, task=b["task"], n=b["n"], passed=b["passed"],
+        yield dict(seed=b["seed"], arm=arm, position=positions[b["seed"]], task=b["task"], n=b["n"],
+                   passed=b["passed"], submitted=b["total"], wall_ms=b["wall_ms"],
+                   stop_ms=b.get("stop_ms"), cpu_ms=b["cpu"]["usage_usec"]/1000,
+                   switches_checked=sum(bool(item) for item in b.get("switchers", [])),
                    pss_mib=round(pss(s), 3), **{k: counts.get(k, 0) for k in
                    ("mcp", "worker", "Xtigervnc", "xfce4-session", "xfwm4", "openbox", "playwright", "mousepad")},
                    chrome=sum(v for k,v in counts.items() if k.startswith("chrome.")),
                    unreadable=s["unreadable"], vanished=s["gone"])
+
+
+def common_endpoints(all_trials, left, right):
+    """Speed among identical jobs reaching the endpoint in both arms. Never used for throughput."""
+    for task, n in itertools.product(("primary", *COLD, "queue"), (0, *WIDTHS)):
+        def index(arm):
+            return {(r["seed"], r["task"], r["n"], r["i"]): r
+                    for r in selected(all_trials[arm], task, n)}
+
+        a, b = index(left), index(right)
+        verify(a.keys() == b.keys(), "different job IDs")
+        for metric in ("input", "completion"):
+            def reached(data):
+                if metric == "completion":
+                    return {k: r["finish_ms"] for k,r in data.items() if r["ok"]}
+                return {k: r["input_ms"] + r["admit_ms"] for k,r in data.items() if "input_ms" in r}
+
+            x, y = reached(a), reached(b)
+            shared = sorted(x.keys() & y.keys())
+            yield dict(arm=left, reference=right, task=task, n=n or "all", endpoint=metric, due=len(a),
+                       reached=len(x), reference_reached=len(y), matched=len(shared),
+                       **distribution("ms", (x[k] for k in shared)),
+                       **distribution("reference_ms", (y[k] for k in shared)),
+                       median_paired_change_pct=quantile([100*(x[k]/y[k]-1) for k in shared], .5),
+                       shorter=sum(x[k] < y[k] for k in shared))
 
 
 def failure_detail(r):
@@ -226,6 +256,8 @@ def analyze(run_dir, output):
                     per_vm.append(dict(seed=host["seed"], arm=arm, position=arms.index(arm)+1,
                                        task=task, n=n or "all", **rate_summary(selected(batches, task, n))))
     summary, effects = [], []
+    comparisons = [(a,b) for a,b in [("own","t3"), ("opt","own"), ("opt","t3"), ("box","own"), ("box","t3")]
+                   if a in all_t and b in all_t]
     for task, n in itertools.product(BY_TASK, (0, *WIDTHS)):
         for arm in sorted(all_t):
             row = summarize(arm, task, n, selected(all_b[arm], task, n), selected(all_t[arm], task, n))
@@ -234,15 +266,15 @@ def analyze(run_dir, output):
                 print(run_dir.name, arm, task, row["correct"], "/", row["attempts"],
                       *(row[k] for k in ("completion_ms_p50", "completion_ms_p95", "tasks_hour")))
         if task in ("primary", "queue", "tools"):
-            for a, b in [("own", "t3"), ("opt", "own"), ("opt", "t3"), ("box", "own"), ("box", "t3")]:
-                if a in all_t:
-                    left, right = [[r for r in per_vm if (r["arm"], r["task"], r["n"]) == (k, task, n or "all")]
-                                   for k in (a, b)]
-                    effects.append(paired_rates(left, right, dict(arm=a, reference=b, task=task, n=n or "all")))
+            for a, b in comparisons:
+                left, right = [[r for r in per_vm if (r["arm"], r["task"], r["n"]) == (k, task, n or "all")]
+                               for k in (a, b)]
+                effects.append(paired_rates(left, right, dict(arm=a, reference=b, task=task, n=n or "all")))
     calls = [r for arm in sorted(all_t) for r in calls_by_stage(arm, all_t[arm])]
     sessions = [r for arm in sorted(all_t) for r in inventory(arm, all_b[arm])]
     cycles = [visit_cycle(arm, all_b[arm], n) for arm in sorted(all_t) for n in (0, *WIDTHS)]
-    for label, rows in [("calls", calls), ("inventory", sessions), ("visit-cycle", cycles),
+    common = [r for a,b in comparisons for r in common_endpoints(all_t, a, b)]
+    for label, rows in [("common", common), ("calls", calls), ("inventory", sessions), ("visit-cycle", cycles),
                         ("summary", summary), ("per-vm", per_vm), ("effects", effects), ("failures", failures),
                         ("admission", probes), ("hosts", hosts)]:
         dump(output, label + ".csv", rows)

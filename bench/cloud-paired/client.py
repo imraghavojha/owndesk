@@ -135,11 +135,16 @@ class Desktop:
                     "thread-map")
         else:
             self.python("log(windows())", "private")
-            self.desk = token(self.thread)
-            runtime = Path(f"/run/user/{UID}/agent-desktop-{self.desk}")
-            self.display = (runtime / "display").read_text().splitlines()[0]
-            require(re.fullmatch(":[2-9][0-9]", self.display), "private-display")
-            self.xauth = str(runtime / "Xauthority")
+            self.bind_own_display()
+
+    def bind_own_display(self):
+        """Resolve the running desktop without issuing another MCP command."""
+        require(not self.t3, "wrong-adapter")
+        self.desk = token(self.thread)
+        runtime = Path(f"/run/user/{UID}/agent-desktop-{self.desk}")
+        self.display = (runtime / "display").read_text().splitlines()[0]
+        require(re.fullmatch(":[2-9][0-9]", self.display), "private-display")
+        self.xauth = str(runtime / "Xauthority")
 
     def read(self, *args):
         # External grader only. No focus, clipboard or X input writes here.

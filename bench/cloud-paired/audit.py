@@ -212,6 +212,17 @@ def check_limits(host, limits):
 def paired(manifest, job, files, plan):
     arms = check_host(manifest, job, files, plan)
     limits = [check_arm(a, files[a], job["seed"], plan["suite"]) for a in arms]
+    if plan.get("noninteractive"):
+        for batch in (r for r in files["box"] if r["event"] == "batch" and r["task"] != "queue"):
+            checks = batch["switchers"]
+            verify(len(checks) == batch["n"], "missing switcher observations")
+            for config in checks:
+                if config is None:
+                    verify(batch["passed"] < batch["n"], "no config for a complete batch")
+                    continue
+                verify(set(config["actions"]) == {"NextWindow", "PreviousWindow"} and
+                       len(config["noninteractive"]) == len(config["actions"]) and
+                       all(config["noninteractive"]), "interactive Openbox action")
     check_limits(files["host"][0], limits)
     failed = any(files[a][-1]["failures"] > 0 for a in arms)
     verify(job["status"] == ("failure" if failed else "success"), "unexplained job status")
