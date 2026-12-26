@@ -5,9 +5,36 @@ import select
 import subprocess
 import sys
 from contextlib import ExitStack
+from importlib.util import module_from_spec, spec_from_file_location
 
 CLIP = ["xclip", "-selection", "clipboard"]
 HELPER = Path(__file__).resolve().parents[1] / "lib/text.py"
+
+
+def delayed_owner():
+    spec = spec_from_file_location("clipboard_helper", HELPER)
+    helper = module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    with ExitStack() as stack:
+        original = hold(stack, [("UTF8_STRING", "UTF8_STRING", 8, b"original")])
+        previous = helper.clipboard_owner()
+        # Emulate a long scheduling delay before a real xclip takes ownership.
+        temporary = stack.enter_context(subprocess.Popen(
+            [sys.executable, "-c", "import os,time,sys; time.sleep(1.5); os.execvp(sys.argv[1],sys.argv[1:])",
+             *CLIP, "-in", "-verbose"], stdin=subprocess.PIPE, stderr=subprocess.PIPE))
+        stack.callback(temporary.kill)
+        with temporary.stdin:
+            temporary.stdin.write(b"delayed")
+        try:
+            helper.wait_for_owner(temporary, previous, timeout=.05)
+        except RuntimeError as error:
+            assert "No keys sent" in str(error)
+        else:
+            raise AssertionError("accepted the previous clipboard owner")
+        helper.wait_for_owner(temporary, previous)
+        assert original.wait(timeout=3) == 0
+        assert subprocess.check_output(CLIP + ["-o"], timeout=3) == b"delayed"
+    print("PASS slow xclip startup and bounded ownership timeout")
 
 
 def hold(stack, entries):
@@ -45,3 +72,4 @@ def test():
 
 if __name__ == "__main__":
     test()
+    delayed_owner()

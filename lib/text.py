@@ -165,6 +165,24 @@ def watch_chrome_insert(text, pid):
     return wait
 
 
+def wait_for_owner(temporary, previous, timeout=5):
+    # On a busy disk the helper can take over a second just to start. Give
+    # it the same budget as the selection transfer, before sending any keys.
+    deadline = time.monotonic() + timeout
+    delay = .01
+    while True:
+        owner = clipboard_owner()
+        if temporary.poll() is not None:
+            raise RuntimeError("xclip could not set the desktop clipboard.")
+        if owner and owner != previous:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("xclip did not take ownership of the desktop clipboard. No keys sent.")
+        time.sleep(min(delay, remaining))
+        delay = min(.1, 2 * delay)
+
+
 def wait_for_paste(temporary, wait):
     deadline = time.monotonic() + 5
     progress = b""
@@ -210,14 +228,7 @@ def paste(text):
         try:
             temporary.stdin.write(text.encode())
             temporary.stdin.close()
-            for _ in range(100):
-                if clipboard_owner() != previous:
-                    break
-                if temporary.poll() is not None:
-                    raise RuntimeError("xclip could not set the desktop clipboard.")
-                time.sleep(0.01)
-            else:
-                raise RuntimeError("xclip did not take ownership of the desktop clipboard.")
+            wait_for_owner(temporary, previous)
             # A slow clipboard owner can let another app take focus during selection negotiation.
             if subprocess.check_output(["xdotool", "getactivewindow"]).strip() != window:
                 raise RuntimeError("The focused window changed. Check the foreground before retrying the paste.")
