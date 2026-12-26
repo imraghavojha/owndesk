@@ -173,10 +173,13 @@ def preflight(report, prefix, *, build=False, clients=(), runtime=RUNTIME, link=
                  "Install python3-dbus, python3-gi, GLib introspection and at-spi2-core.")
     if build:
         programs(report, "build", "git tar cargo rustc cc python3")
-        result = run(["rustc", "--version"])
-        version = re.match(r"rustc (\d+)\.(\d+)", result.out)
-        report.check("build.rust", version and tuple(map(int, version.groups())) >= (1, 75),
-                     "Install Rust 1.75 or newer with Cargo.")
+        # Loading LLVM from a cold package cache can take longer than a status probe.
+        result = run(["rustc", "--version"], timeout=20)
+        version = re.search(r"(?m)^rustc (\d+)\.(\d+)", result.out)
+        detail = {124: "version query timed out", 127: "compiler missing"}.get(
+            result.code, "version unavailable" if not version else "found " + version[0])
+        report.check("build.rust", not result.code and version and tuple(map(int, version.groups())) >= (1, 75),
+                     "Install Rust 1.75 or newer with Cargo.", detail=detail)
         py = run(["python3", "-IB", "-c", "import sys, tkinter, venv; assert sys.version_info >= (3, 10)"])
         pip = run(["python3", "-B", "-m", "pip", "--disable-pip-version-check", "--help"])
         report.check("build.python", not py.code and not pip.code and "--python" in pip.out,
