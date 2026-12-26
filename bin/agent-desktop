@@ -22,6 +22,8 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Wait for a slot for up to SECONDS (default 900, exit 124 on timeout)
   status                 Show the display, size, and desktop identifier
   list                   List running desktops without selecting one
+  network [--dns NAME] [--ssh HOST] [--tailscale] [--json]
+                         Probe connectivity with bounded retries and no automatic repairs
   doctor [--json|--report] [--client NAME] [--prefix DIR]
                          Check dependencies, disk, systemd and MCP without starting a desktop
   scope [--new | --id ID | --agent t3|codex|claude] [--cwd DIR] -- COMMAND [ARGS...]
@@ -334,6 +336,7 @@ verb=${1:---help}
 case $verb in
     handoff|handoffs|login|release|wait-release) source "$lib_dir/handoff.sh" ;;
     --help|-h|help) usage; exit 0 ;;
+    network) shift; exec /usr/bin/python3 -IBS "$lib_dir/network.py" "$@" ;;
     doctor) shift; exec /usr/bin/python3 -IBS "$lib_dir/doctor.py" "$@" ;;
     scope|mcp|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
