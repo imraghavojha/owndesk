@@ -1,6 +1,6 @@
 # OwnDesk and T3OS on a two-core laptop
 
-**[The deployed upgrade and the latest paired VM results](t3os-speed.md)** supersede the speed and deployment notes here. This page records earlier experiments and the feature comparison.
+**[The deployed upgrade and the latest paired VM results](desktop-manager.md)** supersede the speed and deployment notes here. This page records earlier experiments and the feature comparison.
 
 25–26 December 2026, Chicago time · [OwnDesk baseline 78da6b0](https://github.com/imraghavojha/owndesk/tree/78da6b070d661f483a5c88e9487ad74b8fea357c) · owndesk-xps 8aeb59e · [T3OS alpha 0.0.6](https://github.com/pingdotgg/t3os/releases/tag/v0.0.6) ([808d723](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f))
 

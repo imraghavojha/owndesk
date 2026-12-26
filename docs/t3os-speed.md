@@ -1,5 +1,7 @@
 # OwnDesk speed and correctness on the XPS and six paired VMs
 
+**Historical baseline.** See the [manager results and deployment](desktop-manager.md) for the subsequent builds.
+
 26 December 2026 · [Installed runtime 5a5b7d3](https://github.com/imraghavojha/owndesk/commit/5a5b7d313095aecbf2e1a64c02a071d9b39ca382) · [T3OS 0.0.6](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f) · [Replay method and verification commands](../bench/cloud-paired/README.md)
 
 ## Six paired VM results

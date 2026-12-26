@@ -72,6 +72,26 @@ agent-desktop network --tailscale
 
 **Smoke starts a desktop.** It reserves a synthetic ID and empty browser profile, exercises MCP and stops only that session. It never evicts another desktop or copies the login profile. A cleanup failure preserves unverified paths for local inspection.
 
+## Openbox manager
+
+[Openbox](xps.md#try-an-agent-desktop-with-openbox) on a linked release starts two transient user services on demand. They stay in the desktop slice. Neither reserves a display or consumes a slot. The default XFCE path still works without them.
+
+* `owndesk-manager-REV.service` keeps one connection to the systemd user manager. It checks current jobs and units on request. It forks launch and cleanup helpers in the caller's service after validating the requesting process. It never stores a reusable grant of control.
+* `owndesk-workers-REV.service` preloads trusted Python dependencies. A new MCP client gets its own process, project directory and variables. Code goes directly to that worker. The first batch verifies the lease and placement in the matching service. A timeout discards the worker. Check the application state before resuming because running GUI apps can outlive Python variables.
+
+The first request can take the standalone path while the sockets start. Busy locks, an ambiguous state or a prior handoff use the full checks. An acknowledged launch is never automatically replayed. Socket files are private to the Linux user under `/run/user/$UID`. This design prevents accidental cross-session input. All clients of the same Linux account still share its privileges.
+
+To inspect the current release without renewing any desktop lease, run
+
+```sh
+rev=$(basename "$(readlink -f "$HOME/.local/lib/owndesk/current")")
+systemctl --user list-units "owndesk-manager-$rev.service" "owndesk-workers-$rev.service"
+journalctl --user -u "owndesk-manager-$rev.service" -u "owndesk-workers-$rev.service" --since '15 min ago'
+agent-desktop monitor --json
+```
+
+Idle helpers exit after about three minutes. A connected worker keeps its supervisor alive. An older release can stay pinned until the clients using it disconnect. Leave those clients running during upgrades. If a manager is missing, the next Openbox desktop start can bring it back. Check installation integrity with `./install.sh --verify` before changing services.
+
 ## Recover
 
 * **Queue full.** Exit 124 means the wait timed out. Keep the two-slot default until this host's memory and swap justify changing `MAX_DESKTOPS` (1–8) in `~/.config/agent-desktop/config`. The timer checks 30-minute idle leases every five minutes. A full pool can reclaim disconnected idle sessions sooner. Never stop another agent for a slot.

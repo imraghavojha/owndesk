@@ -62,6 +62,11 @@ def browser_checks(path, release):
         verify_order(r)
     print("Concurrent orders passed", len(batch))
 
+    click_checks(path, release)
+    order_checks(path, release)
+
+
+def click_checks(path, release):
     blocks = read(path / "clicks.jsonl")
     assert [r["block"] for r in blocks] == [0, 1]
     times = {"pointer": [], "locator": []}
@@ -74,6 +79,8 @@ def browser_checks(path, release):
     for mode, ms in times.items():
         print(mode, "clicks, median and max ms", len(ms), round(median(ms), 1), max(ms))
 
+
+def order_checks(path, release):
     blocks = read(path / "orders.jsonl")
     assert [r["block"] for r in blocks] == [111, 111, 112, 112]
     for block, task in zip(blocks, ("form", "tools", "tools", "form")):

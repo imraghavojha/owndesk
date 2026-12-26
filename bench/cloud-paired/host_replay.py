@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "lib"))
 sys.path.insert(0, str(HERE))
 from client import CLI, ROOT, Desktop
-from metrics import milliseconds, now
+from metrics import Failure, milliseconds, now
 from schedule import PLAN
 from site_fixture import Site, Ticket
 from smoke import Synthetic, RUNTIME
@@ -46,6 +46,9 @@ def replay(task, seed, site):
     if not test.linked(ROOT):
         raise RuntimeError("Selected service is not linked.")
     row = dict(task=task, seed=seed, release=ROOT.resolve().name, native_keys=PLAN["native_keys"], calls=[])
+    if args.compare_profiles:
+        row["temporary"] = LocalDesktop.temporary
+        row["io_pressure"] = Path("/proc/pressure/io").read_text().splitlines()
     desk = LocalDesktop("box", test.key, 1, row["calls"])
     desk.env = test.env.copy()
     ticket = Ticket(seed, task, 1, 0)
@@ -100,6 +103,11 @@ log("isolated")
             file_grade(row, "note", path, ticket.item + "\n" + ticket.qty)
         row["finish_ms"] = milliseconds(t)
         row["openbox"] = (test.folder / "openbox").is_file()
+    except Failure as exc:
+        if not args.compare_profiles:
+            raise
+        # Keep misses in the denominator without publishing client payloads.
+        row["error"] = str(exc) if str(exc) in ("page-form", "input-form", "download", "page-receipt") else "failure"
     finally:
         try:
             desk.stop()
@@ -108,6 +116,7 @@ log("isolated")
                 raise RuntimeError("Smoke cleanup failed.")
     row["total_ms"] = milliseconds(t)
     print(json.dumps(row), flush=True)
+    return "error" not in row
 
 
 if __name__ == "__main__":
@@ -118,15 +127,27 @@ if __name__ == "__main__":
     parser.add_argument("--wait-window", action="store_true", help="exercise launch with the default wait")
     parser.add_argument("--seed", type=int, default=71)
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--compare-profiles", action="store_true",
+                        help="alternate fresh persistent and temporary browser forms on an empty pool")
     args = parser.parse_args()
+    if args.compare_profiles and (args.profiles or args.temporary or args.wait_window or args.rounds < 2
+                                  or args.rounds % 2):
+        parser.error("--compare-profiles requires an even number of rounds and no other replay mode")
+    passed = True
     LocalDesktop.temporary = args.temporary
     PLAN["native_keys"] = args.native_keys
     site = Site()
     try:
         for seed in range(args.seed, args.seed + args.rounds):
+            if args.compare_profiles:
+                for temporary in ((False, True) if seed % 2 else (True, False)):
+                    LocalDesktop.temporary = temporary
+                    passed &= replay("form", seed, site)
+                continue
             tasks = ("profiles",) if args.profiles else ("form",) if args.temporary else ("editor", "form")
             for task in tasks:
                 replay(task, seed, site)
     finally:
         site.shutdown()
         site.server_close()
+    sys.exit(0 if passed else 1)
