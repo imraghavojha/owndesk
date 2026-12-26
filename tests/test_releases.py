@@ -18,6 +18,7 @@ from host import UNITS
 
 
 def fixture_release(prefix, name):
+    prefix.mkdir(mode=0o700, exist_ok=True)
     path = prefix / name
     for rel in ("bin", "lib", "mcp/.venv/bin", "systemd"):
         (path / rel).mkdir(parents=True)

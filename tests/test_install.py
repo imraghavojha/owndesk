@@ -56,6 +56,10 @@ class Setup(unittest.TestCase):
             check_prefix(self.prefix)
         self.prefix.unlink()
         release = fixture_release(self.prefix, "abcd001")
+        self.prefix.chmod(0o770)
+        with self.assertRaises(Unsafe):
+            check_prefix(self.prefix)
+        self.prefix.chmod(0o700)
         (self.prefix / "current").symlink_to(release.name)
         args = argparse.Namespace(prefix=self.prefix, no_link=False, action="verify", client=[])
         app = Installation(args)
