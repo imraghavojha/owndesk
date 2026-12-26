@@ -1,0 +1,13 @@
+arm,reference,task,n,vms,correct_delta,delta_pct,low,high,faster_vms,turnover_delta_pct,turnover_low,turnover_high,turnover_faster_vms
+own,t3,primary,all,1,2,-3.076,,,0,,,,
+own,t3,primary,1,1,0,-16.836,,,0,,,,
+own,t3,primary,2,1,0,-46.933,,,0,,,,
+own,t3,primary,4,1,2,30.287,,,1,,,,
+own,t3,queue,all,1,0,-40.56,,,0,-40.56,,,0
+own,t3,queue,1,1,0,-67.362,,,0,-67.362,,,0
+own,t3,queue,2,1,0,-59.894,,,0,-59.894,,,0
+own,t3,queue,4,1,0,-12.238,,,0,-12.238,,,0
+own,t3,tools,all,1,0,-56.284,,,0,,,,
+own,t3,tools,1,1,0,-55.841,,,0,,,,
+own,t3,tools,2,1,0,-54.05,,,0,,,,
+own,t3,tools,4,1,0,-57.542,,,0,,,,

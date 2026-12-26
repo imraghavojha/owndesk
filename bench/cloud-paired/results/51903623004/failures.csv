@@ -1,0 +1,3 @@
+seed,arm,event,task,n,i,error,finish_ms,last_op,verified_input,editor,chrome,correct_tag,hold,posted,downloads,full_copy,files_checked,probe_error
+17003,t3,trial,unicode,4,3,focus:editor,13849.136,key.check-other,True,,,,,0,,,draft note,
+17003,t3,trial,mixed,4,3,copy,7507.596,key.copy,False,,,,,0,0,,,

@@ -1,0 +1,13 @@
+seed,arm,mode,delegated,scope,session,verified,error,last_op,cleanup_error
+17601,own,ssh-scoped,True,True,False,True,,python.submit,
+17601,own,ssh,False,True,True,False,mcp:cgroup,python.private,
+17601,t3,ssh-scoped,True,True,False,True,,key.submit,
+17601,t3,ssh,False,True,True,True,,key.submit,
+17601,opt,ssh-scoped,True,True,False,True,,python.submit,
+17601,opt,ssh,False,True,True,False,mcp:cgroup,python.private,
+17602,opt,ssh,False,True,True,False,mcp:cgroup,python.private,
+17602,opt,ssh-scoped,True,True,False,True,,python.submit,
+17602,t3,ssh,False,True,True,True,,key.submit,
+17602,t3,ssh-scoped,True,True,False,True,,key.submit,
+17602,own,ssh,False,True,True,False,mcp:cgroup,python.private,
+17602,own,ssh-scoped,True,True,False,True,,python.submit,

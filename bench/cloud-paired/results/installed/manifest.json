@@ -1,0 +1,14 @@
+{
+  "run": 51905226618,
+  "job": 160477681255,
+  "suite": "gui",
+  "task": "suite",
+  "seed": 17,
+  "revision": "67b666c8de2ba92184d0ef43bc3c90fb1390f3c9",
+  "artifact": 17895084247,
+  "status": "success",
+  "name": "evidence-gui",
+  "file": "gui-51905226618.json",
+  "zip_sha256": "077d79de4b5ea2c08c72f345ef45f0ce71e3362cb246eb49528596782068ad9f",
+  "sha256": "4fea03ab12ed20eafbd3167e93d274605cc87d2b45d88dddcea82da5fb9c26ef"
+}
