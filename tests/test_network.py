@@ -3,8 +3,12 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -94,6 +98,30 @@ class Network(unittest.TestCase):
         self.assertEqual(rows["network.tailscale"]["detail"], "NeedsMachineAuth")
         self.assertEqual([c[0] for c in commands], ["ip", "getent", "getent", "getent", "tailscale",
                                                     "tailscale", "ssh"])
+
+    def test_cli_deadline_kills_wedged_ssh_and_bounds_retries(self):
+        cli = Path(__file__).resolve().parents[1] / "bin/agent-desktop"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name, code in (("ip", "echo 'default dev test'"), ("ssh", """
+echo attempt >> "$HOME/calls"
+echo "$PRIVATE" >&2
+sleep 30 &
+wait
+""")):
+                script = folder / name
+                script.write_text("#!/bin/sh\n" + code)
+                script.chmod(0o700)
+            env = dict(HOME=tmp, PATH=tmp + ":/usr/bin:/bin", PRIVATE=PRIVATE)
+            start = time.monotonic()
+            result = subprocess.run([cli, "network", "--ssh", PRIVATE, "--attempts", "2", "--timeout", "1",
+                                     "--json"], env=env, capture_output=True, text=True, timeout=8)
+            self.assertLess(time.monotonic() - start, 7)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout)["checks"][-1]["detail"], "timeout")
+            self.assertEqual((folder / "calls").read_text().splitlines(), ["attempt"] * 2)
+            self.assertNotIn(PRIVATE, result.stdout + result.stderr)
+            self.assertFalse((folder / ".ssh").exists())
 
     def test_tailscale_whitelist(self):
         for body, expected in (("bad json", "unknown"), ('{"BackendState":"NeedsLogin"}', "NeedsLogin"),
