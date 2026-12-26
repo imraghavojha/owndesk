@@ -9,13 +9,17 @@ Use [the test map](#promise-evidence-and-boundary) to find failure evidence, [th
 On a checkout with GitHub CLI access to this public repository, use the workflow from the branch being checked.
 
 ```sh
-ref=cloud/owndesk-release-candidate
+ref=cloud/owndesk-unattended
 gh workflow run ci.yml --ref "$ref" -f suite=installed
 gh workflow run ci.yml --ref "$ref" -f suite=extended
 gh run list --branch "$ref" --workflow ci.yml
 ```
 
 A push or PR runs ShellCheck and `tests/run.sh`. Pull requests and pushes to main also run `installed`. The long experiments require an explicit dispatch. The `installed` job clones the versioned source bundle into the disposable account and runs `tests/e2e.sh` on the selected release. A successful standalone dispatch also saves the tested source, commit and SHA-256 for seven days. The `extended` dispatch adds the fast job, independent faults and clipboard jobs, and an installed job with simulations, differential checks, e2e, isolation, soak, four GUI variants and the login exercise. An unscheduled job provides no evidence.
+
+On this branch, `installed` also upgrades from `78da6b0` with its timer active and verifies rollback. The VM needs OpenSSH server installed. After the normal acceptance suite, [the loopback fixture](../tests/verify/ssh.sh) runs a short-lived sshd bound only to 127.0.0.1 with throwaway keys. [The pilot](../tests/verify/unattended.py) checks an actual login outside the delegated cgroup, a synthetic MCP call, zero opens of the login seed, idle supervisor pinning during GC, queue admission and lease-preserving local and SSH observations. It deliberately presents a mismatched host key and fails a disposable service to test reporting. Wall time and caller CPU cover five monitor samples per path. Remote CPU is unmeasured. This fixture never runs as part of installation.
+
+The operating tools adapt ideas from [t3os v0.0.6](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f), especially the setup plan, named doctor checks, bounded SSH, and explicit selection of the inner agent's identity. OwnDesk uses a fixed remote command, validates the returned fields, keeps its existing allocator and provides advisory network checks. There is no OS imaging or network watchdog.
 
 For paired suites, `-f control=optimized` selects `3850c0f` (default) and `-f control=main` selects original main at `7235f46`. They are immutable commits, independent of branch movement. The CLI equivalent is `tests/verify/ubuntu.sh compare suite 17 candidate main`. Use the **same** control for the reporter. For original main, pass `--control 7235f46117b46d11222d0162d95fe602c10c90d2` to `report.py`, `browser_report.py` or `first_report.py`. The `profiles` suite also accepts either control, upgrades a stopped authenticated profile, exercises the candidate and then checks rollback, uninstall and reinstall. Every stage requires recognition by the local server and Chrome.
 
