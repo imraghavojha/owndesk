@@ -1,5 +1,6 @@
 """Run one unseeded synthetic desktop and a real stdio tool call, then retire only that session."""
 import argparse
+from contextlib import ExitStack
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -24,6 +25,7 @@ class Synthetic:
         self.data = home / ".local/share/agent-desktop" / self.token
         self.downloads = home / "Downloads/owndesk" / self.token
         self.created = {}
+        self.handles = ExitStack()
         self.env = probe_env(self.key)
         for key in ("AGENT_DESKTOP_MAX", "AGENT_DESKTOP_CONFIG"):
             if key in os.environ:
@@ -55,22 +57,47 @@ class Synthetic:
                     raise Unsafe("Existing or linked path.")
             for path in (self.state, self.data, self.downloads):
                 path.mkdir(mode=0o700, parents=True)
-                self.created[path] = path.lstat()
+                # An unlinked directory's inode can be reused immediately.
+                # Retain the actual directories through stop and cleanup.
+                fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                self.handles.callback(os.close, fd)
+                self.created[path] = fd
             # A pre-existing empty Chrome directory also blocks seeding on older services.
             (self.data / "chrome").mkdir(mode=0o700)
             (self.state / "thread-id").write_text(self.key + "\n")
 
     def cleanup(self, cli, attempted):
+        with self.handles:
+            return self._cleanup(cli, attempted)
+
+    def _cleanup(self, cli, attempted):
         if attempted and run([cli, "stop"], env=self.env, timeout=35).code:
             return False
         if self.created:
             with allocation(self.runtime):
-                if (not self.stopped() or any(not os.path.samestat(info, path.lstat()) or has_mount(path)
-                                              for path, info in self.created.items())):
+                if not self.stopped():
                     return False
+                remaining = []
+                for path, fd in self.created.items():
+                    # ExecStopPost already removes the downloads directory when empty.
+                    try:
+                        current = path.lstat()
+                    except FileNotFoundError:
+                        if path == self.downloads:
+                            continue
+                        return False
+                    if not os.path.samestat(os.fstat(fd), current) or has_mount(path):
+                        return False
+                    remaining.append(path)
                 if attempted and (self.state / "thread-id").read_text() != self.key + "\n":
                     return False
-                for path in self.created:
+                # A smoke call never downloads files. Preserve anything unexpected.
+                if self.downloads in remaining:
+                    if os.listdir(self.created[self.downloads]):
+                        return False
+                    self.downloads.rmdir()
+                    remaining.remove(self.downloads)
+                for path in remaining:
                     shutil.rmtree(path)
         return True
 

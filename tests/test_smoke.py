@@ -89,6 +89,30 @@ class Smoke(unittest.TestCase):
         self.assertFalse(self.session.cleanup("cli", False))
         self.assertTrue(self.session.data.is_dir())
 
+    def test_stop_post_removes_only_empty_downloads(self):
+        self.session.reserve()
+        self.session.downloads.rmdir()
+        with patch.object(smoke, "run", return_value=Result(0)):
+            self.assertTrue(self.session.cleanup("cli", True))
+        self.assertFalse(any(path.exists() for path in self.session.created))
+
+    def test_stop_post_replaced_downloads(self):
+        self.session.reserve()
+        self.session.downloads.rmdir()
+        self.session.downloads.symlink_to(self.login.parent)
+        with patch.object(smoke, "run", return_value=Result(0)):
+            self.assertFalse(self.session.cleanup("cli", True))
+        self.assertTrue(self.login.is_file())
+        self.assertTrue(self.session.state.is_dir())
+
+    def test_unexpected_download_is_preserved(self):
+        self.session.reserve()
+        document = self.session.downloads / "never-delete"
+        document.write_text("synthetic")
+        with patch.object(smoke, "run", return_value=Result(0)):
+            self.assertFalse(self.session.cleanup("cli", True))
+        self.assertEqual(document.read_text(), "synthetic")
+
 
 if __name__ == "__main__":
     unittest.main()
