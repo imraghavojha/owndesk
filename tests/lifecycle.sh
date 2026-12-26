@@ -492,12 +492,21 @@ connect two
 AGENT_DESKTOP_ID=new timeout 30 "$cli" start --wait 20 > "$fixture/queue.out" 2> "$fixture/queue.err" &
 waiter=$!
 until grep -q 'Waiting for a desktop slot' "$fixture/queue.err"; do kill -0 "$waiter"; sleep 0.1; done
+python3 -IB - "$fixture" <<'WAITING'
+import sys, time
+from pathlib import Path
+sys.path.insert(0, "lib")
+from monitor import waiting
+assert waiting(Path(sys.argv[1]), time.time())[0] == 1
+WAITING
+if grep -Eq "one|two" "$fixture/queue.err"; then echo "Leaked desktop name" >&2; exit 1; fi
 rm "$fixture/units/agent-desktop@${tokens[one]}.service"
 file=$fixture/units/agent-desktop@${tokens[new]}.service
 until [[ -f $file && $(<"$file") == activating ]]; do kill -0 "$waiter"; sleep 0.1; done
 echo active > "$fixture/next-state"
 mv "$fixture/next-state" "$file"
 wait "$waiter"
+if compgen -G "$fixture/agent-desktop-wait.*" >/dev/null; then echo "Leaked queued caller" >&2; exit 1; fi
 [[ $(<"$fixture/queue.out") == DISPLAY=:21* ]]
 disconnect
 echo 'PASS a queued start takes a slot when one frees'
