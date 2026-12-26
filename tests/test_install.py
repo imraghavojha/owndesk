@@ -73,6 +73,7 @@ class Setup(unittest.TestCase):
                 verify_legacy(path)
 
     def test_registration_after_legacy_rollback(self):
+        self.prefix.mkdir(mode=0o700)
         legacy = self.prefix / "78da6b0"
         legacy.mkdir(parents=True)
         (legacy / ".complete").touch()
