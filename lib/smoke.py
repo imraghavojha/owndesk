@@ -9,7 +9,7 @@ import sys
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from host import DEFAULT_PREFIX, ROOT, RUNTIME, Report, config_home, ctl, probe_env, run
+from host import DEFAULT_PREFIX, ROOT, RUNTIME, Report, ctl, probe_env, run
 from prune import has_mount
 from releases import Unsafe, allocation, check_prefix, locked, selector, verify
 
@@ -28,6 +28,16 @@ class Synthetic:
         for key in ("AGENT_DESKTOP_MAX", "AGENT_DESKTOP_CONFIG"):
             if key in os.environ:
                 self.env[key] = os.environ[key]
+
+    def linked(self, release):
+        # A PAM login and the user manager may have different XDG settings.
+        # Ask about the exact instance that will start, including overrides
+        # that could supersede the installed service template.
+        result = ctl("show", "-p", "FragmentPath", "--value", f"agent-desktop@{self.token}.service",
+                     runtime=self.runtime)
+        fragment = Path(result.out)
+        return (not result.code and fragment.is_absolute()
+                and fragment.samefile(release / "systemd/agent-desktop@.service"))
 
     def stopped(self):
         result = ctl("show", "-p", "ActiveState,Job", f"agent-desktop@{self.token}.service", runtime=self.runtime)
@@ -111,11 +121,11 @@ def main():
             phase = "integrity"
             verify(release)
             phase = "unit"
-            unit = "agent-desktop@.service"
-            if not (config_home() / "systemd/user" / unit).samefile(release / "systemd" / unit):
+            session = Synthetic(Path.home(), RUNTIME)
+            if not session.linked(release):
                 raise Unsafe("Mismatched service.")
             phase = "session"
-            Synthetic(Path.home(), RUNTIME).run(release / "bin/agent-desktop", report)
+            session.run(release / "bin/agent-desktop", report)
     except (OSError, Unsafe, RuntimeError):
         report.check("smoke.install", False, "Verify the linked installation and user manager before smoke.",
                      detail=phase)

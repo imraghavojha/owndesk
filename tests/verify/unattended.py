@@ -12,6 +12,7 @@ import statistics
 import subprocess
 import sys
 import time
+import traceback
 
 HOME = Path.home()
 RUN = Path("/run/user") / str(os.getuid())
@@ -22,6 +23,8 @@ STATE = HOME / ".local/state/agent-desktop"
 CANARY = "synthetic-private-label"
 HOST = "od-pilot"
 PHASES = {"prefix", "lock", "selector", "integrity", "unit", "session"}
+ERRORS = {"timeout", "unavailable", "auth", "refused", "offline", "dns", "host_key",
+          "transport", "invalid", "remote", "manager"}
 assert (__debug__ and HOME == Path("/home/odverify") and os.getuid() > 0
         and (HOME / ".config/systemd/user/verify.service").is_file() and (HOME / ".ssh/key.pub").is_file())
 
@@ -41,18 +44,18 @@ def check(*args, timeout=90):
     data = json.loads(proc.stdout)
     if not data["ok"]:
         # Never emit data or diagnostics from ssh, desktop processes or the journal.
+        if data.get("error") in ERRORS:
+            print("Monitor category", data["error"], flush=True)
         for item in data.get("checks", []):
             if item["status"] == "fail" and item["id"] in {
                 "smoke.desktop", "smoke.reserve", "smoke.cleanup", "smoke.mcp", "smoke.install",
-                "network.ssh", "systemd.user", "systemd.reaper", "release.current", "mcp.python"
+                "network.ssh", "systemd.user", "systemd.runtime", "systemd.units", "systemd.reaper",
+                "release.current", "mcp.python"
             }:
                 print("Failed check", item["id"], flush=True)
                 if item["id"] == "smoke.install" and item.get("detail") in PHASES:
                     print("Installation phase", item["detail"], flush=True)
-                if item["id"] == "network.ssh" and item.get("detail") in {
-                    "timeout", "unavailable", "auth", "refused", "offline", "dns",
-                    "host_key", "transport", "invalid", "remote"
-                }:
+                if item["id"] == "network.ssh" and item.get("detail") in ERRORS:
                     print("SSH category", item["detail"], flush=True)
         raise AssertionError("unsuccessful probe")
     assert proc.returncode == 0
@@ -234,10 +237,7 @@ def observe():
         config.unlink()
 
 
-def main():
-    known = HOME / ".ssh/known_hosts"
-    before = known.stat().st_mtime_ns
-    check("network", "--dns", "localhost", "--ssh", HOST, "--json")
+def ssh_login():
     login = invoke("ssh", "-nT", HOST, 'exec python3 -IB "$HOME/src/tests/verify/unattended.py" inner', timeout=210)
     for line in login.stdout.splitlines():
         if line in {"Installation phase " + p for p in PHASES} or line in (
@@ -249,13 +249,24 @@ def main():
         for line in re.findall(r'File "[^"]*/unattended.py", line (\d+)', login.stderr):
             print("SSH test location", line, flush=True)
         raise AssertionError("plain SSH pilot failed")
-    dormant_client()
-    observe()
-    reject_changed_key()
-    failed_service()
+
+
+def main():
+    known = HOME / ".ssh/known_hosts"
+    before = known.stat().st_mtime_ns
+    check("network", "--dns", "localhost", "--ssh", HOST, "--json")
+    failed = []
+    for test in (ssh_login, dormant_client, observe, reject_changed_key, failed_service):
+        try:
+            test()
+        except Exception as exc:
+            lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == __file__]
+            print("FAIL", test.__name__, "lines", *lines, flush=True)
+            failed.append(test.__name__)
     assert known.stat().st_mtime_ns == before
     assert invoke(CLI, "gc", "--days", "0", "--apply", "--json").returncode == 0
     assert invoke(HOME / "src/install.sh", "--verify").returncode == 0
+    assert not failed, "unattended checks failed"
     print("PASS unattended", flush=True)
 
 
