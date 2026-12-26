@@ -18,7 +18,7 @@ cleanup() {
     sudo systemctl stop "$unit" >/dev/null 2>&1 || :
     sudo rm -f -- "$keys"/host{,.pub} "$keys/pid"
     sudo rmdir -- "$keys"
-    "${as_user[@]}" rm -f -- "$home/.ssh/"{key,key.pub,config,known_hosts}
+    "${as_user[@]}" rm -f -- "$home/.ssh/"{key,key.pub,config,known_hosts,mismatch}
     "${as_user[@]}" rmdir -- "$home/.ssh"
 }
 trap cleanup EXIT
@@ -27,8 +27,13 @@ sudo ssh-keygen -q -t ed25519 -N '' -f "$keys/host"
 "${as_user[@]}" ssh-keygen -q -t ed25519 -N '' -f "$home/.ssh/key"
 sudo awk -v port="$port" '{print "[127.0.0.1]:" port, $1, $2}' "$keys/host.pub" |
     "${as_user[@]}" tee "$home/.ssh/known_hosts" >/dev/null
+sudo awk -v port="$port" '{print "[127.0.0.1]:" port, $1, $2}' "$home/.ssh/key.pub" |
+    "${as_user[@]}" tee "$home/.ssh/mismatch" >/dev/null
 "${as_user[@]}" tee "$home/.ssh/config" >/dev/null <<CONF
-Host od-pilot
+Host od-mismatch
+    UserKnownHostsFile ~/.ssh/mismatch
+    GlobalKnownHostsFile /dev/null
+Host od-pilot od-mismatch
     HostName 127.0.0.1
     Port $port
     User $account
@@ -40,7 +45,7 @@ Host od-pilot
 CONF
 # sudo can retain the runner's group-write umask. Keep OpenSSH StrictModes enabled.
 "${as_user[@]}" chmod 0700 "$home"
-"${as_user[@]}" chmod 0600 "$home/.ssh/"{config,known_hosts,key,key.pub}
+"${as_user[@]}" chmod 0600 "$home/.ssh/"{config,known_hosts,mismatch,key,key.pub}
 sudo mkdir -p /run/sshd
 sudo systemd-run --quiet --unit="$unit" --collect --service-type=exec -p RuntimeMaxSec=600 \
     /usr/sbin/sshd -D -f /dev/null -h "$keys/host" -p "$port" -o ListenAddress=127.0.0.1 \

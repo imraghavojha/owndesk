@@ -123,6 +123,59 @@ def dormant_client():
     print("PASS dormant-release-pin", flush=True)
 
 
+def reject_changed_key():
+    path = HOME / ".ssh/mismatch"
+    before = path.stat().st_mtime_ns
+    for mode in ("network", "monitor"):
+        result = invoke(CLI, mode, "--ssh", "od-mismatch", "--json", timeout=15)
+        assert result.returncode == 1 and not result.stderr
+        assert all(word not in result.stdout for word in (str(HOME), "od-mismatch", "127.0.0.1", "SHA256:"))
+        data = json.loads(result.stdout)
+        if mode == "monitor":
+            assert data["error"] == "host_key"
+        else:
+            assert data["checks"][-1]["detail"] == "host_key"
+        assert path.stat().st_mtime_ns == before
+    print("PASS changed-host-key", flush=True)
+
+
+def failed_service():
+    # Replace the start command only on a never-used synthetic instance. No
+    # worker or profile, just an actual manager result and private log text.
+    name = "agent-desktop@" + token("od-verify-failure") + ".service"
+    override = HOME / ".config/systemd/user" / (name + ".d")
+    config = override / "fail.conf"
+    ctl = ("systemctl", "--user")
+    override.mkdir()
+    try:
+        with config.open("x") as f:
+            f.write(f"""[Service]
+ExecStart=
+ExecStart=/bin/sh -c 'echo {CANARY} >&2; exit 1'
+ExecStop=
+ExecStopPost=
+""")
+        assert invoke(*ctl, "daemon-reload").returncode == 0
+        assert invoke(*ctl, "start", name).returncode
+        assert invoke(*ctl, "is-failed", name).returncode == 0
+        for _ in range(10):
+            data = check("monitor", "--json")
+            assert data["failed_units"] >= 1
+            if any(r["result"] in ("exit-code", "failed") for r in data["recent_failures"] or ()):
+                break
+            time.sleep(.2)
+        else:
+            raise AssertionError("missing structured unit failure")
+        remote = check("monitor", "--ssh", HOST, "--json")
+        assert remote["failed_units"] >= 1 and remote["recent_failures"]
+    finally:
+        invoke(*ctl, "reset-failed", name)
+        config.unlink(missing_ok=True)
+        override.rmdir()
+        assert invoke(*ctl, "daemon-reload").returncode == 0
+    print("PASS real-journal-failure", flush=True)
+
+
 def observe():
     first = dict(os.environ, AGENT_DESKTOP_ID=CANARY)
     second = dict(os.environ, AGENT_DESKTOP_ID="queued-canary", AGENT_DESKTOP_EVICT_SECONDS="1800")
@@ -198,6 +251,8 @@ def main():
         raise AssertionError("plain SSH pilot failed")
     dormant_client()
     observe()
+    reject_changed_key()
+    failed_service()
     assert known.stat().st_mtime_ns == before
     assert invoke(CLI, "gc", "--days", "0", "--apply", "--json").returncode == 0
     assert invoke(HOME / "src/install.sh", "--verify").returncode == 0
