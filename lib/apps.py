@@ -13,12 +13,17 @@ import time
 
 
 class DesktopApps(socketserver.UnixStreamServer):
-    def __init__(self, runtime, state, size):
+    def __init__(self, runtime, state, size, *, bind=False):
         self.state = state
         self.size = size
         self.recording = None
         self.apps = []
         self.log = (runtime / "apps.log").open("ab", buffering=0)
+        self.runtime = runtime
+        if bind:
+            super().__init__(str(runtime / "apps.sock"), AppRequest)
+            (runtime / "apps.ready").touch()
+            return
         # One pre-bound Unix listener passed by systemd-socket-activate.
         if os.environ.pop("LISTEN_PID", "") != str(os.getpid()) or os.environ.pop("LISTEN_FDS", "") != "1":
             raise ValueError("Expected one application socket.")
@@ -46,6 +51,9 @@ class DesktopApps(socketserver.UnixStreamServer):
             self.apps.append(app)
             return app.pid
         if action == "record-start":
+            # Sticky until the unit stops. Even a partially started recording
+            # gets the shutdown handshake before the cgroup is signalled.
+            (self.runtime / "record-requested").touch()
             return self.start_recording()
         if action in ("record-stop", "shutdown"):
             if action == "shutdown" and self.recording is None:
@@ -255,8 +263,9 @@ def main():
     operation, *args = sys.argv[1:]
     try:
         if operation == "serve":
-            runtime, state, size = args
-            with DesktopApps(Path(runtime), Path(state), size) as server:
+            bind = args[:1] == ["--bind"]
+            runtime, state, size = args[int(bind):]
+            with DesktopApps(Path(runtime), Path(state), size, bind=bind) as server:
                 # Reap apps on exit. The normal post-request pass also covers
                 # a child that exits before dispatch has appended its Popen.
                 signal.signal(signal.SIGCHLD, server.service_actions)

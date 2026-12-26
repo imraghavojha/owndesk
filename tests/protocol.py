@@ -656,7 +656,10 @@ async def test_fragmented_replies(tmp):
     worker = tmp / "mcp/worker.py"
     worker.write_text(r'''
 import json, sys, os, time
-if sys.argv[1:]:
+if sys.argv[1:] == ["preload"]:
+    size = int.from_bytes(sys.stdin.buffer.read(8), "big")
+    assert b"AGENT_DESKTOP_LEASE_ID=" in sys.stdin.buffer.read(size)
+elif sys.argv[1:]:
     sys.exit(0)
 for cmd in sys.stdin:
     code = json.loads(cmd)["code"]

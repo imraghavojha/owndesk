@@ -24,6 +24,36 @@ from tempfile import TemporaryFile
 from types import SimpleNamespace
 from weakref import WeakSet
 
+def read_environment(stream):
+    def take(size):
+        buf = bytearray()
+        while len(buf) < size:
+            chunk = stream.read(size - len(buf))
+            if not chunk:
+                raise EOFError("Incomplete environment from the desktop supervisor.")
+            buf.extend(chunk)
+        return bytes(buf)
+
+    size = int.from_bytes(take(8), "big")
+    if not 0 < size <= 8 << 20:
+        raise ValueError("Invalid desktop environment size.")
+    return dict(entry.split(b"=", 1) for entry in take(size).split(b"\0") if entry)
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["preload"]:
+    # No X connection, user imports or agent code before desktop allocation.
+    # -u does not disable buffering for stdin. Use an unbuffered duplicate
+    # so the first JSON frame stays on the pipe for main().
+    import Xlib.display
+    import Xlib.ext.xtest
+    import threading
+    with os.fdopen(os.dup(0), "rb", buffering=0) as bootstrap:
+        environment = read_environment(bootstrap)
+    os.environ.clear()
+    os.environb.update(environment)
+    del environment, sys.argv[1]
+
+
 namespace = {}
 MAX_OUTPUT = 40_000
 images = []
@@ -663,6 +693,72 @@ def repeat_delay():
     return .15
 
 
+def key(*names):
+    """Tap a shortcut, for example key("ctrl", "s"). No held modifiers."""
+    if not names or not all(isinstance(name, str) and name for name in names):
+        raise ValueError("Pass one or more nonempty key names.")
+    if not fast_session or not send_keys([names]):
+        namespace["pyautogui"].hotkey(*names)
+
+
+def type_text(text):
+    """Insert ordinary text, using the guarded clipboard for Unicode."""
+    if not isinstance(text, str):
+        raise TypeError("type_text expects a string.")
+    if not text.isascii():
+        return namespace["paste_text"](text)
+    if not fast_session or not send_keys([(char,) for char in text]):
+        namespace["pyautogui"].write(text)
+
+
+def send_keys(chords):
+    # Use the existing private X connection. Preflight the entire sequence
+    # before sending anything, so fallback can never replay a partial edit.
+    from Xlib import X, XK
+    from Xlib.ext.xtest import fake_input
+
+    aliases = {"ctrl": "Control_L", "shift": "Shift_L", "alt": "Alt_L",
+               "win": "Super_L", "enter": "Return", "return": "Return",
+               "space": "space", "tab": "Tab", "backspace": "BackSpace",
+               "esc": "Escape", "delete": "Delete", "end": "End", "home": "Home",
+               "up": "Up", "down": "Down", "left": "Left", "right": "Right"}
+    client = desktop_x11()
+    root = client.screen().root
+    screen = client.screen()
+    sequence = []
+    for chord in chords:
+        codes = []
+        for name in chord:
+            symbol = ord(name) if len(name) == 1 else XK.string_to_keysym(aliases.get(name.lower(), ""))
+            if not symbol:
+                return False
+            code = client.keysym_to_keycode(symbol)
+            if not code or client.keycode_to_keysym(code, 0) != symbol:
+                return False
+            codes.append(code)
+        sequence.append(codes)
+    previous = None
+    for codes in sequence:
+        if codes == previous:
+            time.sleep(repeat_delay())
+        point = root.query_pointer()
+        if (point.root_x in (0, screen.width_in_pixels - 1)
+                and point.root_y in (0, screen.height_in_pixels - 1)):
+            raise RuntimeError("Pointer at fail-safe corner. Move it before sending keys.")
+        pressed = []
+        try:
+            for code in codes:
+                fake_input(client, X.KeyPress, code)
+                pressed.append(code)
+        finally:
+            for code in reversed(pressed):
+                fake_input(client, X.KeyRelease, code)
+            client.sync()
+        previous = codes
+    time.sleep(.005)
+    return True
+
+
 def steady_typing(module):
     typewrite = module.typewrite
 
@@ -755,7 +851,7 @@ def initialize_namespace():
         namespace.update(
             __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
             log=print, screenshot=grab, display=display,
-            launch=launch, view=view, paste_text=paste_text,
+            launch=launch, view=view, paste_text=paste_text, key=key, type_text=type_text,
             browser=browser, windows=windows, ui=ui, downloads=downloads,
         )
         initialized = True

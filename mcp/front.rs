@@ -69,6 +69,7 @@ struct Server {
     current: Option<Active>,
     worker: Option<Worker>,
     launcher: Option<(Child, Instant)>,
+    warming: Option<Child>,
     lease: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
     notice: Option<&'static str>,
@@ -303,6 +304,18 @@ impl Server {
                 let mut stderr = child.stderr.take().unwrap();
                 let pid = child.id();
                 self.launcher = Some((child, Instant::now() + Duration::from_secs(55)));
+                // Import the interpreter and X11 libraries in parallel with
+                // allocation. No environment or code until _env succeeds.
+                self.warming = Command::new(&self.python)
+                    .env_clear()
+                    .arg("-IBu")
+                    .arg(self.root.join("worker.py"))
+                    .arg("preload")
+                    .process_group(0)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .spawn()
+                    .ok();
                 self.epoch += 1;
                 let epoch = self.epoch;
                 let sender = self.events.clone();
@@ -365,11 +378,26 @@ impl Server {
         if lease.is_none() {
             return Err(io::Error::other("Missing desktop lease"));
         }
-        let mut worker = self
-            .python()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
+        let mut header = Vec::new();
+        let mut worker = if let Some(child) = self.warming.take() {
+            // Length prefix, then the NUL-delimited environment. Preserve
+            // arbitrary Unix path bytes and exclude shell bookkeeping.
+            header.extend_from_slice(&[0; 8]);
+            for (k, v) in &self.environment {
+                header.extend_from_slice(k.as_encoded_bytes());
+                header.push(b'=');
+                header.extend_from_slice(v.as_encoded_bytes());
+                header.push(0);
+            }
+            let size = (header.len() - 8) as u64;
+            header[..8].copy_from_slice(&size.to_be_bytes());
+            child
+        } else {
+            self.python()
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()?
+        };
         if self.lease.is_some() && lease != self.lease {
             self.notice = Some(RESTARTED)
         }
@@ -380,6 +408,10 @@ impl Server {
         let mut stdin = worker.stdin.take().unwrap();
         let (write, requests) = sync_channel::<Vec<u8>>(1);
         thread::spawn(move || {
+            if stdin.write_all(&header).is_err() {
+                return;
+            }
+            drop(header);
             while let Ok(frame) = requests.recv() {
                 if stdin.write_all(&frame).is_err() {
                     break;
@@ -419,6 +451,10 @@ impl Server {
 
     fn stop(&mut self, recover: bool) {
         self.epoch += 1;
+        if let Some(mut child) = self.warming.take() {
+            kill_group(child.id());
+            let _ = child.wait();
+        }
         if let Some((mut launcher, _)) = self.launcher.take() {
             kill_group(launcher.id());
             let _ = launcher.wait();
@@ -572,6 +608,7 @@ fn main() -> io::Result<()> {
         current: None,
         worker: None,
         launcher: None,
+        warming: None,
         environment: vec![],
         lease: None,
         notice: None,
@@ -628,6 +665,7 @@ fn main() -> io::Result<()> {
             Err(RecvTimeoutError::Timeout) => server.timeout(),
             Ok(Event::Environment(epoch, result)) if epoch == server.epoch => {
                 if let Err(e) = server.launch(result) {
+                    server.stop(false);
                     server.fail(&e.to_string())
                 }
             }

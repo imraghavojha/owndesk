@@ -145,6 +145,10 @@ start_session() {
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Only the full desktop needs the XFCE profile and autostart filters.
     if [[ $session == openbox ]]; then
+        # Listen while X starts. No application is accepted by the CLI or
+        # MCP until this service has published its checked display and lease.
+        python3 -IS "$lib_dir/apps.py" serve --bind "$runtime" "$state" "${width}x${height}" &
+        apps_pid=$!
         openbox_config
         seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
     else
@@ -181,17 +185,19 @@ start_session() {
         GTK_MODULES=gail:atk-bridge xfce4-session &
         session_pid=$!
     fi
-    # The first launch or recording replaces this listener in the same PID.
-    # Pass environment names, never their values, on the command line.
-    local -a exported
-    mapfile -t exported < <(compgen -e)
-    systemd-socket-activate --listen="$runtime/apps.sock" "${exported[@]/#/--setenv=}" -- \
-        python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
-    apps_pid=$!
+    if [[ $session == xfce ]]; then
+        # The first launch or recording replaces this listener in the same PID.
+        # Pass environment names, never their values, on the command line.
+        local -a exported
+        mapfile -t exported < <(compgen -e)
+        systemd-socket-activate --listen="$runtime/apps.sock" "${exported[@]/#/--setenv=}" -- \
+            python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
+        apps_pid=$!
+    fi
     for ((attempt=0; attempt<160; attempt++)); do
         kill -0 "$session_pid" 2>/dev/null || die "$session exited before desktop readiness."
         kill -0 "$apps_pid" 2>/dev/null || die "The application launcher exited before desktop readiness."
-        if [[ -S $runtime/apps.sock ]]; then
+        if [[ -S $runtime/apps.sock && ( $session == xfce || -f $runtime/apps.ready ) ]]; then
             if [[ $session == openbox ]]; then
                 if LC_ALL=C wmctrl -m 2>/dev/null | grep -q '^Name: Openbox$'; then break; fi
             elif wmctrl -l -x 2>/dev/null |
@@ -243,7 +249,7 @@ stop_session() {
     # their document locks and Chrome writes its cookies.
     matches=$(app_windows) || true
     for window in $matches; do wmctrl -i -c "$window" || true; done
-    if [[ -S $runtime/apps.sock && -f $runtime/apps.ready ]]; then
+    if [[ -S $runtime/apps.sock && -f $runtime/apps.ready && -f $runtime/record-requested ]]; then
         timeout 9s python3 -IBS "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
     # Chrome writes its cookies as its last processes exit, which can be after
@@ -268,7 +274,7 @@ stop_session_post() {
     touch -c -- "$data"
     unmount_document_portal || true
     # It ends every other process in this unit, including this shell.
-    exec python3 "$lib_dir/stop-clean.py" "$token"
+    exec python3 -IBS "$lib_dir/stop-clean.py" "$token"
 }
 
 reap_desktops() {
@@ -384,9 +390,8 @@ case $1 in
             *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
         esac
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
-        # Prepare the independent launcher and chooser trees while the
-        # private activation directory is being built. Join before D-Bus
-        # inherits any of these paths.
+        # Build independent launcher and chooser trees during scratch setup.
+        # Join before D-Bus inherits any of these paths.
         seed_chrome_launchers &
         launchers_pid=$!
         seed_dialog_defaults &
@@ -397,8 +402,7 @@ case $1 in
         fi
         mkdir -m 0700 -- "$scratch"
         mkdir -p -- "$downloads"
-        set_desktop_env
-        install -d -m 0700 -- "$XDG_RUNTIME_DIR"
+        install -d -m 0700 -- "$runtime/xdg"
         wait "$launchers_pid"
         wait "$defaults_pid"
         set_desktop_env

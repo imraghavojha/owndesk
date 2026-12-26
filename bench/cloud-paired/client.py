@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import time
 
+from schedule import PLAN
 from metrics import Failure, HOME, UID, milliseconds, now, require
 
 ROOT = HOME / ".local/lib/owndesk/current"
@@ -188,12 +189,15 @@ class Desktop:
                     self.text("type_text", stage, text=action[0])
                 else:
                     fn = "pyautogui.write" if action[0].isascii() else "paste_text"
+                    if PLAN.get("native_keys"):
+                        fn = "type_text"
                     code.append(f"{fn}({action[0]!r})")
             elif self.t3:
                 keys.append(action)
             else:
                 chord = action.lower().replace("return", "enter").split("+")
-                code.append(f"pyautogui.hotkey(*{chord!r})")
+                fn = "key" if PLAN.get("native_keys") else "pyautogui.hotkey"
+                code.append(f"{fn}(*{chord!r})")
         if self.t3:
             flush()
         else:
