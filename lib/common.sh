@@ -162,7 +162,12 @@ desktop_name() {
 
 set_desktop_env() {
     unset "${desktop_unset[@]}"
-    export XDG_MENU_PREFIX=xfce-
+    # Use the running session's choice even if the service override has changed.
+    if [[ -e $runtime/openbox ]]; then
+        export XDG_MENU_PREFIX= XDG_CURRENT_DESKTOP=Openbox XDG_SESSION_DESKTOP=openbox DESKTOP_SESSION=openbox
+    else
+        export XDG_MENU_PREFIX=xfce- XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce
+    fi
     # Keep filesystem access local and skip host removable-device monitors.
     export GIO_USE_VFS=local GVFS_DISABLE_FUSE=1 GIO_USE_VOLUME_MONITOR=unix
     export DISPLAY XAUTHORITY=$runtime/Xauthority DBUS_SESSION_BUS_ADDRESS
@@ -183,7 +188,7 @@ set_desktop_env() {
         export DCONF_PROFILE=$runtime/dconf-profile
         export XDG_CONFIG_DIRS=$runtime/config:$XDG_CONFIG_DIRS
     fi
-    export XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce XDG_SESSION_TYPE=x11 DESKTOP_SESSION=xfce
+    export XDG_SESSION_TYPE=x11
 }
 
 load_display() {
