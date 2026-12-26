@@ -34,19 +34,25 @@ def register_codex(setting):
             process.stdin.close()
 
 
-if sys.argv[1] == "codex":
-    register_codex(dict(env_vars=["T3CODE_THREAD_ID"], omit_tools_from=["code_mode", "deferred"],
-                        startup_timeout_sec=60, tool_timeout_sec=120))
-else:
-    release = Path(sys.argv[2])
-    server = release / "mcp"
-    command = ["--", str(server / ".venv/bin/python"), "-u", str(server / "server.py")]
-    print(shlex.join(["codex", "mcp", "add", "pyautogui", *command]))
-    print("# Allow Codex to pass each session's thread ID to the server.")
-    print(shlex.join(["python3", str(release / "lib/register.py"), "codex"]))
-    print(shlex.join(["claude", "mcp", "add", "--scope", "user", "pyautogui",
-                      "--env", "T3CODE_THREAD_ID=${T3CODE_THREAD_ID}", *command]))
-    print("# OpenCode: merge this into ~/.config/opencode/opencode.jsonc. Then start OpenCode with")
-    print(f"# {release / 'bin/owndesk-opencode'}, or set that as the OpenCode binary in T3 Code.")
-    print(json.dumps({"mcp": {"pyautogui": {"type": "local", "command": command[1:],
-                                            "enabled": True, "timeout": 120000}}}))
+def print_register(release, clients):
+    command = ["--", str(release / "bin/agent-desktop"), "mcp"]
+    if "codex" in clients:
+        print(shlex.join(["codex", "mcp", "add", "pyautogui", *command]))
+        print("# Allow Codex to pass each session's thread ID to the server.")
+        print(shlex.join(["python3", str(release / "lib/register.py"), "codex"]))
+    if "claude" in clients:
+        print(shlex.join(["claude", "mcp", "add", "--scope", "user", "pyautogui",
+                          "--env", "T3CODE_THREAD_ID=${T3CODE_THREAD_ID}", *command]))
+    if "opencode" in clients:
+        print("# Merge into ~/.config/opencode/opencode.jsonc. Then start OpenCode with")
+        print(f"# {release / 'bin/owndesk-opencode'}, or set that as the OpenCode binary in T3 Code.")
+        print(json.dumps({"mcp": {"pyautogui": {"type": "local", "command": command[1:],
+                                                "enabled": True, "timeout": 120000}}}))
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "codex":
+        register_codex(dict(env_vars=["T3CODE_THREAD_ID"], omit_tools_from=["code_mode", "deferred"],
+                            startup_timeout_sec=60, tool_timeout_sec=120))
+    else:
+        print_register(Path(sys.argv[2]), ("codex", "claude", "opencode"))

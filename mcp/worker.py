@@ -73,7 +73,8 @@ def launch(*argv, wait=15):
     if wait:
         before = " ".join(f"{xid:#010x}" for xid in window_lines())
         options = ("--wait", str(float(wait)), before)
-    result = desktop_command("_launch", *options, *argv, cwd=Path.home(), timeout=55 + float(wait))
+    result = desktop_command("_launch", *options, *argv,
+                             cwd=os.environ.get("OWNDESK_PROJECT_DIR", Path.home()), timeout=55 + float(wait))
     if result.returncode != 124:
         checked(result)
         if not wait:

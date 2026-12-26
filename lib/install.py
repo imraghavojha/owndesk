@@ -1,0 +1,263 @@
+"""Select an immutable per-user release. Keep package and client configuration changes explicit."""
+import argparse
+from contextlib import nullcontext
+import os
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from collect import collect
+from host import (CLIENTS, DEFAULT_PREFIX, ROOT, RUNTIME, TIMER, UNITS, Report, config_home, ctl,
+                  preflight, run)
+from register import print_register
+from releases import NAME, Unsafe, allocation, check_prefix, locked, seal, selector, verify
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, env=dict(os.environ, GIT_NO_REPLACE_OBJECTS="1",
+                          GIT_OPTIONAL_LOCKS="0"), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, timeout=30, check=True).stdout
+
+
+def build(path, commit):
+    # The venv needs its final path. An interrupted or failed build has no valid
+    # completion record. Only move a directory created by this invocation.
+    path.mkdir(mode=0o700)
+    created = path.lstat()
+    try:
+        source = git("archive", "--format=tar", commit, "--", "AGENTS.md", "bin", "lib", "config", "mcp", "systemd")
+        subprocess.run(["tar", "-x", "-C", path], input=source, stderr=subprocess.DEVNULL,
+                       timeout=30, check=True)
+        for unit in (path / "systemd").glob("*.service"):
+            unit.write_text(unit.read_text().replace("%h/.local/lib/owndesk/current", str(path.parent / "current")))
+        env = dict(os.environ)
+        for k, v in dict(CARGO_NET_RETRY="3", CARGO_HTTP_TIMEOUT="30", PIP_RETRIES="3",
+                         PIP_TIMEOUT="20", PIP_NO_INPUT="1").items():
+            env.setdefault(k, v)
+        result = run([path / "mcp/build-venv.sh"], env=env, timeout=900, limit=8 * 1024**2)
+        if result.code:
+            raise Unsafe("MCP build failed. Check Cargo, pip, disk and network access. Retry from the same revision.")
+        seal(path, commit)
+    except BaseException:
+        if os.path.samestat(created, path.lstat()):
+            path.rename(path.with_name(".incomplete-" + uuid.uuid4().hex))
+        raise
+
+
+def verify_code(path, commit=None):
+    verify(path, legacy=commit is None, commit=commit)
+    if (run([path / "bin/agent-desktop", "--help"]).code or
+            run([path / "mcp/.venv/bin/python", "-IB", "-c", "import tkinter, Xlib, PIL, playwright"]).code):
+        raise Unsafe("Release CLI or runtime import check failed.")
+
+
+def replace_link(path, target):
+    if target is None:
+        path.unlink(missing_ok=True)
+    else:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        staged = path.with_name(".owndesk-" + uuid.uuid4().hex)
+        staged.symlink_to(target)
+        try:
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+class Installation:
+    def __init__(self, args):
+        self.prefix = check_prefix(args.prefix)
+        self.runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or RUNTIME)
+        self.link = not args.no_link
+        self.action = args.action
+        self.clients = args.client
+        self.units = config_home() / "systemd/user"
+        self.paths = {self.units / name: name for name in UNITS}
+        self.paths[self.units / "timers.target.wants" / TIMER] = TIMER
+        self.commit = self.target = None
+        if self.action == "install":
+            self.commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+            short = git("rev-parse", "--short", self.commit).decode().strip()
+            if not NAME.fullmatch(short) or not self.commit.startswith(short):
+                raise Unsafe("Invalid Git revision.")
+            self.target = self.prefix / short
+
+    def userctl(self, *args):
+        result = ctl(*args, runtime=self.runtime, timeout=15)
+        if result.code:
+            raise Unsafe(f"User manager {args[0]} failed. Check the user bus and timer.")
+        return result.out
+
+    def inspect(self):
+        current = selector(self.prefix, "current", required=self.action in ("rollback", "verify"))
+        previous = selector(self.prefix, "rollback", required=self.action == "rollback")
+        if self.action == "rollback":
+            self.target = previous
+        if self.action == "verify":
+            self.target = current
+        if self.link:
+            for path, name in self.paths.items():
+                if not os.path.lexists(path):
+                    continue
+                if not (path.is_symlink() and current and path.resolve() == (current / "systemd" / name).resolve()):
+                    raise Unsafe("Unit or timer belongs to another installation. Check --prefix.")
+        elif current and any(p.is_symlink() and p.resolve() == (current / "systemd" / unit).resolve()
+                             for p, unit in self.paths.items()):
+            raise Unsafe("Do not use --no-link to switch an installation with linked units.")
+        return current, previous
+
+    def idle(self):
+        patterns = ("agent-desktop-reaper.service", "agent-desktop-handoff@*.service", "agent-desktop@*.service")
+        jobs = self.userctl("list-jobs", "--plain", "--no-legend", *patterns)
+        active = self.userctl("list-units", "--state=active,activating,reloading,deactivating",
+                              "--plain", "--no-legend", *patterns)
+        if jobs or active:
+            raise Unsafe(f"Stop running desktops before {self.action}. Wait for pending jobs and cleanup to finish.")
+
+    def verify_selection(self):
+        current = selector(self.prefix, "current", required=True)
+        if not current or current != self.target:
+            raise Unsafe("Wrong release selected.")
+        if self.link:
+            if (not all(path.is_symlink() and path.samefile(current / "systemd" / name)
+                        for path, name in self.paths.items())
+                    or self.userctl("is-active", TIMER) != "active"
+                    or self.userctl("is-enabled", TIMER) != "enabled"
+                    or not Path(self.userctl("show", "-p", "FragmentPath", "--value", TIMER)).samefile(
+                        current / "systemd" / TIMER)):
+                raise Unsafe("Installed units or idle timer did not verify.")
+
+    def switch(self, current, previous):
+        uninstall = self.action == "uninstall"
+        updates = {}
+        if uninstall or (current and self.target != current):
+            updates[self.prefix / "rollback"] = None if uninstall else current.name
+        updates[self.prefix / "current"] = None if uninstall else self.target.name
+        if self.link:
+            for path, name in self.paths.items():
+                updates[path] = None if uninstall else str(self.prefix / "current/systemd" / name)
+        before = {p: os.readlink(p) if p.is_symlink() else None for p in updates}
+        was_active = False
+        if self.link:
+            state = ctl("is-active", TIMER, runtime=self.runtime)
+            if state.code not in (0, 3, 4):
+                raise Unsafe("Could not determine previous reaper state.")
+            was_active = state.code == 0
+            if was_active and current is None:
+                raise Unsafe("Refusing to replace an unrelated running timer.")
+        try:
+            if was_active:
+                self.userctl("stop", TIMER)
+            for path, target in updates.items():
+                if before[path] != target:
+                    replace_link(path, target)
+            if self.link:
+                self.userctl("daemon-reload")
+                if not uninstall:
+                    self.userctl("start", TIMER)
+            if not uninstall:
+                self.verify_selection()
+                if current and current != self.target and selector(self.prefix, "rollback") != current:
+                    raise Unsafe("Rollback selector did not verify.")
+        except BaseException:
+            try:
+                if self.link:
+                    ctl("stop", TIMER, runtime=self.runtime)
+                for path, target in before.items():
+                    replace_link(path, target)
+                if self.link:
+                    self.userctl("daemon-reload")
+                    if was_active:
+                        self.userctl("start", TIMER)
+                        self.userctl("is-active", TIMER)
+                if self.inspect() != (current, previous):
+                    raise Unsafe("Previous selection changed.")
+            except (OSError, Unsafe) as failure:
+                raise Unsafe("Activation and recovery failed. Inspect selectors and reaper before retrying.") from failure
+            raise Unsafe("Activation failed. Restored the previous selection and timer state.") from None
+
+    def execute(self, dry_run):
+        if "AGENT_DESKTOP_TOKEN" in os.environ:
+            raise Unsafe("Use a login shell outside the private desktop for installation.")
+        build_needed = self.action == "install" and not os.path.lexists(self.target)
+        if dry_run:
+            print("Dry run.", self.action, self.commit or "", "with user units" if self.link else "without unit links")
+            print("Clients", ", ".join(self.clients) or "none", "(print instructions only)")
+            if build_needed:
+                print("Would build locked Cargo and pinned Python dependencies.")
+        if self.action != "uninstall":
+            report = Report("preflight")
+            preflight(report, self.prefix, build=build_needed, runtime=self.runtime, clients=self.clients, link=self.link)
+            if dry_run or report.failed:
+                report.emit()
+            if report.failed:
+                raise Unsafe("Preflight failed. Resolve the reported checks before installing.")
+        if dry_run or self.action == "verify":
+            with locked(self.prefix, shared=True) if self.prefix.exists() else nullcontext():
+                current, _ = self.inspect()
+                if self.action != "verify":
+                    self.idle()
+                if self.action == "install" and current and current != self.target:
+                    verify_code(current)
+                if self.target and not build_needed:
+                    verify_code(self.target, self.commit)
+                if self.action == "verify":
+                    self.verify_selection()
+                    print("Verified", self.target.name)
+            return
+        if self.action == "install":
+            self.prefix.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with locked(self.prefix, wait=10):
+            with allocation(self.runtime):
+                initial = self.inspect()
+                self.idle()
+            if self.action == "install" and initial[0] and initial[0] != self.target:
+                verify_code(initial[0])
+            if self.target:
+                if self.commit and not os.path.lexists(self.target):
+                    build(self.target, self.commit)
+                verify_code(self.target, self.commit)
+            with allocation(self.runtime):
+                if self.inspect() != initial:
+                    raise Unsafe("Installation changed during preparation. Retry.")
+                self.idle()
+                self.switch(*initial)
+            if self.action == "uninstall":
+                collect(self.prefix, self.runtime, apply=True, days=0, uninstall=True)
+            else:
+                print(self.target)
+                if self.clients:
+                    print_register(self.prefix / "current", self.clients)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="./install.sh", description=__doc__, allow_abbrev=False)
+    parser.add_argument("--prefix", type=Path, default=DEFAULT_PREFIX)
+    parser.add_argument("--no-link", action="store_true")
+    parser.add_argument("--dry-run", action="store_true", help="preflight and plan without writing")
+    parser.add_argument("--client", action="append", choices=("none", *CLIENTS), default=[],
+                        help="preflight and print registration for this client. Repeat to select several")
+    action = parser.add_mutually_exclusive_group()
+    for name in ("print-register", "verify", "rollback", "uninstall"):
+        action.add_argument("--" + name, dest="action", action="store_const", const=name)
+    parser.set_defaults(action="install")
+    args = parser.parse_args()
+    explicit = bool(args.client)
+    if "none" in args.client and len(args.client) > 1:
+        parser.error("choose none or named clients")
+    args.client = sorted(set(args.client) - {"none"})
+    if args.action == "print-register":
+        print_register(check_prefix(args.prefix) / "current", args.client if explicit else CLIENTS)
+        return
+    Installation(args).execute(args.dry_run)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Unsafe as failure:
+        sys.exit(str(failure))
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        sys.exit("Installation failed. Check the Git checkout, prefix, runtime, disk and concurrent installers.")

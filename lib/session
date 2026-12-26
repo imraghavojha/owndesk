@@ -95,6 +95,8 @@ start_session() {
     if [[ $token == "$login" ]]; then
         # Drain copies that started before this unit became activating. Later readers see a live unit.
         flock -x "$manager_runtime/agent-desktop-login.lock" true || die 'Cannot lock the login profile.'
+    elif [[ -f $state/thread-id && $(<"$state/thread-id") =~ ^owndesk-smoke-[0-9a-f]{32}$ ]]; then
+        [[ -d $data/chrome && ! -L $data/chrome ]] || die 'Missing unseeded synthetic profile.'
     else
         seed_chrome_profile "$login" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."
     fi
