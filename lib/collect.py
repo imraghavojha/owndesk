@@ -98,18 +98,24 @@ def collect(prefix, runtime, *, apply=False, days=7, uninstall=False):
             row["reason"] = "pinned"
         else:
             try:
+                # Inventory can read hundreds of MiB. Let an old client connect
+                # during that work. Its shared pin wins over the final try-lock.
+                with locked(path, shared=True) as initial:
+                    try:
+                        row["bytes"] = verify(path)
+                    except (Unsafe, OSError, RecursionError):
+                        continue
+                    if (path / ".complete").stat().st_mtime > cutoff:
+                        row["reason"] = "recent"
+                        continue
                 with locked(path) as info:
+                    if not os.path.samestat(info, initial) or info.st_ctime_ns != initial.st_ctime_ns:
+                        row["reason"] = "changed"
+                        continue
                     if in_use(path):
                         row["reason"] = "active"
                         continue
-                    try:
-                        size = verify(path)
-                    except (Unsafe, OSError, RecursionError):
-                        continue
-                    row["bytes"] = size
-                    if (path / ".complete").stat().st_mtime > cutoff:
-                        row["reason"] = "recent"
-                    elif apply:
+                    if apply:
                         row["reason"] = detach(path, info, runtime, cutoff, uninstall)
                     else:
                         row["reason"] = "would-remove"
@@ -123,7 +129,9 @@ def main():
     default = ROOT.parent if (ROOT / ".complete").is_file() else DEFAULT_PREFIX
     parser.add_argument("--prefix", type=Path, default=default)
     parser.add_argument("--days", type=int, default=7)
-    parser.add_argument("--apply", action="store_true", help="remove eligible releases after rechecking")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="show eligible releases only (default)")
+    mode.add_argument("--apply", action="store_true", help="remove eligible releases after rechecking")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     if not 0 <= args.days <= 365000:
@@ -134,14 +142,18 @@ def main():
             rows = collect(prefix, RUNTIME, apply=args.apply, days=args.days)
         disk = space(prefix)
         if args.json:
-            print(json.dumps(dict(schema=1, command="gc", apply=args.apply, releases=rows, disk=disk)))
+            print(json.dumps(dict(schema=1, command="gc", ok=True, apply=args.apply, releases=rows, disk=disk)))
         else:
             print("Apply" if args.apply else "Preview only. Use --apply to remove eligible releases.")
             for row in rows:
                 print(row["release"], row["reason"], row.get("bytes", "-"))
             print("Available", disk)
     except (OSError, Unsafe, RuntimeError):
-        sys.exit("Cannot safely collect releases. Check the prefix, selectors, runtime and locks.")
+        fix = "Cannot safely collect releases. Check the prefix, selectors, runtime and locks."
+        if args.json:
+            print(json.dumps(dict(schema=1, command="gc", ok=False, apply=args.apply, fix=fix)))
+            sys.exit(1)
+        sys.exit(fix)
 
 
 if __name__ == "__main__":

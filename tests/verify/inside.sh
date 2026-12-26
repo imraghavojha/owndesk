@@ -140,16 +140,34 @@ case $1 in
         if [[ $1 == installed ]]; then
             prefix=$HOME/.local/lib/owndesk
             ./install.sh --client none --dry-run
+            # Selecting clients only checks availability. No provider account
+            # or local client settings are needed to test registration options.
+            mkdir "$HOME/mock-clients"
+            for client in codex claude opencode; do
+                printf '%s\n' '#!/bin/sh' "touch '$HOME/client-ran'" > "$HOME/mock-clients/$client"
+                chmod +x "$HOME/mock-clients/$client"
+            done
+            PATH="$HOME/mock-clients:$PATH" ./install.sh --dry-run --client codex --client claude --client opencode
+            [[ ! -e $HOME/client-ran ]]
             [[ ! -e $prefix ]]
             git worktree add --detach "$HOME/pre-upgrade" 78da6b070d661f483a5c88e9487ad74b8fea357c
             select_release "$HOME/pre-upgrade"
             old=$release
             select_release "$PWD" keep-timer
             ./install.sh --verify
+            links=("$prefix/current" "$prefix/rollback"
+                   "$HOME/.config/systemd/user/timers.target.wants/agent-desktop-reaper.timer")
+            before=$(stat -c '%d:%i:%y:%z' "${links[@]}")
+            ./install.sh --rollback --dry-run
+            [[ $(stat -c '%d:%i:%y:%z' "${links[@]}") == "$before" && $prefix/current -ef $release ]]
             ./install.sh --rollback
             [[ $prefix/current -ef $old && $prefix/rollback -ef $release ]]
             ./install.sh --verify
+            register=$(./install.sh --print-register --client opencode)
+            [[ $register == *"$prefix/current/mcp/server.py"* ]]
             ./install.sh --rollback
+            register=$(./install.sh --print-register --client opencode)
+            [[ $register == *"$prefix/current/bin/agent-desktop"* && ! -e $HOME/.config/opencode ]]
             ./install.sh --client none
             ./install.sh --verify
             [[ $prefix/current -ef $release && $prefix/rollback -ef $old ]]
@@ -181,6 +199,15 @@ case $1 in
         elif [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             tests/e2e.sh "$release"
+            # Exercise the same verifier after normal use. Report only counts,
+            # never local file names or cache contents.
+            if ! ./install.sh --verify; then
+                printf 'Newer bytecode files: '
+                find "$release" -newer "$release/.complete" -name '*.pyc' -printf . | wc -c
+                printf 'Other newer files: '
+                find "$release" -type f -newer "$release/.complete" ! -name '*.pyc' -printf . | wc -c
+                exit 1
+            fi
         else
             run_check "$1"
         fi

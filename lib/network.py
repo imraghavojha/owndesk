@@ -104,7 +104,7 @@ def ssh(args, command):
 
 
 def tailscale(timeout):
-    result = run(["tailscale", "status", "--json"], timeout=timeout)
+    result = run(["tailscale", "status", "--json", "--peers=false"], timeout=timeout)
     if result.code == 127:
         return "unavailable"
     if result.code == 124:
@@ -112,10 +112,12 @@ def tailscale(timeout):
     try:
         data = json.loads(result.out)
         state = data.get("BackendState")
-        if state in ("Stopped", "NeedsLogin", "NeedsMachineAuth", "Starting"):
+        if state in ("Stopped", "NeedsLogin", "NeedsMachineAuth", "Starting", "InUseOtherUser", "NoState"):
             return state
         if state == "Running" and result.code == 0:
-            return "offline" if (data.get("Self") or {}).get("Online") is False else "running"
+            online = (data.get("Self") or {}).get("Online")
+            if type(online) is bool:
+                return "running" if online else "offline"
     except (ValueError, AttributeError, RecursionError):
         pass
     return "unknown"
@@ -126,6 +128,8 @@ TAIL_FIX = {
     "Stopped": "Tailscale is stopped. Confirm operator intent.",
     "NeedsLogin": "Arrange a private Tailscale login with the operator.",
     "NeedsMachineAuth": "Ask the tailnet administrator to approve this device.",
+    "InUseOtherUser": "Check which local account controls Tailscale with the administrator.",
+    "NoState": "Wait for the local daemon to load its state and check tailscaled if it persists.",
     "Starting": "Wait for Tailscale startup and check the network route.",
     "offline": "Check connectivity to the Tailscale control plane.",
     "timeout": "Check local tailscaled responsiveness.",
@@ -133,19 +137,33 @@ TAIL_FIX = {
 }
 
 
+def default_route(timeout):
+    """Report a candidate route. A route alone does not prove internet access."""
+    for family in ([], ["-6"]):
+        result = run(["ip", *family, "route", "show", "default"], timeout=timeout)
+        if result.code == 127:
+            return "unavailable", False
+        if result.code:
+            return ("timeout" if result.code == 124 else "unknown"), True
+        for line in result.out.splitlines():
+            fields = line.split()
+            if fields[:1] == ["default"] and not {"linkdown", "dead", "unresolved"}.intersection(fields):
+                return "present", False
+    return "offline", True
+
+
+ROUTE_FIX = {
+    "unavailable": "Install iproute2 to inspect routing.",
+    "timeout": "Routing query timed out. Check host load and iproute2.",
+    "unknown": "Cannot query routes. Check iproute2 and network namespace access.",
+    "offline": "No usable default route reported. Check the link, gateway and offline state.",
+}
+
+
 def check(args):
     report = Report("network")
-
-    def route():
-        result = run(["ip", "route", "show", "default"], timeout=args.timeout)
-        if not result.code and not result.out:
-            result = run(["ip", "-6", "route", "show", "default"], timeout=args.timeout)
-        return result, not result.out and result.code != 127
-
-    result = retry(args.attempts, route)
-    report.check("network.route", not result.code and bool(result.out),
-                 "Install iproute2 to inspect routing." if result.code == 127 else
-                 "No usable default route reported. Check the link, gateway and offline state.",
+    route = retry(args.attempts, lambda: default_route(args.timeout))
+    report.check("network.route", route == "present", ROUTE_FIX.get(route), detail=route,
                  optional=bool(args.ssh or args.dns or args.tailscale))
     if args.dns:
         def resolve():
@@ -154,12 +172,13 @@ def check(args):
 
         result = retry(args.attempts, resolve)
         report.check("network.dns", not result.code and bool(result.out),
+                     "Install getent (libc-bin on Ubuntu)." if result.code == 127 else
                      "Check the name, DNS resolver, search domains and VPN state.",
-                     detail="timeout" if result.code == 124 else "")
+                     detail={124: "timeout", 127: "unavailable"}.get(result.code, ""))
     if args.tailscale:
         def vpn():
             state = tailscale(args.timeout)
-            return state, state in ("Starting", "offline", "timeout", "unknown")
+            return state, state in ("Starting", "NoState", "offline", "timeout", "unknown")
 
         state = retry(args.attempts, vpn)
         report.check("network.tailscale", state == "running", TAIL_FIX.get(state), detail=state)

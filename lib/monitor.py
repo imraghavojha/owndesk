@@ -7,7 +7,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from desktop import owned, ready
+from desktop import metadata, owned, ready
 from host import DEFAULT_PREFIX, ROOT, RUNTIME, capacity, ctl, manager_env, run, space
 from network import Parser, SSH_FIX, options, ssh, ssh_failure
 
@@ -43,10 +43,8 @@ def waiting(runtime, now):
     ages = []
     for path in runtime.glob("agent-desktop-wait.*"):
         try:
-            info = owned(path)
-            if info.st_size > 48:
-                continue
-            pid, start = path.read_text().split()
+            record, info = metadata(path, 48)
+            pid, start = record.split()
             if not number(pid):
                 continue
             task = Path("/proc") / pid

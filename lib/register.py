@@ -35,7 +35,14 @@ def register_codex(setting):
 
 
 def print_register(release, clients):
-    command = ["--", str(release / "bin/agent-desktop"), "mcp"]
+    # Rollback can select a pre-manifest release with no "mcp" verb.
+    marker = release / ".complete"
+    if marker.is_file() and not marker.stat().st_size and not (release / "lib/launch.py").is_file():
+        if clients:
+            print("# Legacy release. Launch the client from the new checkout with ./bin/agent-desktop scope --new.")
+        command = ["--", str(release / "mcp/.venv/bin/python"), "-u", str(release / "mcp/server.py")]
+    else:
+        command = ["--", str(release / "bin/agent-desktop"), "mcp"]
     if "codex" in clients:
         print(shlex.join(["codex", "mcp", "add", "pyautogui", *command]))
         print("# Allow Codex to pass each session's thread ID to the server.")

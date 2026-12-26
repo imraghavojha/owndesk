@@ -15,7 +15,8 @@ usage() {
     cat <<'HELP'
 Usage: agent-desktop VERB [ARGS]
 Selects the desktop for T3CODE_THREAD_ID. AGENT_DESKTOP_ID overrides it.
-Desktop commands start the session as needed and renew its 30-minute lease.
+Desktop actions, including status, renew the 30-minute lease.
+Use monitor or doctor for unattended, read-only observation.
 
   start [--wait [SECONDS]]
                          Start or reuse the session and print its display and size
@@ -32,11 +33,11 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Check dependencies, disk, systemd and MCP without starting a desktop
   scope [--new | --id ID | --agent t3|codex|claude] [--cwd DIR] -- COMMAND [ARGS...]
                          Launch a client under the systemd user manager, including from SSH
-  mcp [--agent NAME] [--cwd DIR]
+  mcp [--new | --id ID | --agent NAME] [--cwd DIR]
                          Serve MCP on stdio, entering the user manager if needed
   shell [--id ID | --agent NAME] [--cwd DIR] -- COMMAND [ARGS...]
                          Run on an existing private display and bus, without shell evaluation
-  gc [--days N] [--apply] [--prefix DIR] [--json]
+  gc [--days N] [--dry-run | --apply] [--prefix DIR] [--json]
                          Preview verified old releases (default 7 days). Deletion requires --apply
   prune [--days N] [--dry-run]
                          Remove unused profiles (default 7 days) and the Chrome caches
@@ -337,7 +338,7 @@ join_desktop_cgroup() {
 
 require_current_desktop() {
     local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-}
-    if ! read_slot "$@" || ! "$slot_active" || ! load_display; then
+    if ! read_slot "$@" || ! "$slot_active" || { [[ $verb != _shell ]] && ! load_display; }; then
         die 'No running private desktop. Inspect the desktop state before retrying.'
     fi
     [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
@@ -423,7 +424,12 @@ case $verb in
     handoff|login)
         lock_input -w 30 || die 'Desktop input is still running. Retry the takeover after it finishes.'
         ;;
-    shot|open|_launch|_guard|_shell|record|release|handoff-active|stop)
+    _shell)
+        [[ -d $state && ! -L $state && -f $state/thread-id && ! -L $state/thread-id &&
+            ! -L $state/input.lock ]] || die 'No existing private desktop state. Check agent-desktop monitor.'
+        lock_input -w 5 || die 'Desktop input is busy. Retry attachment after it finishes.'
+        ;;
+    shot|open|_launch|_guard|record|release|handoff-active|stop)
         lock_input || die 'Could not lock desktop input.'
         ;;
 esac
@@ -434,15 +440,19 @@ case $verb in
     wait-release) wait_release "${2:-}"; exit 0 ;;
     _shell)
         lock_desktops -w 5 || die 'Could not lock desktop allocation.'
-        /usr/bin/python3 -IBS "$lib_dir/desktop.py" "$runtime" ||
+        # Use the exact validated pair. Never reread or source the display file.
+        published=$(/usr/bin/python3 -IBS "$lib_dir/desktop.py" "$runtime") ||
             die 'Private desktop is missing or stale. Check agent-desktop monitor.'
+        DISPLAY=${published%%$'\n'*}
+        DBUS_SESSION_BUS_ADDRESS=${published#*$'\n'}
+        set_desktop_env
         require_current_desktop
         [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-$DISPLAY}" &&
             $DBUS_SESSION_BUS_ADDRESS == "${AGENT_DESKTOP_EXPECTED_BUS:-$DBUS_SESSION_BUS_ADDRESS}" ]] ||
             die 'The private display changed. Reattach from a clean shell.'
         require_agent_control
         export AGENT_DESKTOP_LEASE_ID=$current_lease
-        unset AGENT_DESKTOP_EXPECTED_DISPLAY AGENT_DESKTOP_EXPECTED_LEASE
+        unset AGENT_DESKTOP_EXPECTED_DISPLAY AGENT_DESKTOP_EXPECTED_LEASE AGENT_DESKTOP_EXPECTED_BUS
         touch -c -- "$runtime/lease"
         unlock_desktops
         exec {input_lock}>&-

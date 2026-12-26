@@ -12,6 +12,7 @@ import statistics
 import subprocess
 import sys
 import time
+import traceback
 
 HOME = Path.home()
 RUN = Path("/run/user") / str(os.getuid())
@@ -21,6 +22,9 @@ DATA = HOME / ".local/share/agent-desktop"
 STATE = HOME / ".local/state/agent-desktop"
 CANARY = "synthetic-private-label"
 HOST = "od-pilot"
+PHASES = {"prefix", "lock", "selector", "integrity", "unit", "session"}
+ERRORS = {"timeout", "unavailable", "auth", "refused", "offline", "dns", "host_key",
+          "transport", "invalid", "remote", "manager"}
 assert (__debug__ and HOME == Path("/home/odverify") and os.getuid() > 0
         and (HOME / ".config/systemd/user/verify.service").is_file() and (HOME / ".ssh/key.pub").is_file())
 
@@ -40,16 +44,18 @@ def check(*args, timeout=90):
     data = json.loads(proc.stdout)
     if not data["ok"]:
         # Never emit data or diagnostics from ssh, desktop processes or the journal.
+        if data.get("error") in ERRORS:
+            print("Monitor category", data["error"], flush=True)
         for item in data.get("checks", []):
             if item["status"] == "fail" and item["id"] in {
                 "smoke.desktop", "smoke.reserve", "smoke.cleanup", "smoke.mcp", "smoke.install",
-                "network.ssh", "systemd.user", "systemd.reaper", "release.current", "mcp.python"
+                "network.ssh", "systemd.user", "systemd.runtime", "systemd.units", "systemd.reaper",
+                "release.current", "mcp.python"
             }:
                 print("Failed check", item["id"], flush=True)
-                if item["id"] == "network.ssh" and item.get("detail") in {
-                    "timeout", "unavailable", "auth", "refused", "offline", "dns",
-                    "host_key", "transport", "invalid", "remote"
-                }:
+                if item["id"] == "smoke.install" and item.get("detail") in PHASES:
+                    print("Installation phase", item["detail"], flush=True)
+                if item["id"] == "network.ssh" and item.get("detail") in ERRORS:
                     print("SSH category", item["detail"], flush=True)
         raise AssertionError("unsuccessful probe")
     assert proc.returncode == 0
@@ -66,10 +72,10 @@ def plain_ssh():
 import os, sys
 assert f"/user@{os.getuid()}.service/" in open("/proc/self/cgroup").read()
 assert os.getcwd() == sys.argv[1] and sys.argv[2] == "literal ${USER}"
-assert os.environ["T3CODE_THREAD_ID"] and "DISPLAY" not in os.environ
+assert os.environ["T3CODE_THREAD_ID"] and "DISPLAY" not in os.environ and "SSH_PRIVATE_TEST" not in os.environ
 print("scoped")
 sys.exit(17)
-""", project, key)
+""", project, key, env=dict(os.environ, DISPLAY="localhost:10", SSH_PRIVATE_TEST=CANARY))
     assert result.returncode == 17 and result.stdout == "scoped\n"
     print("PASS plain-ssh-scope", flush=True)
     # Watch a synthetic seed for access. Never supply the smoke test any sign-in.
@@ -92,10 +98,28 @@ sys.exit(17)
         os.close(watch)
         shutil.rmtree(login)
     print("PASS plain-ssh-unseeded-mcp", flush=True)
+    doctor = check("doctor", "--report")
+    assert any(c["id"] == "systemd.delegated" and c["status"] == "warn" for c in doctor["checks"])
+    print("PASS ssh-doctor", flush=True)
 
 
 def dormant_client():
-    release = (PREFIX / "current").resolve()
+    # Use an identical, unselected copy at a longer valid Git abbreviation.
+    # Neither selector nor a running desktop protects it. Run the real front.
+    current = (PREFIX / "current").resolve()
+    previous = (PREFIX / "rollback").resolve()
+    revision = json.loads((current / ".complete").read_bytes())["commit"]
+    release = PREFIX / revision
+    assert current != release and previous != release and not release.exists()
+    shutil.copytree(current, release, symlinks=True)
+
+    def gc(*options):
+        snapshot = check("gc", "--days", "0", "--json", *options)
+        reasons = {r["release"]: r["reason"] for r in snapshot["releases"]}
+        assert reasons[current.name] == "current" and reasons[previous.name] == "rollback"
+        return reasons[release.name]
+
+    assert gc("--dry-run") == "would-remove" and release.exists()
     with subprocess.Popen([release / "mcp/.venv/bin/python", "-Bu", release / "mcp/server.py"],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env=dict(os.environ, T3CODE_THREAD_ID="cold-pilot")) as client:
@@ -105,6 +129,11 @@ def dormant_client():
             assert select.select([client.stdout], [], [], 5)[0]
             assert json.loads(client.stdout.readline())["result"] == {}
             assert not (STATE / token("cold-pilot")).exists()
+            assert gc("--apply") == "busy" and release.exists()
+            client.stdin.write(b'{"jsonrpc":"2.0","method":"ping","id":2}\n')
+            client.stdin.flush()
+            assert select.select([client.stdout], [], [], 5)[0]
+            assert json.loads(client.stdout.readline())["id"] == 2
             fd = os.open(release, os.O_DIRECTORY)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -117,7 +146,61 @@ def dormant_client():
         finally:
             client.stdin.close()
             assert client.wait(timeout=5) == 0
+    assert gc("--apply") == "removed" and not release.exists()
     print("PASS dormant-release-pin", flush=True)
+
+
+def reject_changed_key():
+    path = HOME / ".ssh/mismatch"
+    before = path.stat().st_mtime_ns
+    for mode in ("network", "monitor"):
+        result = invoke(CLI, mode, "--ssh", "od-mismatch", "--json", timeout=15)
+        assert result.returncode == 1 and not result.stderr
+        assert all(word not in result.stdout for word in (str(HOME), "od-mismatch", "127.0.0.1", "SHA256:"))
+        data = json.loads(result.stdout)
+        if mode == "monitor":
+            assert data["error"] == "host_key"
+        else:
+            assert data["checks"][-1]["detail"] == "host_key"
+        assert path.stat().st_mtime_ns == before
+    print("PASS changed-host-key", flush=True)
+
+
+def failed_service():
+    # Replace the start command only on a never-used synthetic instance. No
+    # worker or profile, just an actual manager result and private log text.
+    name = "agent-desktop@" + token("od-verify-failure") + ".service"
+    override = HOME / ".config/systemd/user" / (name + ".d")
+    config = override / "fail.conf"
+    ctl = ("systemctl", "--user")
+    override.mkdir()
+    try:
+        with config.open("x") as f:
+            f.write(f"""[Service]
+ExecStart=
+ExecStart=/bin/sh -c 'echo {CANARY} >&2; exit 1'
+ExecStop=
+ExecStopPost=
+""")
+        assert invoke(*ctl, "daemon-reload").returncode == 0
+        assert invoke(*ctl, "start", name).returncode
+        assert invoke(*ctl, "is-failed", name).returncode == 0
+        for _ in range(10):
+            data = check("monitor", "--json")
+            assert data["failed_units"] >= 1
+            if any(r["result"] in ("exit-code", "failed") for r in data["recent_failures"] or ()):
+                break
+            time.sleep(.2)
+        else:
+            raise AssertionError("missing structured unit failure")
+        remote = check("monitor", "--ssh", HOST, "--json")
+        assert remote["failed_units"] >= 1 and remote["recent_failures"]
+    finally:
+        invoke(*ctl, "reset-failed", name)
+        config.unlink(missing_ok=True)
+        override.rmdir()
+        assert invoke(*ctl, "daemon-reload").returncode == 0
+    print("PASS real-journal-failure", flush=True)
 
 
 def observe():
@@ -138,7 +221,10 @@ def observe():
             xdpyinfo >/dev/null
             gdbus call --session --dest org.freedesktop.DBus --object-path / \\
                 --method org.freedesktop.DBus.GetId >/dev/null
-        """, env=first).returncode == 0
+            "$1" shell -- xdpyinfo >/dev/null
+            if AGENT_DESKTOP_LEASE_ID=0:0 "$1" shell -- true; then exit 1; fi
+            if DBUS_SESSION_BUS_ADDRESS=unix:path=/stale "$1" shell -- true; then exit 1; fi
+        """, "nested", CLI, env=first).returncode == 0
         waiter = subprocess.Popen([CLI, "start", "--wait", "60"], env=second,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert select.select([waiter.stderr], [], [], 5)[0]
@@ -146,6 +232,16 @@ def observe():
         assert b"Waiting for a desktop slot" in notice and CANARY.encode() not in notice
         stamp = lease.stat().st_mtime_ns
         assert check("doctor", "--report")["redacted"]
+        # Refuse synthetic admission without evicting or extending the live desktop.
+        roots = DATA, STATE, HOME / "Downloads/owndesk"
+        before = [set(root.iterdir()) for root in roots]
+        full = invoke(CLI, "smoke", "--json")
+        assert full.returncode == 1 and not full.stderr and CANARY not in full.stdout
+        rejected = json.loads(full.stdout)
+        assert [(c["id"], c["status"]) for c in rejected["checks"]] == [
+            ("smoke.desktop", "fail"), ("smoke.cleanup", "ok")]
+        assert [set(root.iterdir()) for root in roots] == before and lease.stat().st_mtime_ns == stamp
+        print("PASS full-pool-smoke", flush=True)
         samples = []
         for remote in (False, True):
             start_usage = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -153,7 +249,8 @@ def observe():
                 started = time.monotonic()
                 result = check("monitor", "--json", *(["--ssh", HOST] if remote else []))
                 samples.append((time.monotonic() - started) * 1000)
-                assert result["queue"]["capacity"] == result["queue"]["waiting"] == 1
+                assert result["queue"]["capacity"] == 1
+                assert result["queue"]["waiting"] == 1
                 row, = result["desktops"]
                 assert row["ready"] and row["lease_age_s"] is not None and row["memory_mib"] > 0
                 assert result["resources"]["pool_memory_mib"] > 0 and lease.stat().st_mtime_ns == stamp
@@ -167,6 +264,7 @@ def observe():
         idle = RUN / ("agent-desktop-" + token("queued-canary")) / "lease"
         os.utime(idle, (1, 1))
         assert invoke(CLI, "_reap", "--only", token("queued-canary")).returncode == 0
+        assert invoke(CLI, "shell", "--", "true", env=second).returncode != 0
         assert not idle.exists() and not check("monitor", "--json")["desktops"]
         print("PASS queue-lease-idle", flush=True)
     finally:
@@ -178,25 +276,37 @@ def observe():
         config.unlink()
 
 
-def main():
-    known = HOME / ".ssh/known_hosts"
-    before = known.stat().st_mtime_ns
-    check("network", "--dns", "localhost", "--ssh", HOST, "--json")
+def ssh_login():
     login = invoke("ssh", "-nT", HOST, 'exec python3 -IB "$HOME/src/tests/verify/unattended.py" inner', timeout=210)
     for line in login.stdout.splitlines():
-        if line in ("PASS plain-ssh-scope", "PASS plain-ssh-unseeded-mcp") or line in {
-                "Failed check smoke." + s for s in ("desktop", "reserve", "cleanup", "mcp", "install")}:
+        if line in {"Installation phase " + p for p in PHASES} or line in (
+                "PASS plain-ssh-scope", "PASS plain-ssh-unseeded-mcp", "PASS ssh-doctor") or line in {
+                "Failed check smoke." + s for s in ("desktop", "reserve", "cleanup", "mcp", "install")} or line in {
+                "Failed check systemd." + s for s in ("user", "runtime", "units", "reaper")}:
             print(line, flush=True)
     if login.returncode:
         import re
         for line in re.findall(r'File "[^"]*/unattended.py", line (\d+)', login.stderr):
             print("SSH test location", line, flush=True)
         raise AssertionError("plain SSH pilot failed")
-    dormant_client()
-    observe()
+
+
+def main():
+    known = HOME / ".ssh/known_hosts"
+    before = known.stat().st_mtime_ns
+    check("network", "--dns", "localhost", "--ssh", HOST, "--json")
+    failed = []
+    for test in (ssh_login, dormant_client, observe, reject_changed_key, failed_service):
+        try:
+            test()
+        except Exception as exc:
+            lines = [f.lineno for f in traceback.extract_tb(exc.__traceback__) if f.filename == __file__]
+            print("FAIL", test.__name__, "lines", *lines, flush=True)
+            failed.append(test.__name__)
     assert known.stat().st_mtime_ns == before
     assert invoke(CLI, "gc", "--days", "0", "--apply", "--json").returncode == 0
     assert invoke(HOME / "src/install.sh", "--verify").returncode == 0
+    assert not failed, "unattended checks failed"
     print("PASS unattended", flush=True)
 
 

@@ -125,6 +125,32 @@ class Releases(unittest.TestCase):
                 client.wait(timeout=4)
         self.assertEqual(self.sweep()[self.old.name], "removed")
 
+    def test_client_arriving_during_inventory_wins(self):
+        original = collect.verify
+        for apply in (False, True):
+            with contextlib.ExitStack() as client:
+                def connected(path):
+                    client.enter_context(releases.locked(path, shared=True))
+                    return original(path)
+                with patch.object(collect, "verify", side_effect=connected):
+                    self.assertEqual(self.sweep(apply)[self.old.name], "busy")
+                self.assertTrue(self.old.is_dir())
+        self.assertEqual(self.sweep()[self.old.name], "removed")
+
+    def test_direct_supervisor_without_python_pin(self):
+        binary = self.old / "mcp/owndesk-mcp"
+        shutil.copy("/bin/sleep", binary)
+        (self.old / ".complete").unlink()
+        releases.seal(self.old, self.old.name.ljust(40, "0"))
+        os.utime(self.old / ".complete", (1, 1))
+        with subprocess.Popen([binary, "30"]) as process:
+            try:
+                self.assertEqual(self.sweep()[self.old.name], "active")
+                self.assertTrue(binary.exists())
+            finally:
+                process.terminate()
+        self.assertEqual(self.sweep()[self.old.name], "removed")
+
     def test_bad_selectors_and_links_fail_closed(self):
         for name in ("current", "rollback"):
             link = self.prefix / name
@@ -193,6 +219,15 @@ class Releases(unittest.TestCase):
         parsed = json.loads(output)
         self.assertFalse(parsed["apply"])
         self.assertIn("would-remove", {row["reason"] for row in parsed["releases"]})
+        cmd = [ROOT / "bin/agent-desktop", "gc", "--prefix", self.prefix, "--dry-run", "--json"]
+        self.assertEqual(json.loads(subprocess.check_output(cmd))["releases"], parsed["releases"])
+        self.assertEqual(subprocess.run([*cmd, "--apply"], capture_output=True).returncode, 2)
+        self.assertTrue(self.old.is_dir())
+        with releases.locked(self.prefix):
+            result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertFalse(json.loads(result.stdout)["ok"])
+        self.assertNotIn(str(self.prefix), result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

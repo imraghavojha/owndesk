@@ -22,49 +22,52 @@ view()                      # a screenshot, when text is not enough
 ```
 
 ```text
-agent thread → python tool → its own TigerVNC + XFCE desktop ← you, in a browser tab
+agent thread → python tool → private desktop → verified app or file result
 ```
 
-## Install
+## Install on an existing host
 
-For **0.1.0-rc.3** use the [manual XPS guide](docs/xps.md) to verify the source bundle, back up stopped profiles, install or roll back. Read the [maintainability review](docs/maintainability.md) for the supervisor and compatibility tradeoffs. The generic clone below follows the default branch. Use the pinned bundle for the candidate.
-
-Ubuntu 24.04 with a systemd user session, and Google Chrome from its `.deb`.
+Start with the [installation and recovery guide](docs/operations.md) for Ubuntu 24.04, systemd user sessions and cgroup v2. Use a full checkout at a trusted commit. Run as the desktop owner.
 
 ```sh
-sudo apt-get install -y \
-  xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
-  tigervnc-standalone-server novnc websockify iproute2 dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
-  git cargo rustc xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick ffmpeg galculator \
-  python3-venv python3-pip libatomic1 python3-tk python3-gi gir1.2-gtk-3.0 python3-dbus
-git clone https://github.com/imraghavojha/owndesk.git && cd owndesk
-./install.sh
-export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"   # add to ~/.bashrc to keep it
-./install.sh --print-register
+./install.sh --dry-run --client none
+./install.sh --client none
+export PATH="$HOME/.local/lib/owndesk/current/bin:$PATH"
+./install.sh --verify
+agent-desktop doctor
+agent-desktop smoke --json
+./install.sh --print-register --client codex
 ```
 
-The installer compiles a small Rust stdio supervisor from the locked Cargo dependencies. Only the Python worker executes tool calls.
+Choose Codex, Claude or OpenCode and apply only the corresponding registration. Give agents the short [AGENTS.md](AGENTS.md). From plain SSH, use `agent-desktop scope --new --cwd "$PWD" -- codex`. The registered `agent-desktop mcp` command also handles launch from outside the delegated cgroup.
 
-Run the printed commands for Codex or Claude, or add the printed setting for OpenCode, and give agents the short [AGENTS.md](AGENTS.md). Start OpenCode with `owndesk-opencode`, or set its full path as the OpenCode binary in T3 Code. It gives each OpenCode process its own desktop, so a thread whose OpenCode restarts also starts on a fresh desktop. T3 Code sets `T3CODE_THREAD_ID` per thread. Outside T3 Code, start each client session in a user scope with a fresh thread ID:
+## Operate unattended
 
 ```sh
-T3CODE_THREAD_ID="$(cat /proc/sys/kernel/random/uuid)" systemd-run --user --scope -- codex
+agent-desktop monitor --json
+agent-desktop monitor --ssh my-existing-alias --watch 10
+agent-desktop doctor --report
+agent-desktop gc --days 7
 ```
+
+Monitor and doctor leave leases alone. Smoke creates a disposable, unseeded desktop. Release cleanup defaults to a preview. See [operations](docs/operations.md) for client identity, shell attachment, capacity, network checks, explicit cleanup and rollback. The [XPS instructions](docs/xps.md) describe the earlier release candidate.
 
 ## Use
 
-- **Sign in once:** `agent-desktop login` prints a link to a desktop. Sign in to your sites there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release` in another terminal. Once login prints `Saved.`, new desktops start with those sign-ins.
+- **Optional sign-in** lets new desktops start with saved sessions. `agent-desktop login` prints a link. Sign in there, then run `AGENT_DESKTOP_ID=owndesk-login agent-desktop release` in another terminal. Wait for `Saved.`.
 - **Take over:** ask the agent to run `agent-desktop handoff` and send you the link to its screen. Tell it when you are done and it runs `agent-desktop release`.
 - **Slots:** 2 desktops at a time, up to 8 with `MAX_DESKTOPS=N` in `~/.config/agent-desktop/config`. A desktop stops after 30 idle minutes, or sooner if its agent has gone and another needs the slot.
 - **Stuck code:** a call is stopped after 100 seconds. The desktop and its apps stay up.
 - **Downloads:** each desktop saves to its own folder in `~/Downloads/owndesk`. They stay after it stops. Its temporary files do not.
 - **Kept apart, not a sandbox:** on Linux 6.12 or newer, code in the `python` tool cannot kill another desktop's apps. `sudo` works there as usual. Agents still run as your user, share your files and can do anything from their own shell.
 
-`agent-desktop --help` lists the rest. `./install.sh --uninstall` removes the install and keeps your profiles.
+`agent-desktop --help` lists the rest. `./install.sh --uninstall` removes managed links and eligible releases, keeping profiles and protected releases.
 
 ## Verification
 
 See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [first-round results](docs/results.md) and [experiment log](docs/experiments.md) cover earlier desktop resource use and latency. The [candidate review record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) accompanies the tested source after verification.
+
+See the [T3OS comparison](docs/t3os-comparison.md) for measured task outcomes and [Openbox instructions](docs/xps.md#try-an-agent-desktop-with-openbox) for the experimental lightweight session.
 
 ## Compare models
 

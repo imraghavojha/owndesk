@@ -1,5 +1,6 @@
 """Run one unseeded synthetic desktop and a real stdio tool call, then retire only that session."""
 import argparse
+from contextlib import ExitStack
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ import sys
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from host import DEFAULT_PREFIX, ROOT, RUNTIME, Report, config_home, ctl, probe_env, run
+from host import DEFAULT_PREFIX, ROOT, RUNTIME, Report, ctl, probe_env, run
 from prune import has_mount
 from releases import Unsafe, allocation, check_prefix, locked, selector, verify
 
@@ -24,10 +25,21 @@ class Synthetic:
         self.data = home / ".local/share/agent-desktop" / self.token
         self.downloads = home / "Downloads/owndesk" / self.token
         self.created = {}
+        self.handles = ExitStack()
         self.env = probe_env(self.key)
         for key in ("AGENT_DESKTOP_MAX", "AGENT_DESKTOP_CONFIG"):
             if key in os.environ:
                 self.env[key] = os.environ[key]
+
+    def linked(self, release):
+        # A PAM login and the user manager may have different XDG settings.
+        # Ask about the exact instance that will start, including overrides
+        # that could supersede the installed service template.
+        result = ctl("show", "-p", "FragmentPath", "--value", f"agent-desktop@{self.token}.service",
+                     runtime=self.runtime)
+        fragment = Path(result.out)
+        return (not result.code and fragment.is_absolute()
+                and fragment.samefile(release / "systemd/agent-desktop@.service"))
 
     def stopped(self):
         result = ctl("show", "-p", "ActiveState,Job", f"agent-desktop@{self.token}.service", runtime=self.runtime)
@@ -45,22 +57,47 @@ class Synthetic:
                     raise Unsafe("Existing or linked path.")
             for path in (self.state, self.data, self.downloads):
                 path.mkdir(mode=0o700, parents=True)
-                self.created[path] = path.lstat()
+                # An unlinked directory's inode can be reused immediately.
+                # Retain the actual directories through stop and cleanup.
+                fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+                self.handles.callback(os.close, fd)
+                self.created[path] = fd
             # A pre-existing empty Chrome directory also blocks seeding on older services.
             (self.data / "chrome").mkdir(mode=0o700)
             (self.state / "thread-id").write_text(self.key + "\n")
 
     def cleanup(self, cli, attempted):
+        with self.handles:
+            return self._cleanup(cli, attempted)
+
+    def _cleanup(self, cli, attempted):
         if attempted and run([cli, "stop"], env=self.env, timeout=35).code:
             return False
         if self.created:
             with allocation(self.runtime):
-                if (not self.stopped() or any(not os.path.samestat(info, path.lstat()) or has_mount(path)
-                                              for path, info in self.created.items())):
+                if not self.stopped():
                     return False
+                remaining = []
+                for path, fd in self.created.items():
+                    # ExecStopPost already removes the downloads directory when empty.
+                    try:
+                        current = path.lstat()
+                    except FileNotFoundError:
+                        if path == self.downloads:
+                            continue
+                        return False
+                    if not os.path.samestat(os.fstat(fd), current) or has_mount(path):
+                        return False
+                    remaining.append(path)
                 if attempted and (self.state / "thread-id").read_text() != self.key + "\n":
                     return False
-                for path in self.created:
+                # A smoke call never downloads files. Preserve anything unexpected.
+                if self.downloads in remaining:
+                    if os.listdir(self.created[self.downloads]):
+                        return False
+                    self.downloads.rmdir()
+                    remaining.remove(self.downloads)
+                for path in remaining:
                     shutil.rmtree(path)
         return True
 
@@ -101,17 +138,24 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     report = Report("smoke")
+    phase = "prefix"
     try:
         prefix = check_prefix(args.prefix)
+        phase = "lock"
         with locked(prefix, shared=True):
+            phase = "selector"
             release = selector(prefix, "current", required=True)
+            phase = "integrity"
             verify(release)
-            unit = "agent-desktop@.service"
-            if not (config_home() / "systemd/user" / unit).samefile(release / "systemd" / unit):
+            phase = "unit"
+            session = Synthetic(Path.home(), RUNTIME)
+            if not session.linked(release):
                 raise Unsafe("Mismatched service.")
-            Synthetic(Path.home(), RUNTIME).run(release / "bin/agent-desktop", report)
+            phase = "session"
+            session.run(release / "bin/agent-desktop", report)
     except (OSError, Unsafe, RuntimeError):
-        report.check("smoke.install", False, "Verify the linked installation and user manager before smoke.")
+        report.check("smoke.install", False, "Verify the linked installation and user manager before smoke.",
+                     detail=phase)
     return report.emit(args.json)
 
 

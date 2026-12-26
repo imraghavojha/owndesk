@@ -3,8 +3,12 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -35,6 +39,17 @@ class Network(unittest.TestCase):
                          [["ip", "route", "show", "default"], ["ip", "-6", "route", "show", "default"]] * 4)
         self.assertEqual([c.args[0] for c in delay.call_args_list], [.25, .5, 1])
 
+    def test_reject_unusable_routes_and_accept_ipv6(self):
+        down = Result(0, "blackhole default\nunreachable default\ndefault dev test linkdown\n"
+                         "default via gateway dev test dead\nprohibit default")
+        with patch.object(network, "run", return_value=down):
+            self.assertEqual(network.default_route(1), ("offline", True))
+        with patch.object(network, "run", side_effect=[down, Result(0, "default via fe80::1 dev test")]):
+            self.assertEqual(network.default_route(1), ("present", False))
+        for code, state, again in ((127, "unavailable", False), (124, "timeout", True), (1, "unknown", True)):
+            with patch.object(network, "run", return_value=Result(code, PRIVATE, PRIVATE)):
+                self.assertEqual(network.default_route(1), (state, again))
+
     def test_ssh_errors_and_order(self):
         for error, kind, attempts in (
             ("Permission denied", "auth", 1), ("Host key verification failed", "host_key", 1),
@@ -63,10 +78,10 @@ class Network(unittest.TestCase):
             self.assertEqual(timeout, 3)
             commands.append(argv)
             if argv[0] == "ip":
-                return Result(0, PRIVATE)
+                return Result(0, "default via gateway dev " + PRIVATE)
             if argv[0] == "getent":
                 return next(dns)
-            if argv == ["tailscale", "status", "--json"]:
+            if argv == ["tailscale", "status", "--json", "--peers=false"]:
                 return Result(0, json.dumps({"BackendState": next(tail), "AuthURL": PRIVATE, "Peer": PRIVATE}))
             if argv[0] == "ssh":
                 return Result(255, PRIVATE, "Permission denied " + PRIVATE)
@@ -84,9 +99,37 @@ class Network(unittest.TestCase):
         self.assertEqual([c[0] for c in commands], ["ip", "getent", "getent", "getent", "tailscale",
                                                     "tailscale", "ssh"])
 
+    def test_cli_deadline_kills_wedged_ssh_and_bounds_retries(self):
+        cli = Path(__file__).resolve().parents[1] / "bin/agent-desktop"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name, code in (("ip", "echo 'default dev test'"), ("ssh", """
+echo attempt >> "$HOME/calls"
+echo "$PRIVATE" >&2
+sleep 30 &
+wait
+""")):
+                script = folder / name
+                script.write_text("#!/bin/sh\n" + code)
+                script.chmod(0o700)
+            env = dict(HOME=tmp, PATH=tmp + ":/usr/bin:/bin", PRIVATE=PRIVATE)
+            start = time.monotonic()
+            result = subprocess.run([cli, "network", "--ssh", PRIVATE, "--attempts", "2", "--timeout", "1",
+                                     "--json"], env=env, capture_output=True, text=True, timeout=8)
+            self.assertLess(time.monotonic() - start, 7)
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(json.loads(result.stdout)["checks"][-1]["detail"], "timeout")
+            self.assertEqual((folder / "calls").read_text().splitlines(), ["attempt"] * 2)
+            self.assertNotIn(PRIVATE, result.stdout + result.stderr)
+            self.assertFalse((folder / ".ssh").exists())
+
     def test_tailscale_whitelist(self):
         for body, expected in (("bad json", "unknown"), ('{"BackendState":"NeedsLogin"}', "NeedsLogin"),
                                ('{"BackendState":"Stopped"}', "Stopped"),
+                               ('{"BackendState":"InUseOtherUser"}', "InUseOtherUser"),
+                               ('{"BackendState":"NoState"}', "NoState"),
+                               ('{"BackendState":"Running"}', "unknown"),
+                               ('{"BackendState":"Running","Self":{"Online":"secret"}}', "unknown"),
                                ('{"BackendState":"Running","Self":{"Online":false}}', "offline"),
                                ('{"BackendState":"Running","Self":{"Online":true}}', "running"),
                                ('{"BackendState":"arbitrary-secret"}', "unknown")):

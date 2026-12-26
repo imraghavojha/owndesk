@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
-from install import Installation, archive, git, verify_legacy
+from install import Installation, archive, git, replace_link, verify_legacy
 from releases import Unsafe, check_prefix
 from test_releases import fixture_release
 
@@ -46,6 +46,13 @@ class Setup(unittest.TestCase):
                 self.assertNotIn("opencode.jsonc", output)
                 self.assertNotIn("claude mcp" if name == "codex" else "codex mcp", output)
 
+    def test_exclusive_client_choices(self):
+        for choices in (["--client", "none", "--client", "codex"], ["--client", "all"]):
+            result = subprocess.run([ROOT / "install.sh", "--prefix", self.prefix, "--dry-run", *choices],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(list(self.home.iterdir()))
+
     def test_pre_manifest_python_and_rust_releases(self):
         for name in ("3850c0f", "78da6b0", git("rev-parse", "--short", "HEAD").decode().strip()):
             path = self.prefix / name
@@ -65,6 +72,18 @@ class Setup(unittest.TestCase):
             with self.assertRaises(Unsafe):
                 verify_legacy(path)
 
+    def test_registration_after_legacy_rollback(self):
+        legacy = self.prefix / "78da6b0"
+        legacy.mkdir(parents=True)
+        (legacy / ".complete").touch()
+        (self.prefix / "current").symlink_to(legacy.name)
+        result = subprocess.check_output([ROOT / "install.sh", "--prefix", self.prefix, "--print-register",
+                                          "--client", "opencode"], text=True)
+        command = json.loads(result.splitlines()[-1])["mcp"]["pyautogui"]["command"]
+        self.assertEqual(command, [str(self.prefix / "current/mcp/.venv/bin/python"), "-u",
+                                   str(self.prefix / "current/mcp/server.py")])
+        self.assertIn("scope --new", result)
+
     def test_legacy_prefix_allowance_is_narrow(self):
         path = self.home / ".local/lib/owndesk"
         path.mkdir(parents=True)
@@ -78,10 +97,15 @@ class Setup(unittest.TestCase):
             check_prefix(path)
         self.assertEqual(check_prefix(path, upgrade=True), path)
         args = argparse.Namespace(prefix=path, no_link=True, action="install", client=[])
-        app = Installation(args)
+        with patch("install.RUNTIME", self.home):
+            app = Installation(args)
         with patch("install.preflight"), patch.object(app, "idle"), self.assertRaises(Unsafe):
             app.execute(False)
         self.assertEqual(path.stat().st_mode & 0o777, 0o770)  # unknown contents left alone
+
+    def test_allocator_lock_is_independent_of_ambient_runtime(self):
+        args = argparse.Namespace(prefix=self.prefix, no_link=False, action="verify", client=[])
+        self.assertEqual(Installation(args).runtime, Path("/run/user") / str(os.getuid()))
 
     def test_protect_other_installations_and_data(self):
         for path in (self.home, self.home / ".local/share/agent-desktop/data",
@@ -107,6 +131,10 @@ class Setup(unittest.TestCase):
             with self.assertRaises(Unsafe):
                 app.inspect()
             self.assertEqual(path.read_text(), "private")
+            for target in (None, self.prefix / "current"):
+                with self.assertRaises(Unsafe):
+                    replace_link(path, target)
+                self.assertEqual(path.read_text(), "private")
             path.unlink()
 
 

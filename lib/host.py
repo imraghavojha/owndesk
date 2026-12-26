@@ -6,6 +6,7 @@ import re
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import time
 from typing import NamedTuple
@@ -69,14 +70,31 @@ def manager_env(runtime=RUNTIME):
     return dict(os.environ, XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
 
 
+def manager_runtime(runtime):
+    try:
+        info = runtime.lstat()
+        bus = (runtime / "bus").lstat()
+        return (stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077 and
+                stat.S_ISSOCK(bus.st_mode) and info.st_uid == bus.st_uid == os.getuid())
+    except OSError:
+        return False
+
+
 def ctl(*args, runtime=RUNTIME, timeout=4):
     return run(["systemctl", "--user", *args], env=manager_env(runtime), timeout=timeout)
 
 
 def config_home():
-    if "AGENT_DESKTOP_TOKEN" not in os.environ and os.environ.get("XDG_CONFIG_HOME"):
-        return Path(os.environ["XDG_CONFIG_HOME"])
-    return Path.home() / ".config"
+    default = Path.home() / ".config"
+    configured = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if "AGENT_DESKTOP_TOKEN" in os.environ or not configured.is_absolute():
+        return default
+    # An SSH login can inherit an unrelated or inaccessible XDG directory.
+    # Prefer the managed home links if this login has no unit of its own.
+    unit = Path("systemd/user/agent-desktop@.service")
+    if configured != default and (default / unit).is_symlink() and not os.path.lexists(configured / unit):
+        return default
+    return configured
 
 
 def probe_env(key):
@@ -89,7 +107,7 @@ def probe_env(key):
 def capacity():
     # The allocator remains the authority, including override precedence and fallback.
     result = run(["bash", "--noprofile", "--norc", "-c", 'source "$1"; desktop_cap',
-                  "capacity", ROOT / "lib/common.sh"], env=dict(os.environ, XDG_CONFIG_HOME=str(config_home())))
+                  "capacity", ROOT / "lib/common.sh"])
     if not result.code and re.fullmatch("[1-8]", result.out):
         return int(result.out), not result.err
     return None, False
@@ -200,6 +218,8 @@ def preflight(report, prefix, *, build=False, clients=(), runtime=RUNTIME, link=
     except OSError:
         memory = False
     report.check("host.cgroup", memory, "Use a systemd host with cgroup v2 and the memory controller.")
+    report.check("systemd.runtime", manager_runtime(runtime),
+                 "Check the private /run/user/UID directory and user bus. Log in through pam_systemd.")
     manager = ctl("show", "-p", "Version", "--value", runtime=runtime)
     version = re.match(r"\d+", manager.out)
     report.check("systemd.user", not manager.code and version and int(version[0]) >= 254,

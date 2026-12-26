@@ -79,7 +79,16 @@ def build(path, commit):
         raise
 
 
+def identity(path):
+    try:
+        return tuple((s.st_dev, s.st_ino, s.st_ctime_ns)
+                     for s in (path.lstat(), (path / ".complete").lstat()))
+    except FileNotFoundError as exc:
+        raise Unsafe("Missing or incomplete release. Preserve the tree and install a clean revision.") from exc
+
+
 def verify_code(path, commit=None):
+    initial = identity(path)
     marker = path / ".complete"
     if commit is None and regular(marker) and marker.stat().st_size == 0:
         verify_legacy(path)
@@ -92,9 +101,14 @@ def verify_code(path, commit=None):
                     env=probe_env("owndesk-probe-" + uuid.uuid4().hex), timeout=15)
     if discovery.code:
         raise Unsafe("MCP initialization or single-tool discovery failed. Check the installed supervisor.")
+    if initial != identity(path):
+        raise Unsafe("Release was replaced while verifying. Retry from a clean checkout.")
+    return initial
 
 
 def replace_link(path, target):
+    if os.path.lexists(path) and not path.is_symlink():
+        raise Unsafe("A managed link was replaced by a file. Inspect it before retrying.")
     if target is None:
         path.unlink(missing_ok=True)
     else:
@@ -110,17 +124,21 @@ def replace_link(path, target):
 class Installation:
     def __init__(self, args):
         self.prefix = check_prefix(args.prefix, upgrade=args.action == "install")
-        self.runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or RUNTIME)
+        # Match common.sh and GC even when entered via sudo or a stale XDG environment.
+        self.runtime = RUNTIME
         self.link = not args.no_link
         self.action = args.action
         self.clients = args.client
         self.units = config_home() / "systemd/user"
         self.paths = {self.units / name: name for name in UNITS}
         self.paths[self.units / "timers.target.wants" / TIMER] = TIMER
-        self.commit = self.target = None
+        self.commit = self.target = self.verified = None
         if self.action == "install":
-            self.commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
-            short = git("rev-parse", "--short", self.commit).decode().strip()
+            try:
+                self.commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+                short = git("rev-parse", "--short", self.commit).decode().strip()
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise Unsafe("Install Git and use a full checkout with a committed HEAD.") from exc
             if not NAME.fullmatch(short) or not self.commit.startswith(short):
                 raise Unsafe("Invalid Git revision.")
             self.target = self.prefix / short
@@ -159,7 +177,7 @@ class Installation:
 
     def verify_selection(self):
         current = selector(self.prefix, "current", required=True)
-        if not current or current != self.target:
+        if not current or current != self.target or identity(current) != self.verified:
             raise Unsafe("Wrong release selected.")
         if self.link:
             if (not all(path.is_symlink() and path.samefile(current / "systemd" / name)
@@ -240,12 +258,15 @@ class Installation:
         if dry_run or self.action == "verify":
             with locked(self.prefix, shared=True) if self.prefix.exists() else nullcontext():
                 current, _ = self.inspect()
+                if dry_run:
+                    print("Current", current.name if current else "none")
+                    print("Target", self.target.name if self.target else "none")
                 if self.action != "verify":
                     self.idle()
                 if self.action == "install" and current and current != self.target:
                     verify_code(current)
                 if self.target and not build_needed:
-                    verify_code(self.target, self.commit)
+                    self.verified = verify_code(self.target, self.commit)
                 if self.action == "verify":
                     self.verify_selection()
                     print("Verified", self.target.name)
@@ -272,10 +293,12 @@ class Installation:
                 verify_code(initial[0])
             if self.target:
                 if self.commit and not os.path.lexists(self.target):
+                    if not build_needed:
+                        raise Unsafe("The prepared release disappeared. Retry to check build prerequisites.")
                     build(self.target, self.commit)
-                verify_code(self.target, self.commit)
+                self.verified = verify_code(self.target, self.commit)
             with allocation(self.runtime):
-                if self.inspect() != initial:
+                if self.inspect() != initial or (self.target and identity(self.target) != self.verified):
                     raise Unsafe("Installation changed during preparation. Retry.")
                 self.idle()
                 self.switch(*initial)
@@ -295,8 +318,13 @@ def main():
     parser.add_argument("--client", action="append", choices=("none", *CLIENTS), default=[],
                         help="preflight and print registration for this client. Repeat to select several")
     action = parser.add_mutually_exclusive_group()
-    for name in ("print-register", "verify", "rollback", "uninstall"):
-        action.add_argument("--" + name, dest="action", action="store_const", const=name)
+    for name, help_text in (
+        ("print-register", "print registration commands only (all clients unless selected)"),
+        ("verify", "check current release integrity, CLI, MCP discovery and linked units"),
+        ("rollback", "verify and switch to the previous release, keeping the current one for recovery"),
+        ("uninstall", "unlink managed units and collect eligible releases, keeping user data"),
+    ):
+        action.add_argument("--" + name, dest="action", action="store_const", const=name, help=help_text)
     parser.set_defaults(action="install")
     args = parser.parse_args()
     explicit = bool(args.client)

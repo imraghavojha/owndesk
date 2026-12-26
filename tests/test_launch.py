@@ -14,6 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
 import launch
+import desktop
 from desktop import ready
 
 
@@ -45,8 +46,8 @@ userctl() {
         # Redirect only the test X socket path. Use a real temporary D-Bus.
         (lib / "desktop.py").write_text(
             f"import sys, pathlib\nsys.path.insert(0, {str(ROOT / 'lib')!r})\n"
-            "from desktop import ready\np = pathlib.Path(sys.argv[1])\n"
-            "sys.exit(not ready(p, p))\n")
+            "from desktop import shell_display\np = pathlib.Path(sys.argv[1])\n"
+            "sys.exit(shell_display(p, p))\n")
         self.bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", "--print-address=1"],
                                     stdout=subprocess.PIPE, text=True)
         self.addCleanup(self.bus.stdout.close)
@@ -101,6 +102,25 @@ userctl() {
         self.assertEqual(env["XAUTHORITY"], str(self.inner / "Xauthority"))
         self.assertNotIn("WAYLAND_DISPLAY", env)
         self.assertNotIn(str(self.outer), json.dumps(env))
+        self.assertFalse(any(key.startswith("AGENT_DESKTOP_EXPECTED_") for key in env))
+
+    def test_no_new_or_linked_state_on_attachment(self):
+        state = self.home / ".local/state/agent-desktop"
+        before = set(state.iterdir())
+        self.cli_run("--id", "unused", "--", "true", ok=False)
+        self.assertEqual(set(state.iterdir()), before)
+        (state / self.inner.name[-12:] / "input.lock").symlink_to(self.project / "WRONG")
+        self.cli_run("--agent", "codex", "--", "true", ok=False)
+        self.assertFalse((self.project / "WRONG").exists())
+
+    def test_fresh_client_discards_stale_agent_ids(self):
+        with patch.dict(os.environ, self.env, clear=True), patch.object(launch, "delegated", return_value=True), \
+                patch.object(os, "execvpe") as execute:
+            launch.main("scope", ["--new", "--", "client"])
+        _, _, env = execute.call_args.args
+        self.assertNotIn("CLAUDE_CODE_SESSION_ID", env)
+        self.assertNotIn("CODEX_THREAD_ID", env)
+        self.assertNotEqual(env["T3CODE_THREAD_ID"], "outer")
 
     def test_stale_incomplete_and_takeover(self):
         for extra in (dict(AGENT_DESKTOP_ID="wrong"), dict(T3CODE_THREAD_ID="owndesk-login"),
@@ -129,6 +149,27 @@ userctl() {
         self.assertTrue(endpoint.is_socket())
         self.assertFalse(ready(self.inner, self.inner))
         self.cli_run("--agent", "codex", "--", "true", ok=False)
+
+    def test_display_changed_while_checking_sockets(self):
+        display = self.outer / "display"
+        def restart(_paths):
+            display.rename(display.with_name("old"))
+            display.write_text(f":21\n{self.addr}\n")
+            return True
+        with patch.object(desktop, "listening", side_effect=restart):
+            self.assertFalse(ready(self.outer, self.outer))
+
+    def test_fifo_or_link_swapped_after_stat(self):
+        display = self.outer / "display"
+        original = desktop.owned
+        def switch(path):
+            info = original(path)
+            path.rename(path.with_name("stale"))
+            os.mkfifo(path)
+            return info
+        with patch.object(desktop, "owned", side_effect=switch), self.assertRaises(ValueError):
+            desktop.metadata(display, 256)
+        self.cli_run("--", "true", ok=False)
 
     def test_scope_from_ssh(self):
         with patch.dict(os.environ, dict(self.env, PRIVATE_CANARY="not-forwarded"), clear=True), \

@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,46 @@ esac
                     self.assertTrue(document["redacted"])
                     self.assertTrue(all(set(row) <= {"id", "status", "fix"} for row in checks))
                 previous = ids
+
+    def test_private_manager_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as bus:
+            directory = Path(tmp)
+            self.assertFalse(host.manager_runtime(directory))
+            bus.bind(str(directory / "bus"))
+            self.assertTrue(host.manager_runtime(directory))
+            directory.chmod(0o770)
+            self.assertFalse(host.manager_runtime(directory))
+            directory.chmod(0o700)
+            (directory / "alias").symlink_to(directory)
+            self.assertFalse(host.manager_runtime(directory / "alias"))
+            (directory / "bus").rename(directory / "other")
+            (directory / "bus").symlink_to("other")
+            self.assertFalse(host.manager_runtime(directory))
+
+    def test_stale_ssh_config_does_not_increase_capacity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            config = home / ".config/agent-desktop/config"
+            config.parent.mkdir(parents=True)
+            config.write_text("MAX_DESKTOPS=1\n")
+            other = home / "ssh-config"
+            other.mkdir()
+            with patch.dict(os.environ, dict(HOME=tmp, XDG_CONFIG_HOME=str(other), PATH="/usr/bin:/bin"),
+                            clear=True):
+                self.assertEqual(host.capacity(), (1, True))
+                custom = other / "agent-desktop/config"
+                custom.parent.mkdir()
+                custom.write_text("MAX_DESKTOPS=3\n")
+                self.assertEqual(host.capacity(), (3, True))
+                unit = home / ".config/systemd/user/agent-desktop@.service"
+                unit.parent.mkdir(parents=True)
+                unit.symlink_to(ROOT / "systemd" / unit.name)
+                self.assertEqual(host.config_home(), home / ".config")
+                self.assertEqual(host.capacity(), (3, True))
+                os.environ["AGENT_DESKTOP_TOKEN"] = "private"
+                self.assertEqual(host.capacity(), (1, True))
+                os.environ["AGENT_DESKTOP_CONFIG"] = str(custom)
+                self.assertEqual(host.capacity(), (3, True))
 
     def test_space_thresholds(self):
         self.assertEqual(host.disk_status(None), "fail")

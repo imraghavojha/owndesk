@@ -207,6 +207,12 @@ describe_desktop() {
 
 desktop_cap() {
     local config=${AGENT_DESKTOP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/agent-desktop/config}
+    # SSH, a private desktop and the user manager may inherit different XDG
+    # settings. Never silently fall back to two slots over a real one-slot cap.
+    if [[ -z ${AGENT_DESKTOP_CONFIG:-} && ( -n ${AGENT_DESKTOP_TOKEN:-} ||
+        $config != /* || ! -f $config || ! -r $config ) ]]; then
+        config=$HOME/.config/agent-desktop/config
+    fi
     local value=${AGENT_DESKTOP_MAX:-} line assignment='^[[:blank:]]*MAX_DESKTOPS[[:blank:]]*=[[:blank:]]*(.*)$'
     if [[ -z $value ]]; then
         value=2
