@@ -22,6 +22,12 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Wait for a slot for up to SECONDS (default 900, exit 124 on timeout)
   status                 Show the display, size, and desktop identifier
   list                   List running desktops without selecting one
+  scope [--new | --id ID | --agent t3|codex|claude] [--cwd DIR] -- COMMAND [ARGS...]
+                         Launch a client under the systemd user manager, including from SSH
+  mcp [--agent NAME] [--cwd DIR]
+                         Serve MCP on stdio, entering the user manager if needed
+  shell [--id ID | --agent NAME] [--cwd DIR] -- COMMAND [ARGS...]
+                         Run on an existing private display and bus, without shell evaluation
   prune [--days N] [--dry-run]
                          Remove unused profiles (default 7 days) and the Chrome caches
                          of stopped desktops
@@ -129,6 +135,7 @@ check_args() {
         status|stop|list|env|_env|handoffs|handoff-active|release)
             [[ $# == 0 ]] || fail_usage "$verb" ;;
         _guard) [[ $# == 0 || ( $# == 1 && $1 =~ ^[1-9][0-9]*$ ) ]] || fail_usage "$verb" ;;
+        _shell) [[ -n ${1:-} ]] || fail_usage 'shell -- COMMAND [ARGS...]' ;;
         handoff) parse_handoff_args "$@" ;;
         login) parse_login_args "$@" ;;
         wait-release)
@@ -305,7 +312,7 @@ join_desktop_cgroup() {
     cgroup=${cgroup%%$'\n'*}
     [[ $cgroup == /*/"$unit" ]] || die "No live cgroup for $unit."
     { printf '%s\n' "$pid" > "/sys/fs/cgroup$cgroup/cgroup.procs"; } 2>/dev/null ||
-        die "Cannot join the cgroup for $unit. Run the client or CLI inside the systemd user manager’s delegated cgroup."
+        die "Cannot join the cgroup for $unit. Use agent-desktop mcp or launch the client with agent-desktop scope -- COMMAND."
 }
 
 require_current_desktop() {
@@ -318,13 +325,14 @@ require_current_desktop() {
     current_lease=$(desktop_lease) || die 'The private desktop stopped.'
     [[ -z $expected || $current_lease == "$expected" ]] ||
         die 'The private desktop restarted. Inspect the current desktop state before retrying.'
-    touch -c -- "$runtime/lease"
+    if [[ $verb != _shell ]]; then touch -c -- "$runtime/lease"; fi
 }
 
 verb=${1:---help}
 case $verb in
     handoff|handoffs|login|release|wait-release) source "$lib_dir/handoff.sh" ;;
     --help|-h|help) usage; exit 0 ;;
+    scope|mcp|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
     _service-start|_service-stop|_service-stop-post|_reap)
         exec "$lib_dir/session" "$@" ;;
@@ -382,7 +390,7 @@ case $verb in
     handoff|login)
         lock_input -w 30 || die 'Desktop input is still running. Retry the takeover after it finishes.'
         ;;
-    shot|open|_launch|_guard|record|release|handoff-active|stop)
+    shot|open|_launch|_guard|_shell|record|release|handoff-active|stop)
         lock_input || die 'Could not lock desktop input.'
         ;;
 esac
@@ -391,6 +399,22 @@ case $verb in
     handoff-active) handoff_pending; exit 0 ;;
     release) release_handoff; exit 0 ;;
     wait-release) wait_release "${2:-}"; exit 0 ;;
+    _shell)
+        lock_desktops -w 5 || die 'Could not lock desktop allocation.'
+        /usr/bin/python3 -IBS "$lib_dir/desktop.py" "$runtime" ||
+            die 'Private desktop is missing or stale. Check agent-desktop monitor.'
+        require_current_desktop
+        [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-$DISPLAY}" &&
+            $DBUS_SESSION_BUS_ADDRESS == "${AGENT_DESKTOP_EXPECTED_BUS:-$DBUS_SESSION_BUS_ADDRESS}" ]] ||
+            die 'The private display changed. Reattach from a clean shell.'
+        require_agent_control
+        export AGENT_DESKTOP_LEASE_ID=$current_lease
+        unset AGENT_DESKTOP_EXPECTED_DISPLAY AGENT_DESKTOP_EXPECTED_LEASE
+        touch -c -- "$runtime/lease"
+        unlock_desktops
+        exec {input_lock}>&-
+        exec -- "$@"
+        ;;
     _guard)
         lock_desktops -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
