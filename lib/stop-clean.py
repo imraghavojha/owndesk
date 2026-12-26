@@ -48,10 +48,10 @@ def desktop_membership(process, token, cgroup, runtime, display):
     return None
 
 
-def scan(token, cgroup, runtime, display, check, signaled, reported):
+def scan(token, cgroup, runtime, display, check, signaled, reported, peer=None):
     remaining = []
     for process in Path("/proc").iterdir():
-        if not process.name.isdigit() or int(process.name) == os.getpid():
+        if not process.name.isdigit() or int(process.name) in (os.getpid(), peer):
             continue
         pid = int(process.name)
         try:
@@ -122,7 +122,7 @@ def reclaim_display(display, expected=None):
         pass  # The X server finished its own cleanup.
 
 
-def main():
+def main(peer=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("token")
     parser.add_argument("--check", action="store_true")
@@ -151,7 +151,7 @@ def main():
     signaled = set()
     reported = set()
     deadline = time.monotonic() + 2
-    while remaining := scan(token, cgroup, os.fsencode(runtime), display, args.check, signaled, reported):
+    while remaining := scan(token, cgroup, os.fsencode(runtime), display, args.check, signaled, reported, peer):
         if args.check or time.monotonic() >= deadline:
             sys.exit("Remaining desktop processes: " + ", ".join(remaining))
         time.sleep(0.05)

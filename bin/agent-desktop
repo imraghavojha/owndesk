@@ -172,7 +172,7 @@ check_args() {
 read_slot() {
     local slot_properties=${1:-}
     if (( $# == 0 )); then
-        slot_properties=$(userctl show -p ActiveState -p Job "$unit") || die 'Cannot query desktop state.'
+        slot_properties=$(pool_state) || die 'Cannot query desktop state.'
     fi
     slot_properties=$'\n'$slot_properties$'\n'
     [[ $slot_properties == *$'\nActiveState='* ]] || die 'Missing desktop state.'
@@ -280,7 +280,7 @@ start_desktop() {
             # Read readiness under the lock we need to publish the lease.
             # A pending start releases it before the next wait.
             lock_desktops
-            properties=$(userctl show -p ActiveState -p Job "$unit") || die "$failure"
+            properties=$(pool_state) || die "$failure"
             case $'\n'$properties$'\n' in
                 *$'\nActiveState=active\n'*)
                     if ! read_slot "$properties" || ! "$slot_active"; then die "$failure"; fi

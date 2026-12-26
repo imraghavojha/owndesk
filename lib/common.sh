@@ -11,6 +11,14 @@ die() {
 }
 
 manager_runtime=/run/user/$UID
+release_dir=${lib_dir%/*}
+pool_socket=$manager_runtime/owndesk-manager-${release_dir##*/}.sock
+pool_client=$release_dir/mcp/owndesk-mcp
+pool_state() {
+    if [[ -S $pool_socket ]] && "$pool_client" --pool "$pool_socket" state "$token"; then return; fi
+    userctl show -p ActiveState -p Job "$unit"
+}
+
 desktop_state=$HOME/.local/state/agent-desktop
 desktop_data=$HOME/.local/share/agent-desktop
 width=1280
@@ -151,6 +159,7 @@ live_desktops() {
 }
 
 occupied_desktops() {
+    if [[ -S $pool_socket ]] && "$pool_client" --pool "$pool_socket" occupied "$token"; then return; fi
     # Read jobs first so a start transitioning to active still counts. Match
     # the exact template, and count a queued and a live instance only once.
     local jobs units line name kind

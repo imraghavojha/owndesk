@@ -565,7 +565,66 @@ impl Server {
     }
 }
 
+// Bridge the existing service to an already-running manager. On rejection
+// before acknowledgement, replace this process with the standalone helper.
+// Once accepted never replay the operation, even on a broken connection.
+fn pool() -> io::Result<()> {
+    use std::os::unix::net::UnixStream;
+    let mut args = env::args_os().skip(2);
+    let path = args.next().unwrap_or_default();
+    let op = args.next().unwrap_or_default();
+    let token = args.next().unwrap_or_default();
+    let request = format!("{} {}\n", op.to_string_lossy(), token.to_string_lossy());
+    let connect = || -> io::Result<UnixStream> {
+        let mut conn = UnixStream::connect(path)?;
+        conn.set_read_timeout(Some(Duration::from_secs(4)))?;
+        conn.write_all(request.as_bytes())?;
+        let mut ack = [0];
+        conn.read_exact(&mut ack)?;
+        if ack != *b"+" {
+            return Err(io::Error::other("Manager rejected request"));
+        }
+        Ok(conn)
+    };
+    let mut conn = match connect() {
+        Ok(conn) => conn,
+        Err(_) => {
+            if let Some(program) = args.next() {
+                return Err(Command::new(program).args(args).exec());
+            }
+            std::process::exit(75)
+        }
+    };
+    if op == "serve" {
+        conn.set_read_timeout(None)?;
+        let mut buf = [0; 512];
+        loop {
+            let n = conn.read(&mut buf)?;
+            if n == 0 {
+                return Ok(());
+            }
+            io::stdout().write_all(&buf[..n])?;
+            io::stdout().flush()?;
+        }
+    }
+    let mut reply = String::new();
+    conn.take(4096).read_to_string(&mut reply)?;
+    if op == "clean" {
+        if reply != "done\n" {
+            return Err(io::Error::other("Incomplete cleanup"));
+        }
+    } else if !reply.ends_with('\n') {
+        return Err(io::Error::other("Incomplete manager reply"));
+    } else {
+        print!("{reply}");
+    }
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
+    if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--pool")) {
+        return pool();
+    }
     // Keep large frame buffers out of the persistent heap. Respect operator settings.
     if !env::vars_os()
         .any(|(k, _)| k == "GLIBC_TUNABLES" || k.to_string_lossy().starts_with("MALLOC_"))
