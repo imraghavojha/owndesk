@@ -47,7 +47,13 @@ def switcher_config(desk):
         data = path.read_bytes()
         actions = [node for node in ET.fromstring(data).findall(".//{*}action")
                    if node.get("name") in ("NextWindow", "PreviousWindow")]
-        return dict(sha256=hashlib.sha256(data).hexdigest(), actions=[node.get("name") for node in actions],
+        pid_file = path.with_name("manager")
+        managed = False
+        if pid_file.exists():
+            pid = int(pid_file.read_text())
+            group = Path(f"/proc/{pid}/cgroup").read_text().strip()
+            managed = group.endswith(f"/agent-desktop@{token(desk.thread)}.service")
+        return dict(managed=managed, sha256=hashlib.sha256(data).hexdigest(), actions=[node.get("name") for node in actions],
                     noninteractive=[node.findtext("{*}interactive") == "no" for node in actions])
     except (OSError, ET.ParseError) as exc:
         return dict(probe_error=type(exc).__name__)
