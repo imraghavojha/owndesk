@@ -65,6 +65,18 @@ class Setup(unittest.TestCase):
             with self.assertRaises(Unsafe):
                 verify_legacy(path)
 
+    def test_registration_after_legacy_rollback(self):
+        legacy = self.prefix / "78da6b0"
+        legacy.mkdir(parents=True)
+        (legacy / ".complete").touch()
+        (self.prefix / "current").symlink_to(legacy.name)
+        result = subprocess.check_output([ROOT / "install.sh", "--prefix", self.prefix, "--print-register",
+                                          "--client", "opencode"], text=True)
+        command = json.loads(result.splitlines()[-1])["mcp"]["pyautogui"]["command"]
+        self.assertEqual(command, [str(self.prefix / "current/mcp/.venv/bin/python"), "-u",
+                                   str(self.prefix / "current/mcp/server.py")])
+        self.assertIn("scope --new", result)
+
     def test_legacy_prefix_allowance_is_narrow(self):
         path = self.home / ".local/lib/owndesk"
         path.mkdir(parents=True)

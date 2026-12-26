@@ -80,8 +80,11 @@ def build(path, commit):
 
 
 def identity(path):
-    return tuple((s.st_dev, s.st_ino, s.st_ctime_ns)
-                 for s in (path.lstat(), (path / ".complete").lstat()))
+    try:
+        return tuple((s.st_dev, s.st_ino, s.st_ctime_ns)
+                     for s in (path.lstat(), (path / ".complete").lstat()))
+    except FileNotFoundError as exc:
+        raise Unsafe("Missing or incomplete release. Preserve the tree and install a clean revision.") from exc
 
 
 def verify_code(path, commit=None):
@@ -131,8 +134,11 @@ class Installation:
         self.paths[self.units / "timers.target.wants" / TIMER] = TIMER
         self.commit = self.target = self.verified = None
         if self.action == "install":
-            self.commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
-            short = git("rev-parse", "--short", self.commit).decode().strip()
+            try:
+                self.commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
+                short = git("rev-parse", "--short", self.commit).decode().strip()
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise Unsafe("Install Git and use a full checkout with a committed HEAD.") from exc
             if not NAME.fullmatch(short) or not self.commit.startswith(short):
                 raise Unsafe("Invalid Git revision.")
             self.target = self.prefix / short
@@ -252,6 +258,9 @@ class Installation:
         if dry_run or self.action == "verify":
             with locked(self.prefix, shared=True) if self.prefix.exists() else nullcontext():
                 current, _ = self.inspect()
+                if dry_run:
+                    print("Current", current.name if current else "none")
+                    print("Target", self.target.name if self.target else "none")
                 if self.action != "verify":
                     self.idle()
                 if self.action == "install" and current and current != self.target:
@@ -309,8 +318,13 @@ def main():
     parser.add_argument("--client", action="append", choices=("none", *CLIENTS), default=[],
                         help="preflight and print registration for this client. Repeat to select several")
     action = parser.add_mutually_exclusive_group()
-    for name in ("print-register", "verify", "rollback", "uninstall"):
-        action.add_argument("--" + name, dest="action", action="store_const", const=name)
+    for name, help_text in (
+        ("print-register", "print registration commands only (all clients unless selected)"),
+        ("verify", "check current release integrity, CLI, MCP discovery and linked units"),
+        ("rollback", "verify and switch to the previous release, keeping the current one for recovery"),
+        ("uninstall", "unlink managed units and collect eligible releases, keeping user data"),
+    ):
+        action.add_argument("--" + name, dest="action", action="store_const", const=name, help=help_text)
     parser.set_defaults(action="install")
     args = parser.parse_args()
     explicit = bool(args.client)
