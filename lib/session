@@ -20,6 +20,15 @@ seed_libreoffice_config() (
     mv -nT -- "$staged" "$profile"
 )
 
+openbox_config() {
+    # The interactive switcher can miss Alt release when XTEST sends all
+    # four events together. Commit the focus change on Tab instead.
+    sed '/<action name="\(NextWindow\|PreviousWindow\)">/a\      <interactive>no</interactive>' \
+        /etc/xdg/openbox/rc.xml > "$runtime/openbox-rc.xml"
+    grep -q '<interactive>no</interactive>' "$runtime/openbox-rc.xml" ||
+        die "Unsupported Openbox config. Remove the OWNDESK_SESSION override to use XFCE."
+}
+
 seed_config() {
     local entry name channel config=$XDG_CONFIG_HOME/xfce4/xfconf/xfce-perchannel-xml
     mkdir -p -- "$config" "$XDG_CONFIG_HOME/autostart"
@@ -136,6 +145,7 @@ start_session() {
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Only the full desktop needs the XFCE profile and autostart filters.
     if [[ $session == openbox ]]; then
+        openbox_config
         seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
     else
         seed_config
@@ -163,7 +173,7 @@ start_session() {
     gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
         --method org.a11y.Bus.GetAddress >/dev/null
     if [[ $session == openbox ]]; then
-        openbox --sm-disable &
+        openbox --sm-disable --config-file "$runtime/openbox-rc.xml" &
     else
         wait "$visuals_pid"
         GTK_MODULES=gail:atk-bridge xfce4-session &

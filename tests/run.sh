@@ -25,6 +25,7 @@ grep -q "AGENT_DESKTOP_ID=$login_id agent-desktop release" README.md
 tests/lifecycle.sh
 python3 -IB -m unittest discover -s tests -p "test_*.py"
 python3 -IB tests/display-clean.py
+if command -v openbox >/dev/null; then tests/openbox.sh; fi
 "$venv/bin/python" -B tests/wire.py
 "$venv/bin/python" -B tests/verify/check_counters.py
 "$venv/bin/python" -B tests/verify/check_grading.py

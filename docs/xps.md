@@ -149,6 +149,8 @@ To remove OwnDesk, keep the backup and source, stop the clients and all desktops
 
 XFCE is the default. Openbox is an experimental session for agents that do not need XFCE's panel, desktop icons, autostarts or shortcuts. See the [paired replay](../bench/paired/README.md) for speed and failure measurements. Keep XFCE installed for fallback. These instructions require the version containing `OWNDESK_SESSION`.
 
+The session uses Ubuntu’s Openbox key bindings with one change. Alt+Tab and its reverse commit the switch on Tab, so a fast automated chord can release Alt without waiting for the switcher popup. Check the foreground window after switching.
+
 Install the optional package and open a user service override.
 
 ```bash

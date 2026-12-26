@@ -30,7 +30,7 @@ desktop=()
 if [[ ${1:-installed} != fast ]]; then
     desktop=(xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar
              tigervnc-standalone-server novnc websockify iproute2 dconf-cli
-             xdotool wmctrl x11-utils imagemagick ffmpeg galculator mousepad
+             x11-utils imagemagick ffmpeg galculator mousepad
              libreoffice-calc libreoffice-gtk3 fonts-liberation fonts-noto-cjk poppler-utils)
 fi
 # Runner images include unrelated third-party package feeds. Use the signed Ubuntu archive only.
@@ -39,7 +39,7 @@ if [[ ! -s $sources ]]; then sources=/etc/apt/sources.list; fi
 apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- -o Acquire::Retries=3)
 "${apt[@]}" update -qq
 "${apt[@]}" install -y -qq --no-install-recommends \
-    cargo rustc shellcheck xvfb dbus-user-session dbus-daemon libglib2.0-bin at-spi2-core xauth xclip x11-xserver-utils scrot \
+    cargo rustc shellcheck xvfb openbox xdotool wmctrl dbus-user-session dbus-daemon libglib2.0-bin at-spi2-core xauth xclip x11-xserver-utils scrot \
     python3-venv python3-pip libatomic1 python3-tk python3-dbus python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 "${desktop[@]}"
 sudo useradd -m -s /bin/bash "$account"
 uid=$(id -u "$account")
