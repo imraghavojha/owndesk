@@ -34,6 +34,8 @@ Desktop commands start the session as needed and renew its 30-minute lease.
                          Serve MCP on stdio, entering the user manager if needed
   shell [--id ID | --agent NAME] [--cwd DIR] -- COMMAND [ARGS...]
                          Run on an existing private display and bus, without shell evaluation
+  gc [--days N] [--apply] [--prefix DIR] [--json]
+                         Preview verified old releases (default 7 days). Deletion requires --apply
   prune [--days N] [--dry-run]
                          Remove unused profiles (default 7 days) and the Chrome caches
                          of stopped desktops
@@ -342,9 +344,18 @@ require_current_desktop() {
 }
 
 verb=${1:---help}
+# Keep installed sessions, pending callers and long-lived CLI helpers pinned.
+# MCP already holds this lock for all of its internal calls, including _guard.
+if [[ $verb != _guard && $verb != _launch && $verb != _env && -f $lib_dir/../.complete ]]; then
+    exec {release_lock}<"$lib_dir/.."
+    if ! flock -sn "$release_lock" || [[ ! /proc/self/fd/$release_lock -ef $lib_dir/.. ]]; then
+        die 'Release is being retired. Retry through current.'
+    fi
+fi
 case $verb in
     handoff|handoffs|login|release|wait-release) source "$lib_dir/handoff.sh" ;;
     --help|-h|help) usage; exit 0 ;;
+    gc) shift; exec /usr/bin/python3 -IBS "$lib_dir/collect.py" "$@" ;;
     monitor) shift; exec /usr/bin/python3 -IBS "$lib_dir/monitor.py" "$@" ;;
     network) shift; exec /usr/bin/python3 -IBS "$lib_dir/network.py" "$@" ;;
     doctor) shift; exec /usr/bin/python3 -IBS "$lib_dir/doctor.py" "$@" ;;

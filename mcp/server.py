@@ -29,12 +29,32 @@ def state_dir():
     return os.path.join(home, ".local/state/agent-desktop", token)
 
 
+def pin_release(root):
+    # A connected client can be idle before its first tool call, with neither
+    # a desktop unit nor a state directory. Hold the release through exec.
+    import fcntl
+
+    directory = os.path.dirname(root)
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        if not os.path.samestat(os.fstat(fd), os.stat(directory)):
+            sys.exit("Release changed. Reconnect through current.")
+    except OSError:
+        sys.exit("Release is being retired. Reconnect through current.")
+    os.set_inheritable(fd, True)
+
+
 if __name__ == "__main__":
     root = os.path.dirname(os.path.realpath(__file__))
+    python = sys.executable
+    if os.path.isfile(os.path.join(root, "..", ".complete")):
+        pin_release(root)
+        python = os.path.join(root, ".venv/bin/python")
     try:
         state = state_dir()
         error = ""
     except RuntimeError as invalid:
         state, error = "", str(invalid)
     binary = os.path.join(root, "owndesk-mcp")
-    os.execv(binary, [binary, sys.executable, state, str(call_seconds()), error])
+    os.execv(binary, [binary, python, state, str(call_seconds()), error])
