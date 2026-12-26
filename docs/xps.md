@@ -24,7 +24,7 @@ Install missing dependencies. Chrome must already be installed separately. Mouse
 ```bash
 sudo apt-get update
 sudo apt-get install --no-install-recommends \
-  git cargo rustc build-essential python3-venv python3-pip python3-tk python3-gi python3-dbus \
+  git cargo rustc build-essential python3-venv python3-pip libatomic1 python3-tk python3-gi python3-dbus \
   mousepad libreoffice-calc libreoffice-gtk3 fonts-liberation fonts-noto-cjk poppler-utils \
   gir1.2-gtk-3.0 gir1.2-atspi-2.0 dbus-user-session dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \
@@ -144,3 +144,23 @@ systemctl --user is-active agent-desktop-reaper.timer
 Switching the selected code preserves the profile directories. If you need the exact pre-upgrade data, stop everything again and preserve the newer directories separately. Extract the backup into an empty private staging directory and inspect it. Move whole directories back only to their original, now vacant locations. Avoid merging profiles or mixing Chrome versions. Keep the newer copy until the old installation has been checked. Sites may invalidate sessions independently.
 
 To remove OwnDesk, keep the backup and source, stop the clients and all desktops, then run `"$src/install.sh" --uninstall`. It removes the managed releases, selector, user units and timer. It retains profiles, state and user configuration. Remove your own PATH change and the `pyautogui` registration through the client you configured. Reinstalling a previous release after uninstall requires its source checkout.
+
+## Try an agent desktop with Openbox
+
+XFCE is the default. Openbox is an experimental session for agents that do not need XFCE's panel, desktop icons, autostarts or shortcuts. See the [paired replay](../bench/paired/README.md) for speed and failure measurements. Keep XFCE installed for fallback. These instructions require the version containing `OWNDESK_SESSION`.
+
+Install the optional package and open a user service override.
+
+```bash
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y openbox
+systemctl --user edit agent-desktop@.service
+```
+
+In the override, add the following setting under the service section.
+
+```ini
+[Service]
+Environment=OWNDESK_SESSION=openbox
+```
+
+Save, run `systemctl --user daemon-reload` and start a new thread. Existing desktops keep their running window manager. In the new thread, `agent-desktop env` should include `DESKTOP_SESSION=openbox`. Remove only this setting and reload the user manager to restore XFCE for future starts. No change to host mode, display sharing, admission or idle timeout is required.

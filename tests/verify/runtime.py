@@ -113,12 +113,14 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
             commands[pid] = argv(pid)
         except (FileNotFoundError, ProcessLookupError):
             continue
-    for app in ("Xtigervnc", "xfce4-session", "xfwm4", "xfsettingsd", "xfce4-panel", "xfdesktop", "dbus-daemon"):
+    root = runtime(thread)
+    session = ("openbox",) if (root / "openbox").exists() else (
+        "xfce4-session", "xfwm4", "xfsettingsd", "xfce4-panel", "xfdesktop")
+    for app in ("Xtigervnc", *session, "dbus-daemon"):
         assert any(a and Path(a[0]).name == app and Path(f"/proc/{pid}/exe").samefile(f"/usr/bin/{app}")
                    for pid, a in commands.items()), f"wrong or missing {app} in service"
     # Before first use the systemd listener must be waiting for this release's
     # launcher. Once activated, verify the actual interpreter and program.
-    root = runtime(thread)
     launchers = []
     for pid, args in commands.items():
         if not args:

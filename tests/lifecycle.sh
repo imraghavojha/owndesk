@@ -172,6 +172,15 @@ lease=$fixture/agent-desktop-$healthy/lease
 unit=$fixture/units/agent-desktop@$healthy.service
 echo healthy > "$fixture/state/$healthy/thread-id"
 echo active > "$unit"
+touch "$lease"
+# The live desktop, not an attaching shell, chooses the desktop environment.
+settings=$(OWNDESK_SESSION=openbox AGENT_DESKTOP_ID=healthy "$cli" env)
+[[ $settings == *'XDG_CURRENT_DESKTOP=XFCE '* && $settings == *'DESKTOP_SESSION=xfce '* ]]
+touch "$fixture/agent-desktop-$healthy/openbox"
+settings=$(OWNDESK_SESSION=xfce AGENT_DESKTOP_ID=healthy "$cli" env)
+[[ $settings == *'XDG_CURRENT_DESKTOP=Openbox '* && $settings == *'DESKTOP_SESSION=openbox '* ]]
+rm "$fixture/agent-desktop-$healthy/openbox"
+echo 'PASS attached shells use the window manager of the live desktop'
 export AGENT_DESKTOP_IDLE_SECONDS=1
 touch -d @1 "$lease"
 exec 8>>"$fixture/state/$healthy/batch.lock"

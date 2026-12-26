@@ -86,6 +86,7 @@ seed_chrome_launchers() {
 
 start_session() {
     local number server_pid session_pid apps_pid attempt allocation display
+    local session=${OWNDESK_SESSION:-xfce}
     local -A reserved=()
     local notify_socket=$DESKTOP_NOTIFY_SOCKET
     unset DESKTOP_NOTIFY_SOCKET
@@ -131,8 +132,12 @@ start_session() {
         -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
     printf '%s\n' "$server_pid" > "$runtime/xpid"
-    # Prepare the profile while X starts. XFCE and Chrome can only run afterwards.
-    seed_config
+    # Only the full desktop needs the XFCE profile and autostart filters.
+    if [[ $session == openbox ]]; then
+        seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
+    else
+        seed_config
+    fi
     python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
         log "Could not seed Chrome preferences for $token."
     for ((attempt=0; attempt<100; attempt++)); do
@@ -143,11 +148,11 @@ start_session() {
     (( attempt < 100 )) || die "Xtigervnc on $DISPLAY did not become ready."
 
     dbus-update-activation-environment DISPLAY XAUTHORITY AGENT_DESKTOP_TOKEN
-    # GTK 3 caches its selected GL visuals on the X root. Let a short-lived client
-    # do that probe so the session manager need not retain Mesa and LLVM all day.
-    # --version initializes GTK and exits before opening an XFCE session.
-    xfce4-session --version >/dev/null &
-    local visuals_pid=$!
+    if [[ $session == xfce ]]; then
+        # Cache GL visuals without making the XFCE session retain Mesa and LLVM.
+        xfce4-session --version >/dev/null &
+        local visuals_pid=$!
+    fi
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
     xset s off s noblank -dpms
     xsetroot -solid '#243947'
@@ -155,8 +160,12 @@ start_session() {
     # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
     gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
         --method org.a11y.Bus.GetAddress >/dev/null
-    wait "$visuals_pid"
-    GTK_MODULES=gail:atk-bridge xfce4-session &
+    if [[ $session == openbox ]]; then
+        openbox --sm-disable &
+    else
+        wait "$visuals_pid"
+        GTK_MODULES=gail:atk-bridge xfce4-session &
+    fi
     session_pid=$!
     # The first launch or recording replaces this listener in the same PID.
     # Pass environment names, never their values, on the command line.
@@ -166,16 +175,21 @@ start_session() {
         python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
     for ((attempt=0; attempt<150; attempt++)); do
-        kill -0 "$session_pid" "$apps_pid" 2>/dev/null || die 'XFCE or the application launcher exited.'
-        if [[ -S $runtime/apps.sock ]] && wmctrl -l -x 2>/dev/null |
-            awk '$3 == "xfce4-panel.Xfce4-panel" {panel=1}
-                 $3 == "xfdesktop.Xfdesktop" {desktop=1}
-                 END {exit !(panel && desktop)}'; then
-            break
+        kill -0 "$session_pid" 2>/dev/null || die "$session exited before desktop readiness."
+        kill -0 "$apps_pid" 2>/dev/null || die "The application launcher exited before desktop readiness."
+        if [[ -S $runtime/apps.sock ]]; then
+            if [[ $session == openbox ]]; then
+                if LC_ALL=C wmctrl -m 2>/dev/null | grep -q '^Name: Openbox$'; then break; fi
+            elif wmctrl -l -x 2>/dev/null |
+                awk '$3 == "xfce4-panel.Xfce4-panel" {panel=1}
+                     $3 == "xfdesktop.Xfdesktop" {desktop=1}
+                     END {exit !(panel && desktop)}'; then
+                break
+            fi
         fi
         sleep 0.1
     done
-    (( attempt < 150 )) || die 'XFCE did not become ready.'
+    (( attempt < 150 )) || die "$session did not become ready."
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
     touch -- "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
@@ -228,9 +242,11 @@ stop_session() {
         if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
         if (( attempt < 5 )); then sleep 0.05; else sleep 0.2; fi
     done
-    # The panel can still finish its X11 and D-Bus work before those servers stop.
-    gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
-        --method org.xfce.Panel.Terminate false >/dev/null || true
+    if [[ ! -e $runtime/openbox ]]; then
+        # Let the panel finish its X11 and D-Bus work before those servers stop.
+        gdbus call --session --timeout 1 --dest org.xfce.Panel --object-path /org/xfce/Panel \
+            --method org.xfce.Panel.Terminate false >/dev/null || true
+    fi
     unmount_document_portal || true
 }
 
@@ -345,6 +361,14 @@ case $1 in
     _service-start)
         select_desktop "$2"
         require_profile_path
+        case ${OWNDESK_SESSION:-xfce} in
+            xfce) ;;
+            openbox)
+                command -v openbox >/dev/null || die 'Install openbox or remove the OWNDESK_SESSION override.'
+                touch -- "$runtime/openbox"
+                ;;
+            *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
+        esac
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
         seed_chrome_launchers
         seed_dialog_defaults
