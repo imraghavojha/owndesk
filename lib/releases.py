@@ -85,14 +85,16 @@ def regular(path):
     return not path.is_symlink() and path.is_file() and path.stat().st_uid == os.getuid()
 
 
-def check_layout(release):
+def check_layout(release, *, rust=True):
     if release.is_symlink() or not release.is_dir() or not NAME.fullmatch(release.name):
         raise Unsafe("Unexpected release directory.")
-    files = ["bin/agent-desktop", "lib/session", "mcp/owndesk-mcp", "mcp/server.py",
-             "mcp/.venv/.runtime-ready", *("systemd/" + name for name in UNITS)]
-    if (any((release / name).is_symlink() for name in ("bin", "lib", "systemd", "mcp", "mcp/.venv"))
+    commands = ["bin/agent-desktop", "lib/session"] + (["mcp/owndesk-mcp"] if rust else [])
+    files = [*commands, "mcp/server.py", "mcp/.venv/.runtime-ready", *("systemd/" + name for name in UNITS)]
+    if (any((release / name).is_symlink() for name in
+            ("bin", "lib", "systemd", "mcp", "mcp/.venv", "mcp/.venv/bin"))
             or not all(regular(release / name) for name in files)
-            or not all(os.access(release / name, os.X_OK) for name in files[:3])
+            or not all(os.access(release / name, os.X_OK) for name in commands)
+            or not (release / "mcp/.venv/bin/python").is_file()
             or not os.access(release / "mcp/.venv/bin/python", os.X_OK)):
         raise Unsafe("Incomplete release. Keep it for inspection and install a clean revision.")
 
@@ -146,14 +148,11 @@ def seal(release, commit):
         marker.write("\n")
 
 
-def verify(release, *, legacy=False, commit=None):
+def verify(release, *, commit=None):
     check_layout(release)
     marker = release / ".complete"
     if not regular(marker) or marker.stat().st_size > 512:
         raise Unsafe("Missing or malformed completion marker.")
-    if legacy and marker.stat().st_size == 0:
-        # A pre-manifest install can be a rollback target, never a GC candidate.
-        return 0
     try:
         record = json.loads(marker.read_bytes())
         revision = record["commit"]

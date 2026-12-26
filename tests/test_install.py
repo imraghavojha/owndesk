@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
-from install import Installation
+from install import Installation, archive, git, verify_legacy
 from releases import Unsafe, check_prefix
 from test_releases import fixture_release
 
@@ -45,6 +45,25 @@ class Setup(unittest.TestCase):
                 self.assertIn("agent-desktop' mcp", output)
                 self.assertNotIn("opencode.jsonc", output)
                 self.assertNotIn("claude mcp" if name == "codex" else "codex mcp", output)
+
+    def test_pre_manifest_python_and_rust_releases(self):
+        for name in ("3850c0f", "78da6b0", git("rev-parse", "--short", "HEAD").decode().strip()):
+            path = self.prefix / name
+            path.mkdir(parents=True)
+            subprocess.run(["tar", "-x", "-C", path], input=archive(name), check=True)
+            for unit in (path / "systemd").glob("*.service"):
+                unit.write_text(unit.read_text().replace("%h/.local/lib/owndesk/current", str(self.prefix / "current")))
+            (path / "mcp/.venv/bin").mkdir(parents=True)
+            (path / "mcp/.venv/bin/python").symlink_to(sys.executable)
+            (path / "mcp/.venv/.runtime-ready").touch()
+            (path / ".complete").touch()
+            if (path / "mcp/Cargo.toml").exists():
+                (path / "mcp/owndesk-mcp").touch(mode=0o700)
+            if not (path / "lib/releases.py").exists():
+                verify_legacy(path)
+                (path / "mcp/server.py").write_text("changed")
+            with self.assertRaises(Unsafe):
+                verify_legacy(path)
 
     def test_protect_other_installations_and_data(self):
         for path in (self.home, self.home / ".local/share/agent-desktop/data",
