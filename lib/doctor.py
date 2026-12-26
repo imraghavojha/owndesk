@@ -1,0 +1,62 @@
+"""Read-only host diagnostics. No desktop verbs, log text or client configuration reads."""
+import argparse
+import os
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from host import (CLIENTS, DEFAULT_PREFIX, ROOT, TIMER, UNITS, Report, capacity, config_home,
+                  ctl, preflight, run)
+from launch import delegated
+
+
+def same_file(path, target):
+    try:
+        return path.samefile(target)
+    except OSError:
+        return False
+
+
+def diagnose(prefix, clients):
+    report = Report("doctor")
+    preflight(report, prefix, clients=clients)
+    report.check("systemd.delegated", delegated(),
+                 "Use agent-desktop scope --new -- CLIENT or register agent-desktop mcp from SSH.", optional=True)
+    cap, valid = capacity()
+    report.check("pool.capacity", valid, "Set MAX_DESKTOPS to a number from 1 to 8.", detail=cap)
+    current = prefix / "current"
+    unit_dir = config_home() / "systemd/user"
+    report.check("release.current", current.is_symlink() and (current / ".complete").is_file()
+                 and os.access(current / "bin/agent-desktop", os.X_OK),
+                 "Verify the selected release or reinstall from a trusted checkout.")
+    report.check("systemd.units", all(same_file(unit_dir / unit, current / "systemd" / unit)
+                                      for unit in UNITS), "Repair the managed unit links with install.sh.")
+    active = ctl("is-active", TIMER)
+    enabled = ctl("is-enabled", TIMER)
+    report.check("systemd.reaper", not active.code and active.out == "active"
+                 and not enabled.code and enabled.out == "enabled",
+                 "Verify the installed timer and user manager before restarting idle cleanup.")
+    mcp = current / "mcp"
+    report.check("mcp.supervisor", os.access(mcp / "owndesk-mcp", os.X_OK) and (mcp / "server.py").is_file(),
+                 "Rebuild the locked MCP supervisor with install.sh.")
+    # No worker import, display connection, browser or conversation.
+    imports = run([mcp / ".venv/bin/python", "-IB", "-c", "import tkinter, PIL, Xlib, playwright"])
+    report.check("mcp.python", not imports.code and (mcp / ".venv/.runtime-ready").is_file(),
+                 "Rebuild the Python environment with matching Tk and pinned packages.")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="agent-desktop doctor", description=__doc__, allow_abbrev=False)
+    parser.add_argument("--client", choices=CLIENTS, action="append", default=[])
+    default = ROOT.parent if (ROOT / ".complete").is_file() else DEFAULT_PREFIX
+    parser.add_argument("--prefix", type=Path, default=default)
+    fmt = parser.add_mutually_exclusive_group()
+    fmt.add_argument("--json", action="store_true")
+    fmt.add_argument("--report", action="store_true", help="JSON without host-specific details")
+    args = parser.parse_args()
+    return diagnose(args.prefix, sorted(set(args.client))).emit(args.json, args.report)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
