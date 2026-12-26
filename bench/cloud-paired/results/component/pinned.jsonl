@@ -1,0 +1,21 @@
+{"event": "component", "default": 0.1, "package": "0.9.54"}
+{"event": "pacing", "i": 0, "pause": 0.1, "repeat": false, "ms": 405.274, "received_once": true}
+{"event": "pacing", "i": 0, "pause": 0.04, "repeat": false, "ms": 164.239, "received_once": true}
+{"event": "pacing", "i": 1, "pause": 0.04, "repeat": false, "ms": 164.269, "received_once": true}
+{"event": "pacing", "i": 1, "pause": 0.1, "repeat": false, "ms": 404.519, "received_once": true}
+{"event": "pacing", "i": 2, "pause": 0.1, "repeat": false, "ms": 407.261, "received_once": true}
+{"event": "pacing", "i": 2, "pause": 0.04, "repeat": false, "ms": 164.609, "received_once": true}
+{"event": "pacing", "i": 3, "pause": 0.04, "repeat": false, "ms": 164.041, "received_once": true}
+{"event": "pacing", "i": 3, "pause": 0.1, "repeat": false, "ms": 406.633, "received_once": true}
+{"event": "pacing", "i": 4, "pause": 0.1, "repeat": false, "ms": 408.18, "received_once": true}
+{"event": "pacing", "i": 4, "pause": 0.04, "repeat": false, "ms": 163.981, "received_once": true}
+{"event": "pacing", "i": 5, "pause": 0.04, "repeat": false, "ms": 165.886, "received_once": true}
+{"event": "pacing", "i": 5, "pause": 0.1, "repeat": false, "ms": 404.535, "received_once": true}
+{"event": "pacing", "i": 6, "pause": 0.1, "repeat": false, "ms": 404.022, "received_once": true}
+{"event": "pacing", "i": 6, "pause": 0.04, "repeat": false, "ms": 168.567, "received_once": true}
+{"event": "pacing", "i": 7, "pause": 0.04, "repeat": false, "ms": 164.81, "received_once": true}
+{"event": "pacing", "i": 7, "pause": 0.1, "repeat": false, "ms": 404.247, "received_once": true}
+{"event": "pacing", "i": 8, "pause": 0.1, "repeat": true, "ms": 554.934, "received_once": true}
+{"event": "pacing", "i": 8, "pause": 0.04, "repeat": true, "ms": 313.929, "received_once": true}
+{"event": "pacing", "i": 9, "pause": 0.04, "repeat": true, "ms": 313.915, "received_once": true}
+{"event": "pacing", "i": 9, "pause": 0.1, "repeat": true, "ms": 554.097, "received_once": true}
