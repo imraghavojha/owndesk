@@ -86,47 +86,31 @@ Historical snapshot, rounded. Before cleanup, available space independently rose
 
 To reproduce, check `t3os-mode status`, `t3os-desktops-cap show`, `df -h`, `df -i`, `systemctl --user show agent-desktops.slice` and user timer states. Measure allocated bytes with `du -s -B1` across completed, non-symlink release directories. Here the newest two by modification time include the current version. Age alone cannot identify a verified rollback or prove a version is unused.
 
-## What to build, in order
+## What changed after the comparison
 
-Effort estimates describe scope. Small means a focused command or test, medium spans multiple components, large needs new infrastructure or a new access model. Command names below are proposals.
+The [operations guide](operations.md) covers deployment and recovery. The local branch adds the following features. A host running an earlier release still needs an explicit upgrade when its desktops are idle.
 
-### 1. Detect and contain disk pressure first
+| Area | What the branch provides | Remaining limits |
+|---|---|---|
+| Installation | Preflight and dry run, explicit client selection, verified activation, fallback and rollback. Playwright starts its driver during the build. | The operator supplies Ubuntu packages and runs the selected registration. No disk imaging, repartitioning or OS rollback. |
+| Diagnosis | `doctor --report` returns stable checks without host details. `smoke --json` tests the actual tool on a fresh unseeded desktop. | Smoke needs a free slot. It verifies the control path, while real website workflows require separate checks. |
+| Remote monitoring | `monitor --ssh HOST --json` reports waiting callers, starting units, readiness, lease age, pressure indicators, storage and failure categories. | Requires working SSH and the new remote command. A lease is evidence of activity, not proof of task progress. |
+| Storage | `gc` previews verified old releases. Explicit apply respects live clients, selectors, pins, unknown trees and locks. | Older unsealed installs are preserved. Shared storage can still fill up. No automatic partition changes. |
+| Shell | `scope` and `mcp` handle the SSH cgroup boundary. `shell` checks the selected existing display, X authority, private bus and workspace. | Shared Unix permissions still apply. Use separate VMs for untrusted jobs. |
+| Network | Checks for usable routes, name resolution, SSH and optional Tailscale with bounded retry. | No automatic resets or service restarts. Live tailnet outages have not been exercised. |
+| Documentation | Existing-host setup, redacted triage, commands for recovery and evidence for both stacks. | A fresh-machine image and first-boot provisioning remain outside this project. |
 
-**OwnDesk and host, medium.** Start with a read-only `agent-desktop doctor`. Report free bytes and inodes once per filesystem, release footprint, selected revision, reaper, active slots, memory events, swap and outstanding handoffs. The XPS wrapper can add mode, T3 service, update policy, network and job health. Reuse the counters from [meter.py](../tests/verify/meter.py). Read state directly because `agent-desktop status` can start a desktop and refresh its lease.
+The original XPS caps are unchanged. Queueing and idle reclamation remain useful on small machines. Keep reporting queue age and the first independently verified effect. Avoid tuning capacity from CPU count alone. The viewer stays available for compatibility and receives no benchmark credit.
 
-Add a separate installer command to preview release retention. Preserve the selected version, last verified rollback, pins, incomplete or unfamiliar trees and anything in use. Include old MCP clients that have no active desktop. Use the installer and allocation locks, recheck references, and skip removal when ownership is uncertain. Show eligible bytes before any explicit cleanup. Keep this separate from profile pruning. Warn before large recordings, builds and upgrades when their expected writes would consume the reserve.
+### Input and startup changes
 
-**Acceptance test.** A full temporary filesystem yields a failing disk result and a specific next action. The check creates no session, touches no lease and includes no private names or links in shared output. A held old supervisor, pending update, pinned release and login profile all survive a simulated cleanup. The rollback version still starts.
+The installer and the input helper address two observed failure modes. Importing Playwright on the minimal Ubuntu guest worked even though its driver lacked `libatomic.so.1`. On the XPS, temporary clipboard ownership failed twice during setup. The helper now allows a bounded startup delay and rejects an empty owner before sending keys. The delayed-owner test recreates one possible cause. The original click failure was outside the timed protocol.
 
-### 2. Make a failed task reproducible
+The [local click test](../bench/paired/README.md#do-clicks-reach-chrome) measured trusted Chrome events under MCP. OwnDesk received all 48 immediate clicks. T3OS missed the first event in three of four runs. With one second between the page signal and the first input, both completed every run. There is no evidence here attributing an unresponsive remote viewer to Playwright.
 
-**OwnDesk, small to medium.** Use the [T3OS doctor](https://github.com/pingdotgg/t3os/blob/v0.0.6/bin/t3os-doctor) pattern of stable check IDs, human-readable output, structured JSON and an allowlisted share mode. Include a local launch identifier and a path to the relevant logs on failure. [OwnDesk already collects app output](../lib/apps.py). Do not include raw logs, command lines, URLs, screenshots or environment values in shared reports.
+The [original six-VM Openbox trial](https://github.com/imraghavojha/owndesk/tree/4d58c79a846f561de566303c335fbc327a2de4ac/bench/cloud-paired/results/51906806551) combined faster worker input with Openbox. Only 207/252 tasks passed against 252/252 on stock XFCE. All 42 window switches failed before text entry. The original count includes two failed recovery saves and one CSV observation affected by a file-rename race in the grader. Keeping those results avoids selectively rerunning failures.
 
-Offer an explicit smoke check in an unseeded temporary profile. Launch the real desktop through each configured client, click a local page, verify its state, paste Unicode into a native control, read it back, save a download and verify teardown. Extend the [existing isolation suite](../tests/verify/isolation.py) with cases from the [0.0.6 fixes](https://github.com/pingdotgg/t3os/blob/v0.0.6/CHANGELOG.md) for stale displays, nested agents, Chrome aliases, decorated windows and interrupted sharing. Keep checks that add coverage after reviewing the existing tests.
-
-**Acceptance test.** A working Claude registration cannot hide a broken Codex registration. A broken browser renderer fails even when the Chrome process is running. The smoke check cannot inherit the saved login. An unavailable slot returns busy without evicting work.
-
-### 3. Provide remote, unattended health monitoring
-
-**OwnDesk, medium.** Expose an SSH-friendly read-only JSON view of active slots, queue age, last successful action, desktop leases, memory and I/O stalls, failed launches and a reason for waiting. Show when a session last made progress. Give every check a bounded deadline. Skip UI and VNC work. Keep existing compatibility while evaluating whether the optional viewer is worth maintaining.
-
-**Acceptance test.** A monitor cannot start or renew a desktop. Broken SSH, a healthy idle system, a queue blocked by busy desktops and a crashed worker give distinct results. Redacted output must exclude page titles, file paths, credentials and session IDs.
-
-### 4. Make identity and setup explicit
-
-**OwnDesk, medium.** Add a disposable profile option alongside today's seeded and returning profiles. Bind the choice to the desktop before the first launch. Never silently reuse a seeded desktop for a disposable request. Use disposable profiles for smoke checks, benchmarks and one-off sites. Explain that this reduces accidental account use while the Unix account remains shared.
-
-Borrow the [setup playbook](https://github.com/pingdotgg/t3os/blob/v0.0.6/setup/PLAYBOOK.md) structure for an existing machine. Detect dependencies, preview changes, register only selected clients, verify an actual tool call and record the prior working release. Keep a short local history of staged, activated, verified, deferred and failed updates. Distinguish policy-disabled sync from a failing timer. Prefer an explicit project-aware launcher over globally exporting DISPLAY. A bare display number omits OwnDesk's bus, X authority, Chrome routing and limits.
-
-**Acceptance test.** A clean VM reaches its first verified action without reimaging. A second run makes no changes. A failed registration leaves a visible recovery path. A seeded synthetic cookie survives restart and never appears in a disposable session.
-
-### 5. Test resource and recovery ideas before adopting defaults
-
-**XPS host and lab, medium.** Add a report-only network check that distinguishes offline Wi-Fi, missing routes, DNS failure, expired authentication, intentional disconnect and an unavailable T3 service. Use NetworkManager on this host. Keep service restarts under the existing operator policy.
-
-Compare the existing pool against bounded swap and pressure-aware admission. Start by logging when a new launch would have waited. Retain the slot queue and protect active work. Bounding swap too tightly can trade slow input for killed applications. Test Openbox with the same geometry and apps separately. Upstream can request a GPU render node, while this XPS's TigerVNC 1.13.1 help did not advertise that option and [OwnDesk Chrome](../lib/chrome-launch) disables GPU acceleration. Verify actual renderer support before a GPU experiment.
-
-**Acceptance test.** A network outage causes a clear diagnosis without a reboot. A resource change must improve high-percentile time to correct input under load without increasing lost actions, out-of-memory kills, failed launches or disruption of other desktops.
+A local reproduction used two Mousepad processes under Xvfb, PyAutoGUI and a 40 ms post-action pause. Four sets of 24 rapid Alt+Tab chords missed 10, 7, 6 and 4 switches on stock Openbox. The same four sets missed none when the private session committed the switch on Tab. The [regression test](../tests/openbox.sh) exercises two Tk windows without a real project or profile.
 
 ## How to decide performance claims
 
@@ -140,5 +124,3 @@ For broader product claims, extend the disposable-machine tests in two direction
 2. **Runtime cost.** Fix CPU, RAM, swap, storage, resolution, Chrome build, network fixture and app versions. Alternate order. Run 1, 2 and 4 sessions, fresh and returning where supported, at least 20 independent batches per condition. Include the always-on viewer, helper processes and external shell children. Record baseline and incremental memory, CPU, swap, queue time, time to first verified input, p50/p95 completion, screenshot bytes, tokens per success, timeouts and failed starts. Keep every attempted run in the accounting.
 
 For the known timeout, capture the focused window, target field, key event, DOM value, paint acknowledgment and pressure counters on the same clock. Read back before retrying. That separates a lost key from a late repaint or a broken observer. Any wrong-thread action, leaked synthetic login or input during exclusive takeover blocks adoption. Publish failures alongside medians.
-
-**Decision for this machine.** Ship disk visibility and reversible retention first. Then deliver an end-to-end doctor and remote progress reporting. Keep queueing and idle reclamation. Evaluate the current Python interface by task outcomes. A fresh-image installer makes sense only if provisioning additional dedicated machines becomes a recurring job.
