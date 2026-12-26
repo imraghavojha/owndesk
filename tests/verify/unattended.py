@@ -21,6 +21,7 @@ DATA = HOME / ".local/share/agent-desktop"
 STATE = HOME / ".local/state/agent-desktop"
 CANARY = "synthetic-private-label"
 HOST = "od-pilot"
+PHASES = {"prefix", "lock", "selector", "integrity", "unit", "session"}
 assert (__debug__ and HOME == Path("/home/odverify") and os.getuid() > 0
         and (HOME / ".config/systemd/user/verify.service").is_file() and (HOME / ".ssh/key.pub").is_file())
 
@@ -46,6 +47,8 @@ def check(*args, timeout=90):
                 "network.ssh", "systemd.user", "systemd.reaper", "release.current", "mcp.python"
             }:
                 print("Failed check", item["id"], flush=True)
+                if item["id"] == "smoke.install" and item.get("detail") in PHASES:
+                    print("Installation phase", item["detail"], flush=True)
                 if item["id"] == "network.ssh" and item.get("detail") in {
                     "timeout", "unavailable", "auth", "refused", "offline", "dns",
                     "host_key", "transport", "invalid", "remote"
@@ -184,7 +187,8 @@ def main():
     check("network", "--dns", "localhost", "--ssh", HOST, "--json")
     login = invoke("ssh", "-nT", HOST, 'exec python3 -IB "$HOME/src/tests/verify/unattended.py" inner', timeout=210)
     for line in login.stdout.splitlines():
-        if line in ("PASS plain-ssh-scope", "PASS plain-ssh-unseeded-mcp") or line in {
+        if line in {"Installation phase " + p for p in PHASES} or line in (
+                "PASS plain-ssh-scope", "PASS plain-ssh-unseeded-mcp") or line in {
                 "Failed check smoke." + s for s in ("desktop", "reserve", "cleanup", "mcp", "install")}:
             print(line, flush=True)
     if login.returncode:

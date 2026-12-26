@@ -101,17 +101,24 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGHUP, interrupted)
     report = Report("smoke")
+    phase = "prefix"
     try:
         prefix = check_prefix(args.prefix)
+        phase = "lock"
         with locked(prefix, shared=True):
+            phase = "selector"
             release = selector(prefix, "current", required=True)
+            phase = "integrity"
             verify(release)
+            phase = "unit"
             unit = "agent-desktop@.service"
             if not (config_home() / "systemd/user" / unit).samefile(release / "systemd" / unit):
                 raise Unsafe("Mismatched service.")
+            phase = "session"
             Synthetic(Path.home(), RUNTIME).run(release / "bin/agent-desktop", report)
     except (OSError, Unsafe, RuntimeError):
-        report.check("smoke.install", False, "Verify the linked installation and user manager before smoke.")
+        report.check("smoke.install", False, "Verify the linked installation and user manager before smoke.",
+                     detail=phase)
     return report.emit(args.json)
 
 

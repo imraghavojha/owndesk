@@ -181,6 +181,15 @@ case $1 in
         elif [[ $1 == installed ]]; then
             echo 'Running tests/e2e.sh against installed release'
             tests/e2e.sh "$release"
+            # Exercise the same verifier after normal use. Report only counts,
+            # never local file names or cache contents.
+            if ! ./install.sh --verify; then
+                printf 'Newer bytecode files: '
+                find "$release" -newer "$release/.complete" -name '*.pyc' -printf . | wc -c
+                printf 'Other newer files: '
+                find "$release" -type f -newer "$release/.complete" ! -name '*.pyc' -printf . | wc -c
+                exit 1
+            fi
         else
             run_check "$1"
         fi
