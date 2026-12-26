@@ -643,6 +643,10 @@ def input_modules():
                         os.environ[key] = value
             module.screenshot, module.pixel = grab, pixel
             if module.__name__ == "pyautogui":
+                # PyAutoGUI otherwise sleeps 100 ms after every action, even
+                # within a batch. Keep a short, caller-adjustable pause. Slow
+                # controls can still use interval or set pyautogui.PAUSE.
+                module.PAUSE = 0.04
                 module.write = module.typewrite = steady_typing(module)
 
     for name in ("pyscreeze", "pyautogui"):
