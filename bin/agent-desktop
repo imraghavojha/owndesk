@@ -338,7 +338,7 @@ join_desktop_cgroup() {
 
 require_current_desktop() {
     local expected=${AGENT_DESKTOP_EXPECTED_LEASE:-}
-    if ! read_slot "$@" || ! "$slot_active" || ! load_display; then
+    if ! read_slot "$@" || ! "$slot_active" || { [[ $verb != _shell ]] && ! load_display; }; then
         die 'No running private desktop. Inspect the desktop state before retrying.'
     fi
     [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
@@ -440,8 +440,12 @@ case $verb in
     wait-release) wait_release "${2:-}"; exit 0 ;;
     _shell)
         lock_desktops -w 5 || die 'Could not lock desktop allocation.'
-        /usr/bin/python3 -IBS "$lib_dir/desktop.py" "$runtime" ||
+        # Use the exact validated pair. Never reread or source the display file.
+        published=$(/usr/bin/python3 -IBS "$lib_dir/desktop.py" "$runtime") ||
             die 'Private desktop is missing or stale. Check agent-desktop monitor.'
+        DISPLAY=${published%%$'\n'*}
+        DBUS_SESSION_BUS_ADDRESS=${published#*$'\n'}
+        set_desktop_env
         require_current_desktop
         [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-$DISPLAY}" &&
             $DBUS_SESSION_BUS_ADDRESS == "${AGENT_DESKTOP_EXPECTED_BUS:-$DBUS_SESSION_BUS_ADDRESS}" ]] ||

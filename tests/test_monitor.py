@@ -93,6 +93,9 @@ MemoryMax=1073741824""")
         self.waiter.unlink()
         self.waiter.symlink_to(self.lease)
         self.assertEqual(monitor.waiting(self.runtime, 99999), (0, None))
+        self.waiter.unlink()
+        os.mkfifo(self.waiter)
+        self.assertEqual(monitor.waiting(self.runtime, 99999), (0, None))
 
     def test_ssh_fixed_command_and_untrusted_output(self):
         snapshot = self.local()
