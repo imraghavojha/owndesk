@@ -1,0 +1,19 @@
+{
+  "run": "51903245389",
+  "head": "a7d32fac91dcce27cff483cdcfab3bbc09554554",
+  "conclusion": "failure",
+  "jobs": [
+    {
+      "job": 160471441233,
+      "seed": 17002,
+      "status": "failure",
+      "files": {
+        "17002-host.jsonl.gz": "fa2cabd2d2cfa6128dc4ace5748f27b99024a19771ccf63908e64c8e2c7b94e8",
+        "17002-own.jsonl.gz": "1a4f7ad72f15c1e113db3295bb4a5249f705845401cbb51a791ff017460a5705",
+        "17002-t3.jsonl.gz": "9aaba9ffbf5ebb12e80e36f8f9b590a1f09eed52bd94504cc3c490ac3d5f2421"
+      },
+      "artifact": 17894760886,
+      "zip_sha256": "f5a198c4e0e28748d84374ae593f105935f1213d16b93ec6aca5543e7639598c"
+    }
+  ]
+}
