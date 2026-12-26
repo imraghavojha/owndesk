@@ -20,3 +20,9 @@ def order(seed, plan=PLAN):
 
 if __name__ == "__main__":
     print(*order(int(sys.argv[1])))
+
+
+def cells(seed, tasks):
+    result = [(task, n) for task in tasks for n in (1, 2, 4)]
+    random.Random(f"schedule:{seed}").shuffle(result)
+    return result

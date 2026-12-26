@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # Delayed expansion inside the disposable account.
 # One run per clean Ubuntu VM. Do not reuse accounts, profiles or T3OS state.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
@@ -102,9 +103,12 @@ for arm in $order; do
     home=/home/$account
     sudo useradd -m -s /bin/bash "$account"
     uid=$(id -u "$account")
+    sudo loginctl enable-linger "$account"
     sudo systemctl start "user@$uid.service"
     as_lab mkdir -p "$home"/{.config/systemd/user,.local/bin,Downloads,lab}
-    as_lab systemctl --user import-environment PATH XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME LANG
+    as_lab systemctl --user import-environment HOME USER LOGNAME PATH XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS \
+        XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME LANG
+    as_lab systemctl --user start dbus.socket
     git archive HEAD:bench/cloud-paired -- '*.py' plan.json | as_lab tar -C "$home/lab" -x
     if [[ $arm == t3 ]]; then
         as_lab mkdir -p "$home/.config/t3os"
@@ -113,7 +117,7 @@ for arm in $order; do
         tar -C "$root/etc" -cf - gtk-3.0/settings.ini gtk-4.0/settings.ini \
             systemd/user/t3os-{display,panel,wm,spaced}.service systemd/user/t3os-space-.slice.d | \
             as_lab tar -xf - -C "$home/.config"
-        as_lab gsettings set org.gnome.desktop.interface color-scheme prefer-dark
+        as_lab dbus-run-session -- gsettings set org.gnome.desktop.interface color-scheme prefer-dark
         if ! command -v magick >/dev/null; then
             # Noble packages ImageMagick 6. Only the main wallpaper uses the new command name.
             as_lab ln -s /usr/bin/convert "$home/.local/bin/magick"
@@ -145,8 +149,10 @@ for arm in $order; do
     echo "Running $arm"
     [[ $(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1) == "$digest" ]]
     if [[ $arm == t3 ]]; then
+        as_lab systemd-run --user --quiet --wait --collect --pipe -- /bin/bash -ec \
+            'systemd-run --user --collect --expand-environment=no --slice=t3os-space-1.slice -E DISPLAY=:101 -- /usr/bin/true'
         as_lab systemctl --user start t3os-{display,wm,panel,spaced}
-        for i in {1..100}; do
+        for _ in {1..100}; do
             [[ -S /tmp/t3os-spaces/ctl.sock ]] && as_lab t3os-space list && break
             sleep .1
         done
@@ -159,9 +165,12 @@ for arm in $order; do
         status=1
     fi
     if [[ $arm == t3 ]]; then
+        sudo journalctl -o cat --no-pager "_UID=$uid" _SYSTEMD_USER_UNIT=t3os-spaced.service | \
+            grep -E 'failed|[Ff]ailed|denied|[Ee]rror|not found|not supported|[Tt]imed out' | tail -20 || :
         as_lab systemctl --user stop t3os-{spaced,panel,wm,display}
     fi
     # Stop only the dedicated account we created on this disposable VM.
+    sudo loginctl disable-linger "$account"
     sudo systemctl stop "user@$uid.service"
 done
 sha256sum reports/*.jsonl

@@ -1,39 +1,127 @@
-"""Validate a real MCP-to-editor round trip before benchmarking."""
+"""Run one arm on a fresh disposable account. No user data or model access."""
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import sys
+import threading
 import time
 
-from client import Desktop, until
-from metrics import HOME, Failure, limits, snapshot
-from schedule import PLAN
+from client import Desktop
+from metrics import HOME, Failure, counters, limits, milliseconds, now, require, snapshot, spent
+from schedule import PLAN, cells
+from site_fixture import Site, Ticket
+from tasks import TASKS, setup, work
 
 
-def smoke(arm, seed):
-    row = dict(event="smoke", arm=arm, seed=seed, limits=limits(arm), calls=[], passed=False)
-    file = HOME / f"note-{seed}.txt"
-    file.touch(exist_ok=False)
-    value = f"Lake-{seed}"
-    desk = Desktop(arm, "lab-smoke", 2, row["calls"])
-    try:
-        desk.start()
-        desk.screen()
-        desk.launch(file)
-        desk.keys((value,), "ctrl+s", stage="save")
-        until(lambda: file.read_text().rstrip("\n") == value, "readback")
-        row["passed"] = True
-    except Exception as exc:
-        row["error"] = str(exc) if isinstance(exc, Failure) else type(exc).__name__
-    finally:
-        row["snapshot"] = snapshot()
+def reason(exc):
+    return str(exc) if isinstance(exc, Failure) else type(exc).__name__
+
+
+class Lab:
+    def __init__(self, arm, seed):
+        self.arm, self.seed = arm, seed
+        self.failures = 0
+        self.mutex = threading.Lock()
+        self.file = (HOME / "results.jsonl").open("x")
+        self.site = Site()
+        self.emit("begin", limits=limits(arm), suite=PLAN["suite"], empty=snapshot())
+
+    def emit(self, event, **values):
+        record = dict(event=event, arm=self.arm, seed=self.seed, **values)
+        with self.mutex:
+            print(json.dumps(record, separators=(",", ":")), file=self.file, flush=True)
+            if values.get("error"):
+                self.failures += 1
+                print("FAIL", event, values.get("task"), values.get("n"), values.get("i"), values["error"])
+
+    def stop(self, desk, task, n, i):
+        t = now()
+        result = {}
         try:
             desk.stop()
+        except Exception as exc:
+            result["error"] = reason(exc)
+        self.emit("stop", task=task, n=n, i=i, ms=milliseconds(t), **result)
+
+    def cell(self, task, n, tickets, previous=None):
+        """Cold parallel starts. Queue jobs all arrive at t0, first available worker admits next."""
+        total = len(tickets)
+        rows = [dict(task=task, n=n, i=i, tag=t.tag, calls=[], ok=False) for i, t in enumerate(tickets)]
+        desks = [None] * total
+        self.emit("plan", task=task, n=n, total=total)
+        print("BATCH", self.arm, task, n, total)
+
+        def attempt(i):
+            row, ticket = rows[i], tickets[i]
+            begin = now()
+            row["admit_ms"] = milliseconds(start)
+            try:
+                if previous is not None:
+                    require(previous[i]["ok"], "enrollment-failed")
+                desk = desks[i] = Desktop(self.arm, f"lab-{ticket.tag}", n, row["calls"])
+                desk.start()
+                row["connect_ms"] = milliseconds(begin)
+                desk.screen()
+                row["display"] = desk.display
+                row["screen_ms"] = milliseconds(begin)
+                work(desk, ticket, row, self.site, begin)
+                require(now() <= desk.deadline, "budget")
+                row["ok"] = True
+            except Exception as exc:
+                row["error"] = reason(exc)
+            row["elapsed_ms"] = milliseconds(begin)
+            row["finish_ms"] = milliseconds(start)
+            if task in ("form", "tools", "return", "visit", "mixed"):
+                row["site"] = ticket.grade()
+            self.emit("trial", **row)
+            if task == "queue" and desks[i] is not None:
+                self.stop(desks[i], task, n, i)
+
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            before = counters()
+            start = now()
+            list(pool.map(attempt, range(total)))
+            end = milliseconds(start)
+            usage = spent(before)
+            stats = {}
+            if task != "queue":
+                stats["snapshot"] = snapshot()
+                if task in ("idle", "form"):
+                    time.sleep(4)
+                    base = counters()
+                    t = now()
+                    time.sleep(8)
+                    stats["idle"] = dict(ms=milliseconds(t), cpu=spent(base), snapshot=snapshot())
+                list(pool.map(lambda i: self.stop(desks[i], task, n, i),
+                              [i for i in range(total) if desks[i] is not None]))
+        self.emit("batch", task=task, n=n, total=total, passed=sum(r["ok"] for r in rows),
+                  wall_ms=end, cpu=usage, **stats)
+        return rows
+
+    def play(self):
+        for task, n in cells(self.seed, TASKS):
+            tickets = [Ticket(self.seed, task, n, i) for i in range(n * (3 if task == "queue" else 1))]
+            for ticket in tickets:
+                setup(ticket, task)
+            rows = self.cell(task, n, tickets)
+            if task == "return":
+                self.cell("visit", n, tickets, previous=rows)
+
+    def run(self):
+        try:
+            if PLAN["suite"] == "diagnostic":
+                from diagnostic import exercise
+                exercise(self)
+            else:
+                self.play()
         finally:
-            data = json.dumps(row)
-            print(data)
-            (HOME / "results.jsonl").write_text(data + "\n")
-    return int(not row["passed"])
+            self.site.shutdown()
+            self.site.server_close()
+        self.emit("end", failures=self.failures, after=snapshot())
+        self.file.close()
+        print(self.arm, "failures", self.failures)
+        return int(bool(self.failures))
 
 
 if __name__ == "__main__":
-    assert PLAN["suite"] == "smoke"
-    sys.exit(smoke(sys.argv[1], int(sys.argv[2])))
+    sys.exit(Lab(sys.argv[1], int(sys.argv[2])).run())

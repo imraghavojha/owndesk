@@ -182,7 +182,8 @@ class Desktop:
                     flush()
                     self.text("type_text", stage, text=action[0])
                 else:
-                    code.append(f"paste_text({action[0]!r})")
+                    fn = "pyautogui.write" if action[0].isascii() else "paste_text"
+                    code.append(f"{fn}({action[0]!r})")
             elif self.t3:
                 keys.append(action)
             else:
