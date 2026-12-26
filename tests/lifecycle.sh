@@ -360,6 +360,10 @@ echo 'PASS manual and idle stops reserve their slots while another worker runs'
 
 # Build two cheap releases with the same isolated manager and allocator as the CLI.
 prefix=$fixture/prefix
+# SSH config discovery also checks the default home for an existing installation.
+# Never allow this fixture to resolve a live user's unit links.
+export HOME=$fixture/home
+mkdir -m 700 "$HOME"
 export XDG_CONFIG_HOME=$fixture/config-home XDG_RUNTIME_DIR=$fixture
 units=$XDG_CONFIG_HOME/systemd/user
 mkdir -p "$units" "$fixture/mcp" "$fixture/manager"
