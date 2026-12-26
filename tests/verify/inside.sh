@@ -146,10 +146,19 @@ case $1 in
             old=$release
             select_release "$PWD" keep-timer
             ./install.sh --verify
+            links=("$prefix/current" "$prefix/rollback"
+                   "$HOME/.config/systemd/user/timers.target.wants/agent-desktop-reaper.timer")
+            before=$(stat -c '%d:%i:%y:%z' "${links[@]}")
+            ./install.sh --rollback --dry-run
+            [[ $(stat -c '%d:%i:%y:%z' "${links[@]}") == "$before" && $prefix/current -ef $release ]]
             ./install.sh --rollback
             [[ $prefix/current -ef $old && $prefix/rollback -ef $release ]]
             ./install.sh --verify
+            register=$(./install.sh --print-register --client opencode)
+            [[ $register == *"$prefix/current/mcp/server.py"* ]]
             ./install.sh --rollback
+            register=$(./install.sh --print-register --client opencode)
+            [[ $register == *"$prefix/current/bin/agent-desktop"* && ! -e $HOME/.config/opencode ]]
             ./install.sh --client none
             ./install.sh --verify
             [[ $prefix/current -ef $release && $prefix/rollback -ef $old ]]
