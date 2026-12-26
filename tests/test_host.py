@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,21 @@ esac
                     self.assertTrue(document["redacted"])
                     self.assertTrue(all(set(row) <= {"id", "status", "fix"} for row in checks))
                 previous = ids
+
+    def test_private_manager_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as bus:
+            directory = Path(tmp)
+            self.assertFalse(host.manager_runtime(directory))
+            bus.bind(str(directory / "bus"))
+            self.assertTrue(host.manager_runtime(directory))
+            directory.chmod(0o770)
+            self.assertFalse(host.manager_runtime(directory))
+            directory.chmod(0o700)
+            (directory / "alias").symlink_to(directory)
+            self.assertFalse(host.manager_runtime(directory / "alias"))
+            (directory / "bus").rename(directory / "other")
+            (directory / "bus").symlink_to("other")
+            self.assertFalse(host.manager_runtime(directory))
 
     def test_space_thresholds(self):
         self.assertEqual(host.disk_status(None), "fail")

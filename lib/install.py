@@ -110,7 +110,8 @@ def replace_link(path, target):
 class Installation:
     def __init__(self, args):
         self.prefix = check_prefix(args.prefix, upgrade=args.action == "install")
-        self.runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or RUNTIME)
+        # Match common.sh and GC even when entered via sudo or a stale XDG environment.
+        self.runtime = RUNTIME
         self.link = not args.no_link
         self.action = args.action
         self.clients = args.client

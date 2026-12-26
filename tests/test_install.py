@@ -78,10 +78,15 @@ class Setup(unittest.TestCase):
             check_prefix(path)
         self.assertEqual(check_prefix(path, upgrade=True), path)
         args = argparse.Namespace(prefix=path, no_link=True, action="install", client=[])
-        app = Installation(args)
+        with patch("install.RUNTIME", self.home):
+            app = Installation(args)
         with patch("install.preflight"), patch.object(app, "idle"), self.assertRaises(Unsafe):
             app.execute(False)
         self.assertEqual(path.stat().st_mode & 0o777, 0o770)  # unknown contents left alone
+
+    def test_allocator_lock_is_independent_of_ambient_runtime(self):
+        args = argparse.Namespace(prefix=self.prefix, no_link=False, action="verify", client=[])
+        self.assertEqual(Installation(args).runtime, Path("/run/user") / str(os.getuid()))
 
     def test_protect_other_installations_and_data(self):
         for path in (self.home, self.home / ".local/share/agent-desktop/data",

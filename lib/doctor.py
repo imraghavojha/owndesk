@@ -36,12 +36,17 @@ def diagnose(prefix, clients):
         pass
     report.check("release.current", valid_release,
                  "Verify the selected release manifest or install a fresh revision.")
-    report.check("systemd.units", all(same_file(unit_dir / unit, current / "systemd" / unit)
+    report.check("systemd.units", all((unit_dir / unit).is_symlink() and
+                                      same_file(unit_dir / unit, current / "systemd" / unit)
                                       for unit in UNITS), "Repair the managed unit links with install.sh.")
     active = ctl("is-active", TIMER)
     enabled = ctl("is-enabled", TIMER)
+    fragment = ctl("show", "-p", "FragmentPath", "--value", TIMER)
+    timer = current / "systemd" / TIMER
+    wants = unit_dir / "timers.target.wants" / TIMER
     report.check("systemd.reaper", not active.code and active.out == "active"
-                 and not enabled.code and enabled.out == "enabled",
+                 and not enabled.code and enabled.out == "enabled" and wants.is_symlink()
+                 and same_file(wants, timer) and not fragment.code and same_file(Path(fragment.out), timer),
                  "Verify the installed timer and user manager before restarting idle cleanup.")
     mcp = current / "mcp"
     report.check("mcp.supervisor", os.access(mcp / "owndesk-mcp", os.X_OK) and (mcp / "server.py").is_file(),

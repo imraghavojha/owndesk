@@ -6,6 +6,7 @@ import re
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import time
 from typing import NamedTuple
@@ -67,6 +68,16 @@ def run(argv, *, timeout=4, env=None, limit=512 * 1024):
 
 def manager_env(runtime=RUNTIME):
     return dict(os.environ, XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
+
+
+def manager_runtime(runtime):
+    try:
+        info = runtime.lstat()
+        bus = (runtime / "bus").lstat()
+        return (stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077 and
+                stat.S_ISSOCK(bus.st_mode) and info.st_uid == bus.st_uid == os.getuid())
+    except OSError:
+        return False
 
 
 def ctl(*args, runtime=RUNTIME, timeout=4):
@@ -198,6 +209,8 @@ def preflight(report, prefix, *, build=False, clients=(), runtime=RUNTIME, link=
     except OSError:
         memory = False
     report.check("host.cgroup", memory, "Use a systemd host with cgroup v2 and the memory controller.")
+    report.check("systemd.runtime", manager_runtime(runtime),
+                 "Check the private /run/user/UID directory and user bus. Log in through pam_systemd.")
     manager = ctl("show", "-p", "Version", "--value", runtime=runtime)
     version = re.match(r"\d+", manager.out)
     report.check("systemd.user", not manager.code and version and int(version[0]) >= 254,

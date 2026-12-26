@@ -385,6 +385,8 @@ cp lib/{collect,host,install,mcp_probe,register,releases}.py "$fixture/lib/"
 # separately against real system dependencies on the disposable runner.
 cat >> "$fixture/lib/host.py" <<'PREFLIGHT'
 
+RUNTIME = Path(os.environ["fixture"])
+
 def preflight(report, prefix, **kwargs):
     report.check("fixture.prerequisite", not (prefix.parent / "missing-dep").exists(), "missing")
 PREFLIGHT
