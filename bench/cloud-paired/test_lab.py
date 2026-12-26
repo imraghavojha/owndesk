@@ -4,6 +4,9 @@ import copy
 import itertools
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 import unittest
 import urllib.request
 
@@ -33,6 +36,32 @@ class Tests(unittest.TestCase):
             self.assertEqual(ns["first_code"]("chrome", color, None), diagnostic.start_code(color, False))
             for parity in (True, False):
                 self.assertEqual(ns["wait_for_color"](color, parity), diagnostic.ack_code(color, parity))
+
+    def test_download_observe_then_count(self):
+        from tasks import download
+        from metrics import Failure
+        ticket = Ticket(17202, "form", 4, 0)
+        ticket.downloads = 1
+        with TemporaryDirectory() as home, patch("tasks.HOME", Path(home)):
+            folder = Path(home, "Downloads")
+            folder.mkdir()
+            path = folder / (ticket.tag + ".csv")
+            # Simulate the atomic rename immediately before the first file
+            # inspection. An earlier directory scan would have found zero.
+            real_is_file = Path.is_file
+
+            def arrives(file):
+                if file == path and not file.exists():
+                    file.write_bytes(ticket.csv)
+                return real_is_file(file)
+
+            row = {}
+            with patch.object(Path, "is_file", arrives):
+                download(SimpleNamespace(t3=True), ticket, row)
+            self.assertEqual(row["download"]["count"], 1)
+            (folder / (ticket.tag + " (1).csv")).write_bytes(ticket.csv)
+            with self.assertRaisesRegex(Failure, "duplicate-download"):
+                download(SimpleNamespace(t3=True), ticket, {})
 
     def test_order(self):
         t = Ticket(17, "form", 1, 0)

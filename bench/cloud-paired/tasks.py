@@ -102,12 +102,16 @@ def download(desk, ticket, row):
     evidence = row["download"] = dict(expected=digest(ticket.csv))
 
     def verified():
-        evidence["count"] = len(list(base.rglob(ticket.tag + "*.csv")))
         if not path.is_file() or path.is_symlink():
             return False
         data = path.read_bytes()
         evidence.update(observed=digest(data), bytes=len(data))
-        return data == ticket.csv
+        if data != ticket.csv:
+            return False
+        # A Chrome rename can land between a directory scan and a read.
+        # Count after observing the payload, never reuse a pre-read zero.
+        evidence["count"] = len(list(base.rglob(ticket.tag + "*.csv")))
+        return evidence["count"] > 0
     until(verified, "download", 15)
     require(evidence["count"] == ticket.downloads == 1, "duplicate-download")
 
