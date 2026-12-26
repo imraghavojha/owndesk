@@ -136,7 +136,7 @@ def check_all(runs, regen, check_png=False):
             counts += check_artifacts(run, output, check_png)
             verify(contents(expected) == contents(output), "derived result drift in " + run)
     print(f"Verified {len(runs)} campaigns, {sum(counts.values())} seed jobs, including "
-          f"{counts['failure']} with failure status. Verified both patches and separate GUI and component evidence.")
+          f"{counts['failure']} with failure status. Verified all three product commits plus separate GUI and component evidence.")
 
 
 if __name__ == "__main__":

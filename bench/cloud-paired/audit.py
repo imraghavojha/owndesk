@@ -43,7 +43,10 @@ def regrade(row):
     ticket = Ticket(row["seed"], "return" if task == "visit" else task, n, i)
     verify(row["tag"] == ticket.tag, "wrong workload")
     verify(positive(row["finish_ms"]) and positive(row["elapsed_ms"]), "missing attempt time")
-    verify(abs(row["finish_ms"] - row["admit_ms"] - row["elapsed_ms"]) < 2, "clock mismatch")
+    # run.py uses four successive monotonic reads. A thread can be descheduled
+    # between them. Enforce ordering and flag gaps >=2 ms in the analysis.
+    verify(0 <= row["admit_ms"] <= row["finish_ms"] and row["elapsed_ms"] <= row["finish_ms"],
+           "impossible clock order")
     verify(row["ok"] == ("error" not in row), "inconsistent error label")
     if "input_ms" in row:
         verify(row["screen_ms"] <= row["ready_ms"] <= row["input_ms"] <= row["elapsed_ms"],

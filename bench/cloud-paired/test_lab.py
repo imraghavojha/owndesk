@@ -109,6 +109,10 @@ class Tests(unittest.TestCase):
                     admit_ms=0, screen_ms=1, connect_ms=.5, ready_ms=2, input_ms=3,
                     elapsed_ms=4, finish_ms=4, site=site, download=proof)
         regrade(base)
+        with self.assertRaisesRegex(ValueError, "clock order"):
+            regrade(dict(base, admit_ms=10))
+        with self.assertRaisesRegex(ValueError, "clock order"):
+            regrade(dict(base, elapsed_ms=10))
         for key, value in (("site.downloads", 2), ("site.untrusted", 1), ("site.first", []),
                            ("site.wrong_profile", True), ("site.posts", site["posts"] * 2),
                            ("download.observed", digest(t.csv[:-1])), ("download.bytes", 0)):

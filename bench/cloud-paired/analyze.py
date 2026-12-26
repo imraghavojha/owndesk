@@ -235,7 +235,7 @@ def analyze(run_dir, output):
     plan = plan_for(data[0][0]["head"])
     verify(sorted(j["seed"] for _, j, _ in data) == sorted(plan["seeds"]), "missing VM")
     all_b, all_t = defaultdict(list), defaultdict(list)
-    failures, hosts, per_vm, probes = [], [], [], []
+    failures, hosts, per_vm, probes, clock_flags = [], [], [], [], []
     for m, job, files in sorted(data, key=lambda parts: parts[1]["seed"]):
         arms = paired(m, job, files, plan)
         host = files["host"][0]
@@ -248,6 +248,13 @@ def analyze(run_dir, output):
             for r in files[arm]:
                 if "error" in r:
                     failures.append(failure_detail(r))
+                if r["event"] == "trial":
+                    gap = round(r["finish_ms"] - r["admit_ms"] - r["elapsed_ms"], 3)
+                    if abs(gap) >= 2:
+                        flag = {k: r[k] for k in ("seed","arm","task","n","i","ok","admit_ms","elapsed_ms","finish_ms")}
+                        flag.update(gap_ms=gap, batch_ms=next(b["wall_ms"] for b in batches if
+                                   (b["task"], b["n"]) == (r["task"],r["n"])))
+                        clock_flags.append(flag)
                 if r["event"] == "admission":
                     probes.append({k: r.get(k) for k in
                                    ("seed","arm","ok","queued","release_ms","ready_ms","verified_ms","error")})
@@ -274,7 +281,7 @@ def analyze(run_dir, output):
     sessions = [r for arm in sorted(all_t) for r in inventory(arm, all_b[arm])]
     cycles = [visit_cycle(arm, all_b[arm], n) for arm in sorted(all_t) for n in (0, *WIDTHS)]
     common = [r for a,b in comparisons for r in common_endpoints(all_t, a, b)]
-    for label, rows in [("common", common), ("calls", calls), ("inventory", sessions), ("visit-cycle", cycles),
+    for label, rows in [("clock-flags", clock_flags), ("common", common), ("calls", calls), ("inventory", sessions), ("visit-cycle", cycles),
                         ("summary", summary), ("per-vm", per_vm), ("effects", effects), ("failures", failures),
                         ("admission", probes), ("hosts", hosts)]:
         dump(output, label + ".csv", rows)
