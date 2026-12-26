@@ -13,6 +13,17 @@ check_runtime() {
     python3 -m pip --python .venv/bin/python check
     .venv/bin/python -c \
         'import PIL, Xlib, tkinter; print("PASS Pillow, Xlib and Tkinter imports")'
+    # An import succeeds even when the bundled Node binary lacks a shared
+    # library. Exercise the driver without opening Chrome or loading a profile.
+    if ! timeout 20s .venv/bin/python - <<'PY'
+from playwright.sync_api import sync_playwright
+with sync_playwright() as driver:
+    assert driver.chromium.name == "chromium"
+PY
+    then
+        echo 'Playwright driver failed to start. Check its shared libraries, including libatomic1 on Ubuntu.' >&2
+        return 1
+    fi
 }
 
 for command in scrot xclip; do
