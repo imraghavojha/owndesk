@@ -9,7 +9,7 @@ Start with a full Git checkout at a reviewed commit. Run `./install.sh --dry-run
 ```sh
 sudo apt-get update
 sudo apt-get install --no-install-recommends \
-  git build-essential cargo rustc python3-venv python3-pip libatomic1 python3-tk python3-gi python3-dbus \
+  git build-essential cargo rustc python3-venv python3-pip libatomic1 libxres1 python3-tk python3-gi python3-dbus \
   dbus-user-session dbus-daemon dbus-bin libglib2.0-bin dconf-cli at-spi2-core gir1.2-gtk-3.0 gir1.2-atspi-2.0 \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar tigervnc-standalone-server \
   xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick iproute2 openssh-client
@@ -86,3 +86,11 @@ agent-desktop network --tailscale
 4. Use `./install.sh --rollback --dry-run`, `./install.sh --rollback` and `./install.sh --verify` to exchange current and rollback. Profiles stay in place. Keep full Git history to verify older installs. When returning to a release without the MCP wrapper, run the new checkout's `./install.sh --print-register --client codex` (or your chosen client), apply the legacy registration and launch with the new checkout's `./bin/agent-desktop scope --new --cwd "$project" -- codex`. Reopen clients after switching.
 
 `./install.sh --uninstall` removes managed links and eligible releases. It retains profiles, downloads, state and protected trees.
+
+## Temporary browser profiles
+
+Use `browser(temporary=True)` for one-off work that needs no saved identity. It selects a second Chrome instance with its own process lock, debugging endpoint, cookies and site storage. Repeated calls reuse that profile for the life of the desktop. Switching back to `browser()` selects the regular profile. Both share the desktop’s clipboard, user account and persistent downloads. This provides profile separation within a trusted account.
+
+The temporary profile lives under the systemd runtime directory, normally on tmpfs. The wrapper requires 128 MiB free there before creating it. It requests a 32 MiB disk cache and an 8 MiB media cache. Those settings do not cap total site data. Large sites and concurrent sessions can still exhaust the user runtime filesystem. Use the regular profile for large workloads and anything that must survive a stop. Closing one tab leaves the profile alive until the desktop stops.
+
+Openbox can use the X-Resource extension to identify an application window that does not advertise a PID. Install `libxres1` for that fallback. A window still has to belong to the launched process or a verified descendant, or meet the existing exited-launcher class fallback. If the owner cannot be established, inspect `windows()` before launching again.

@@ -8,17 +8,15 @@ source /etc/os-release
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted || ${PAIRED_DISPOSABLE_VM:-} == yes ]]
 [[ -r /sys/fs/cgroup/cgroup.controllers ]]
 [[ $1 =~ ^[0-9]{1,9}$ ]]
-for account in labown labt3 labopt labbox labrc3; do
+for account in labt3 labbox; do
     if id "$account" &>/dev/null || [[ -e /home/$account ]]; then
         echo 'Start on a fresh VM.' >&2
         exit 1
     fi
 done
 [[ ! -e /tmp/t3os-spaces && ! -e /usr/local/lib/t3os && ! -e /etc/xdg/t3os ]]
-rc3=e34dc636a937afc60cfca2ed12c47369eeb73c3c
-own=78da6b070d661f483a5c88e9487ad74b8fea357c
+candidate=$(git rev-parse HEAD)
 t3=808d72338a3f6459b57f8f6be5b9ac6f38ce233f
-git merge-base --is-ancestor "$own" HEAD
 work=$(mktemp -d)
 git clone --quiet --depth=1 -b v0.0.6 https://github.com/pingdotgg/t3os.git "$work/t3os"
 [[ $(git -C "$work/t3os" rev-parse HEAD) == "$t3" ]]
@@ -28,40 +26,18 @@ chrome=$(/usr/bin/google-chrome-stable --version)
 digest=$(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1)
 jq -nc --arg kernel "$(uname -r)" --arg cpu "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)" \
     --arg cpus "$cpus" --arg chrome "$chrome" --arg digest "$digest" --arg image "${ImageVersion:-manual}" \
-    --arg own "$own" --arg t3 "$t3" --arg harness "$(git rev-parse HEAD)" --arg run "${GITHUB_RUN_ID:-manual}" \
+    --arg candidate "$candidate" --arg t3 "$t3" --arg harness "$(git rev-parse HEAD)" --arg run "${GITHUB_RUN_ID:-manual}" \
     --argjson seed "$1" --arg suite "$(jq -er .suite bench/cloud-paired/plan.json)" \
     '{event:"host",kernel:$kernel,cpu:$cpu,cpus:$cpus,chrome:$chrome,chrome_sha256:$digest,image:$image,
-      own:$own,t3:$t3,harness:$harness,run:$run,seed:$seed,suite:$suite}' | tee reports/host.jsonl
+      candidate:$candidate,t3:$t3,harness:$harness,run:$run,seed:$seed,suite:$suite}' | tee reports/host.jsonl
 systemd-run --version
 systemd-run --help | grep expand-environment
 ls -l /usr/bin/google-chrome*
 df -h .
 
 lab=$PWD/bench/cloud-paired
-suite=$(jq -er .suite "$lab/plan.json")
-[[ $suite != preflight ]] || exit 0
 seed=$1
-if [[ $suite == forensics && $(jq -r .legacy "$lab/plan.json") == "$seed" ]]; then
-    # The pre-existing rc.3 suite installs the historical control too. Its CLI
-    # uses seed 17 as documented. Keep this separate from the paired estimates.
-    git worktree add -q --detach "$work/rc3" "$rc3"
-    status=0
-    (cd "$work/rc3" && tests/verify/ubuntu.sh profile suite 17 candidate optimized) |
-        tee "$work/rc3.log" || status=$?
-    if [[ -f $work/rc3/reports/profile.jsonl ]]; then
-        cp "$work/rc3/reports/profile.jsonl" reports/profile.jsonl
-    fi
-    jq -nc --arg rc3 "$rc3" --argjson exit "$status" '{event:"legacy",sha:$rc3,exit:$exit}' >> reports/host.jsonl
-    grep -E '^SAFE [a-z.-]+( [a-zA-Z_0-9.-]+=[0-9.-]+)+$' "$work/rc3.log" |
-        jq -Rc '{event:"legacy-log",value:.}' >> reports/host.jsonl || :
-    exit "$status"
-fi
-candidate=$(jq -r '.candidate // empty' "$lab/plan.json")
-if [[ $candidate ]]; then
-    if [[ $candidate == HEAD ]]; then candidate=$(git rev-parse HEAD); fi
-    [[ $candidate =~ ^[0-9a-f]{40}$ ]]
-    git merge-base --is-ancestor "$candidate" HEAD
-fi
+jq -e '.suite == "combined" and .candidate == "HEAD" and .openbox and .paired_only' "$lab/plan.json" >/dev/null
 
 # A common Ubuntu base. No OS installer, global user units, tailnet, agents,
 # credentials, sysctls or Chrome policies. Only the disposable account slices are capped.
@@ -152,9 +128,7 @@ for arm in $order; do
         fi
         as_lab systemctl --user daemon-reload
     else
-        revision=$own
-        if [[ $arm == opt || $arm == box ]]; then revision=$candidate; fi
-        if [[ $arm == rc3 ]]; then revision=$rc3; fi
+        revision=$candidate
         as_lab tee "$home/source.bundle" < "$work/owndesk.bundle" >/dev/null
         as_lab git clone -q "$home/source.bundle" "$home/src"
         as_lab git -C "$home/src" checkout --detach -q "$revision"
@@ -200,20 +174,8 @@ for arm in $order; do
         done
         as_lab systemctl --user is-active t3os-{display,wm,panel,spaced}
     fi
-    if [[ $arm == own && $suite == forensics ]]; then
-        as_lab bash -ec 'cd "$HOME"; /usr/bin/python3 -B lab/scope_probe.py plain' |
-            tee -a reports/host.jsonl || status=1
-        as_lab bash -ec 'cd "$HOME"; systemd-run --user --scope --quiet -- /usr/bin/python3 -B lab/scope_probe.py scoped' |
-            tee -a reports/host.jsonl || status=1
-    fi
-    if [[ $suite == placement ]]; then
-        "$lab/loopback.sh" "$arm" "$seed" || status=1
-    else
-        sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" || status=1
-    fi
-    if [[ $suite == placement ]]; then
-        [[ -s reports/$arm.jsonl ]] || status=1
-    elif as_lab test -f "$home/results.jsonl"; then
+    sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" || status=1
+    if as_lab test -f "$home/results.jsonl"; then
         as_lab cat "$home/results.jsonl" > "reports/$arm.jsonl"
     else
         status=1

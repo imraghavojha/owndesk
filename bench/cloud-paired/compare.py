@@ -6,6 +6,8 @@ from math import ceil
 from pathlib import Path
 import sys
 
+from site_fixture import Ticket, digest
+
 PRIMARY = ("native", "form", "mixed", "unicode", "recovery", "visit")
 ALL = PRIMARY + ("idle", "tools", "return", "queue")
 ARMS = ("box", "t3")
@@ -25,14 +27,52 @@ def read(path):
         return [json.loads(line) for line in stream]
 
 
+def check_trial(row):
+    task = row["task"]
+    ticket = Ticket(row["seed"], "return" if task == "visit" else task, row["n"], row["i"])
+    assert row["tag"] == ticket.tag
+    if not row["ok"]:
+        assert row.get("error")
+        return
+    assert not row.get("error") and row["screen_ms"] <= row["elapsed_ms"] <= row["finish_ms"]
+    files = {}
+    if task in ("native", "unicode", "recovery", "queue"):
+        draft = ticket.item
+        if task == "unicode":
+            draft += " Zürich 東京 Δ ₹ 🙂"
+            files["decoy"] = "do not change"
+        if task == "recovery":
+            assert row["editor_exit"]
+        files.update(draft=draft, note=draft + "\n" + ticket.qty)
+    if task == "mixed":
+        files["dispatch"] = ticket.receipt
+    for key, text in files.items():
+        proof = row["files"][key]
+        assert digest(text.encode()) == proof["expected"] == proof["observed"]
+    if task in ("form", "tools"):
+        result = row["download"]
+        assert result["expected"] == result["observed"] == digest(ticket.csv)
+        assert result["count"] == row["site"]["downloads"] == 1
+    if task in ("form", "tools", "return", "visit"):
+        site = row["site"]
+        assert not site["wrong_profile"] and not site["untrusted"]
+        actions = {"return": ["join"], "visit": ["join", "confirm"]}.get(task, ["order"])
+        assert [p["action"] for p in site["posts"]] == actions
+        assert all(p["exact"] for p in site["posts"])
+
+
 def load(root):
+    if not __debug__:
+        raise RuntimeError("Verification requires Python assertions.")
     records = []
     orders = Counter()
     heads = set()
+    seeds = set()
     for folder in sorted(root.glob("paired-*")):
         host = read(folder / "host.jsonl")
         seed = int(folder.name.split("-")[1])
-        assert host[0]["seed"] == seed
+        assert host[0]["seed"] == seed and seed not in seeds
+        seeds.add(seed)
         heads.add(host[0]["harness"])
         order, = [tuple(r["arms"]) for r in host if r["event"] == "order"]
         assert set(order) == set(ARMS)
@@ -43,6 +83,11 @@ def load(root):
             rows = read(folder / (arm + ".jsonl"))
             assert rows[0]["event"] == "begin" and rows[-1]["event"] == "end"
             assert all(r["seed"] == seed and r["arm"] == arm for r in rows)
+            limits = rows[0]["limits"]
+            assert limits["cpu.max"] == "200000 100000" and int(limits["memory.max"]) == 6 << 30
+            assert limits["memory.swap.max"] == "0" and limits["delegated_scope"]
+            assert sum(r["event"] == "trial" for r in rows) == 84
+            assert sum(bool(r.get("error")) for r in rows) == rows[-1]["failures"]
             expected = {(task, n) for task in ALL for n in (1, 2, 4)}
             for batch in (r for r in rows if r["event"] == "batch"):
                 t, n = batch["task"], batch["n"]
@@ -52,9 +97,14 @@ def load(root):
                 assert sorted(r["i"] for r in trials) == list(range(total))
                 assert total == batch["total"] and sum(r["ok"] for r in trials) == batch["passed"]
                 assert batch["wall_ms"] > 0
+                for row in trials:
+                    check_trial(row)
             assert not expected
             records.extend(rows)
     assert len(heads) == 1 and len(orders) == 2 and len(set(orders.values())) == 1
+    if (root / "plan.json").is_file():
+        plan = json.loads((root / "plan.json").read_text())
+        assert seeds == set(plan["seeds"])
     return records
 
 

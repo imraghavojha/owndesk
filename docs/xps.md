@@ -24,7 +24,7 @@ Install missing dependencies. Chrome must already be installed separately. Mouse
 ```bash
 sudo apt-get update
 sudo apt-get install --no-install-recommends \
-  git cargo rustc build-essential python3-venv python3-pip libatomic1 python3-tk python3-gi python3-dbus \
+  git cargo rustc build-essential python3-venv python3-pip libatomic1 libxres1 python3-tk python3-gi python3-dbus \
   mousepad libreoffice-calc libreoffice-gtk3 fonts-liberation fonts-noto-cjk poppler-utils \
   gir1.2-gtk-3.0 gir1.2-atspi-2.0 dbus-user-session dbus-daemon libglib2.0-bin dconf-cli at-spi2-core \
   xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar \

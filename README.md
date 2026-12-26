@@ -25,6 +25,10 @@ view()                      # a screenshot, when text is not enough
 agent thread → python tool → private desktop → verified app or file result
 ```
 
+For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `pyautogui` for custom timing or mouse actions. Openbox uses a shorter pause and keeps extra time for clipboard transfers and animated controls.
+
+Use `browser()` for the regular Chrome profile. For a disposable task, `browser(temporary=True)` or `launch("chrome-temp", url, wait=0)` starts a separate blank profile in the desktop runtime directory. It skips saved sign-ins, persists across calls on that desktop, and disappears when the desktop stops. Downloaded files remain in the desktop’s downloads folder. See the [storage limits](docs/operations.md#temporary-browser-profiles).
+
 ## Install on an existing host
 
 Start with the [installation and recovery guide](docs/operations.md) for Ubuntu 24.04, systemd user sessions and cgroup v2. Use a full checkout at a trusted commit. Run as the desktop owner.

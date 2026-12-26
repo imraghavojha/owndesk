@@ -116,13 +116,14 @@ if __name__ == "__main__":
     parser.add_argument("--temporary", action="store_true", help="run the CSV task on a blank runtime profile")
     parser.add_argument("--profiles", action="store_true", help="verify two browser profiles on one desktop")
     parser.add_argument("--wait-window", action="store_true", help="exercise launch with the default wait")
+    parser.add_argument("--seed", type=int, default=71)
     parser.add_argument("--rounds", type=int, default=3)
     args = parser.parse_args()
     LocalDesktop.temporary = args.temporary
     PLAN["native_keys"] = args.native_keys
     site = Site()
     try:
-        for seed in range(71, 71 + args.rounds):
+        for seed in range(args.seed, args.seed + args.rounds):
             tasks = ("profiles",) if args.profiles else ("form",) if args.temporary else ("editor", "form")
             for task in tasks:
                 replay(task, seed, site)
