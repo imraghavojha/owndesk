@@ -133,19 +133,33 @@ TAIL_FIX = {
 }
 
 
+def default_route(timeout):
+    """Report a candidate route. A route alone does not prove internet access."""
+    for family in ([], ["-6"]):
+        result = run(["ip", *family, "route", "show", "default"], timeout=timeout)
+        if result.code == 127:
+            return "unavailable", False
+        if result.code:
+            return ("timeout" if result.code == 124 else "unknown"), True
+        for line in result.out.splitlines():
+            fields = line.split()
+            if fields[:1] == ["default"] and not {"linkdown", "dead", "unresolved"}.intersection(fields):
+                return "present", False
+    return "offline", True
+
+
+ROUTE_FIX = {
+    "unavailable": "Install iproute2 to inspect routing.",
+    "timeout": "Routing query timed out. Check host load and iproute2.",
+    "unknown": "Cannot query routes. Check iproute2 and network namespace access.",
+    "offline": "No usable default route reported. Check the link, gateway and offline state.",
+}
+
+
 def check(args):
     report = Report("network")
-
-    def route():
-        result = run(["ip", "route", "show", "default"], timeout=args.timeout)
-        if not result.code and not result.out:
-            result = run(["ip", "-6", "route", "show", "default"], timeout=args.timeout)
-        return result, not result.out and result.code != 127
-
-    result = retry(args.attempts, route)
-    report.check("network.route", not result.code and bool(result.out),
-                 "Install iproute2 to inspect routing." if result.code == 127 else
-                 "No usable default route reported. Check the link, gateway and offline state.",
+    route = retry(args.attempts, lambda: default_route(args.timeout))
+    report.check("network.route", route == "present", ROUTE_FIX.get(route), detail=route,
                  optional=bool(args.ssh or args.dns or args.tailscale))
     if args.dns:
         def resolve():
@@ -154,8 +168,9 @@ def check(args):
 
         result = retry(args.attempts, resolve)
         report.check("network.dns", not result.code and bool(result.out),
+                     "Install getent (libc-bin on Ubuntu)." if result.code == 127 else
                      "Check the name, DNS resolver, search domains and VPN state.",
-                     detail="timeout" if result.code == 124 else "")
+                     detail={124: "timeout", 127: "unavailable"}.get(result.code, ""))
     if args.tailscale:
         def vpn():
             state = tailscale(args.timeout)

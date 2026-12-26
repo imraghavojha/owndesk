@@ -35,6 +35,17 @@ class Network(unittest.TestCase):
                          [["ip", "route", "show", "default"], ["ip", "-6", "route", "show", "default"]] * 4)
         self.assertEqual([c.args[0] for c in delay.call_args_list], [.25, .5, 1])
 
+    def test_reject_unusable_routes_and_accept_ipv6(self):
+        down = Result(0, "blackhole default\nunreachable default\ndefault dev test linkdown\n"
+                         "default via gateway dev test dead\nprohibit default")
+        with patch.object(network, "run", return_value=down):
+            self.assertEqual(network.default_route(1), ("offline", True))
+        with patch.object(network, "run", side_effect=[down, Result(0, "default via fe80::1 dev test")]):
+            self.assertEqual(network.default_route(1), ("present", False))
+        for code, state, again in ((127, "unavailable", False), (124, "timeout", True), (1, "unknown", True)):
+            with patch.object(network, "run", return_value=Result(code, PRIVATE, PRIVATE)):
+                self.assertEqual(network.default_route(1), (state, again))
+
     def test_ssh_errors_and_order(self):
         for error, kind, attempts in (
             ("Permission denied", "auth", 1), ("Host key verification failed", "host_key", 1),
@@ -63,7 +74,7 @@ class Network(unittest.TestCase):
             self.assertEqual(timeout, 3)
             commands.append(argv)
             if argv[0] == "ip":
-                return Result(0, PRIVATE)
+                return Result(0, "default via gateway dev " + PRIVATE)
             if argv[0] == "getent":
                 return next(dns)
             if argv == ["tailscale", "status", "--json"]:
