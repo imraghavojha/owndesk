@@ -187,6 +187,8 @@ for arm in $order; do
     fi
     if [[ $arm == box ]]; then
         # Extra acceptance checks, excluded from the comparison totals.
+        as_lab systemd-run --user --quiet --scope -- /usr/bin/python3 -IB \
+            "$home/src/bench/cloud-paired/manager_probe.py" > reports/manager.jsonl || status=1
         for probe in --profiles --temporary --wait-window; do
             as_lab systemd-run --user --quiet --scope -- /usr/bin/python3 -IB \
                 "$home/src/bench/cloud-paired/host_replay.py" --native-keys --rounds 1 "$probe" \

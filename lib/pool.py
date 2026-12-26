@@ -33,6 +33,16 @@ def read_units(manager, action, token):
         jobs = manager.ListJobs(timeout=2)
         units = manager.ListUnitsByPatterns([], ["agent-desktop@*.service"], timeout=2)
         return "\n".join(occupancy(jobs, units))
+    if action == "guard":
+        name = f"agent-desktop@{token}.service"
+        viewer = f"agent-desktop-handoff@{token}.service"
+        units = manager.ListUnitsByPatterns([], [name, viewer], timeout=2)
+        states = {row[0]: (row[3], row[7]) for row in units}
+        if (len(states) != len(units) or set(states) - {name, viewer}
+                or states.get(name) != ("active", 0)
+                or states.get(viewer, ("inactive", 0)) not in (("inactive", 0), ("failed", 0))):
+            return None
+        return "active"
     if action != "state":
         raise ValueError("Unknown query")
     name = f"agent-desktop@{token}.service"
@@ -98,11 +108,11 @@ def dispatch(conn, manager, apps, cleanup):
     conn.settimeout(.25)
     with conn.makefile("rb") as stream:
         message = stream.readline(64)
-    match = re.fullmatch(rb"(serve|clean|occupied|state) ([0-9a-f]{12})\n", message)
+    match = re.fullmatch(rb"(serve|clean|occupied|state|guard) ([0-9a-f]{12})\n", message)
     if not match:
         return
     action, token = [arg.decode() for arg in match.groups()]
-    if action in ("occupied", "state"):
+    if action in ("occupied", "state", "guard"):
         result = read_units(manager, action, token)
         if result is not None:
             conn.sendall(b"+" + result.encode() + b"\n")

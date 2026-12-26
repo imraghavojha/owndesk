@@ -36,6 +36,18 @@ class Pool(unittest.TestCase):
             self.assertIsNone(pool.read_units(manager, "state", TOKEN))
         self.assertEqual(pool.read_units(manager, "state", TOKEN), "ActiveState=inactive\nJob=")
 
+    def test_guard_rechecks_jobs_and_takeover(self):
+        manager = Mock()
+        viewer = NAME.replace("@", "-handoff@")
+        for rows, expected in [
+                ([unit("active")], "active"),
+                ([unit("active"), unit("inactive", name=viewer)], "active"),
+                ([unit("active"), unit("active", name=viewer)], None),
+                ([unit("active"), unit("inactive", 9, viewer)], None),
+                ([unit("active", 8)], None), ([], None)]:
+            manager.ListUnitsByPatterns.return_value = rows
+            self.assertEqual(pool.read_units(manager, "guard", TOKEN), expected)
+
     def test_reject_unrelated_process_before_migration(self):
         import os
         with patch.object(Path, "samefile", return_value=False), self.assertRaisesRegex(ValueError, "Unexpected helper"):

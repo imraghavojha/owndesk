@@ -369,17 +369,14 @@ impl Server {
         let uid = unsafe { libc::getuid() };
         let mut control = UnixStream::connect(format!("/run/user/{uid}/owndesk-workers-{rev}.sock"))?;
         control.set_read_timeout(Some(Duration::from_secs(2)))?;
-        let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
-        let mut len = std::mem::size_of_val(&cred) as libc::socklen_t;
-        let result = unsafe { libc::getsockopt(control.as_raw_fd(), libc::SOL_SOCKET,
-            libc::SO_PEERCRED, (&mut cred as *mut libc::ucred).cast(), &mut len) };
-        let group = std::fs::read_to_string(format!("/proc/{}/cgroup", cred.pid))?;
-        if result != 0 || cred.uid != uid || !group.trim().ends_with(&format!("/owndesk-workers-{rev}.service")) {
-            return Err(io::Error::other("Unverified worker manager"));
-        }
+        let parent = trusted_peer(&control, &format!("owndesk-workers-{rev}"))?;
+        // Linux autobinds a NUL followed by five hex digits.
         let mut address = [0; 5];
         control.read_exact(&mut address)?;
         let data = UnixStream::connect_addr(&SocketAddr::from_abstract_name(address)?)?;
+        if trusted_peer(&data, &format!("owndesk-workers-{rev}"))? != parent {
+            return Err(io::Error::other("Worker manager changed"));
+        }
         let mut ack = [0];
         control.read_exact(&mut ack)?;
         if ack != *b"+" {
@@ -623,6 +620,28 @@ impl Server {
     }
 }
 
+fn trusted_peer(socket: &UnixStream, unit: &str) -> io::Result<i32> {
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of_val(&cred) as libc::socklen_t;
+    let result = unsafe {
+        libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            (&mut cred as *mut libc::ucred).cast(),
+            &mut len,
+        )
+    };
+    if result != 0 || cred.uid != unsafe { libc::getuid() } {
+        return Err(io::Error::other("Unexpected socket owner"));
+    }
+    let group = std::fs::read_to_string(format!("/proc/{}/cgroup", cred.pid))?;
+    if !group.trim().ends_with(&format!("/agent-desktops.slice/{unit}.service")) {
+        return Err(io::Error::other("Unexpected manager service"));
+    }
+    Ok(cred.pid)
+}
+
 // Bridge the existing service to an already-running manager. On rejection
 // before acknowledgement, replace this process with the standalone helper.
 // Once accepted never replay the operation, even on a broken connection.
@@ -633,7 +652,9 @@ fn pool() -> io::Result<()> {
     let token = args.next().unwrap_or_default();
     let request = format!("{} {}\n", op.to_string_lossy(), token.to_string_lossy());
     let connect = || -> io::Result<UnixStream> {
-        let mut conn = UnixStream::connect(path)?;
+        let mut conn = UnixStream::connect(&path)?;
+        let unit = std::path::Path::new(&path).file_stem().unwrap_or_default();
+        trusted_peer(&conn, &unit.to_string_lossy())?;
         conn.set_read_timeout(Some(Duration::from_secs(4)))?;
         conn.write_all(request.as_bytes())?;
         let mut ack = [0];

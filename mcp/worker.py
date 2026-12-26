@@ -572,6 +572,27 @@ def checked(result):
         raise RuntimeError(os.fsdecode(result.stderr).strip() or "Could not guard the private desktop.")
 
 
+def manager_confirms(runtime):
+    """Query live state over the same systemd connection as the allocator."""
+    import socket
+    release = SERVER_DIR.parent.name
+    if not re.fullmatch("[0-9a-f]{7,40}", release):
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX) as conn:
+            conn.settimeout(.2)
+            conn.connect(str(runtime / f"owndesk-manager-{release}.sock"))
+            pid, uid, _ = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            group = Path(f"/proc/{pid}/cgroup").read_text().strip()
+            if uid != os.getuid() or not group.endswith(f"/owndesk-manager-{release}.service"):
+                return False
+            conn.sendall(f"guard {bound_token}\n".encode())
+            with conn.makefile("rb") as reply:
+                return reply.readline(32) == b"+active\n"
+    except OSError:
+        return False
+
+
 def still_active():
     """Accept only a stable, active Openbox unit. Delegate transitions to _guard."""
     if not (initialized and fast_session and bound_token and bound_thread
@@ -594,6 +615,9 @@ def still_active():
                 return False
             if not os.path.samestat(lease_path.stat(), os.fstat(active_lease().fileno())):
                 return False
+            if manager_confirms(manager):
+                os.utime(active_lease().fileno(), None)
+                return True
             result = subprocess.run(
                 ["/usr/bin/systemctl", "--user", "show", "-p", "Id,ActiveState,Job", unit, handoff],
                 env={"XDG_RUNTIME_DIR": str(manager), "DBUS_SESSION_BUS_ADDRESS": f"unix:path={manager}/bus"},
