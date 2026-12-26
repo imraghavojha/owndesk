@@ -5,10 +5,16 @@ umask 077
 source "${BASH_SOURCE[0]%/*}/common.sh"
 
 start_manager() {
-    [[ -f $release_dir/.complete && ! -S $pool_socket && ${release_dir##*/} =~ ^[0-9a-f]{7,40}$ ]] || return 0
+    [[ -f $release_dir/.complete && ${release_dir##*/} =~ ^[0-9a-f]{7,40}$ ]] || return 0
     # The first desktop may use standalone helpers while systemd starts
     # the manager. An idle manager exits without holding a desktop slot.
-    systemd-run --user --quiet --collect --no-block --property=Restart=on-failure --slice=agent-desktops.slice \
+    local -a run=(systemd-run --user --quiet --collect --no-block --property=Restart=on-failure --slice=agent-desktops.slice)
+    if [[ ! -S $manager_runtime/owndesk-workers-${release_dir##*/}.sock ]]; then
+        "${run[@]}" --unit="owndesk-workers-${release_dir##*/}" --expand-environment=no -- \
+            /usr/bin/env -i "$release_dir/mcp/.venv/bin/python" -IBu "$release_dir/mcp/preload.py" 2>/dev/null || :
+    fi
+    [[ ! -S $pool_socket ]] || return 0
+    "${run[@]}" \
         --unit="owndesk-manager-${release_dir##*/}" --expand-environment=no -- \
         /usr/bin/python3 -IB "$lib_dir/pool.py" 2>/dev/null || :
 }

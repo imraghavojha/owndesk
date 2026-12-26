@@ -8,6 +8,8 @@ use std::ffi::OsString;
 use std::fs::{DirBuilder, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::os::fd::{AsFd, AsRawFd};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixStream};
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
@@ -51,8 +53,29 @@ enum Handshake {
 }
 
 // A pipe and the last input state only make sense for the child that owns them.
+enum Process {
+    Local(Child),
+    Managed(UnixStream),
+}
+
+impl Process {
+    fn stop(self) {
+        match self {
+            Self::Local(mut child) => {
+                kill_group(child.id());
+                let _ = child.wait();
+            }
+            Self::Managed(mut control) => {
+                // Keep batch.lock until the parent has reaped this worker.
+                let _ = control.shutdown(std::net::Shutdown::Write);
+                let _ = control.read_exact(&mut [0]);
+            }
+        }
+    }
+}
+
 struct Worker {
-    child: Child,
+    child: Process,
     writer: SyncSender<Vec<u8>>,
     held: bool,
 }
@@ -70,6 +93,7 @@ struct Server {
     worker: Option<Worker>,
     launcher: Option<(Child, Instant)>,
     warming: Option<Child>,
+    managed: Option<(UnixStream, UnixStream)>,
     lease: Option<OsString>,
     environment: Vec<(OsString, OsString)>,
     notice: Option<&'static str>,
@@ -306,16 +330,19 @@ impl Server {
                 self.launcher = Some((child, Instant::now() + Duration::from_secs(55)));
                 // Import the interpreter and X11 libraries in parallel with
                 // allocation. No environment or code until _env succeeds.
-                self.warming = Command::new(&self.python)
-                    .env_clear()
-                    .arg("-IBu")
-                    .arg(self.root.join("worker.py"))
-                    .arg("preload")
-                    .process_group(0)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::piped())
-                    .spawn()
-                    .ok();
+                self.managed = self.connect_factory().ok();
+                if self.managed.is_none() {
+                    self.warming = Command::new(&self.python)
+                        .env_clear()
+                        .arg("-IBu")
+                        .arg(self.root.join("worker.py"))
+                        .arg("preload")
+                        .process_group(0)
+                        .stdin(Stdio::piped())
+                        .stdout(Stdio::piped())
+                        .spawn()
+                        .ok();
+                }
                 self.epoch += 1;
                 let epoch = self.epoch;
                 let sender = self.events.clone();
@@ -337,6 +364,30 @@ impl Server {
         }
     }
 
+    fn connect_factory(&self) -> io::Result<(UnixStream, UnixStream)> {
+        let rev = self.root.parent().and_then(|p| p.file_name()).unwrap_or_default().to_string_lossy();
+        let uid = unsafe { libc::getuid() };
+        let mut control = UnixStream::connect(format!("/run/user/{uid}/owndesk-workers-{rev}.sock"))?;
+        control.set_read_timeout(Some(Duration::from_secs(2)))?;
+        let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+        let mut len = std::mem::size_of_val(&cred) as libc::socklen_t;
+        let result = unsafe { libc::getsockopt(control.as_raw_fd(), libc::SOL_SOCKET,
+            libc::SO_PEERCRED, (&mut cred as *mut libc::ucred).cast(), &mut len) };
+        let group = std::fs::read_to_string(format!("/proc/{}/cgroup", cred.pid))?;
+        if result != 0 || cred.uid != uid || !group.trim().ends_with(&format!("/owndesk-workers-{rev}.service")) {
+            return Err(io::Error::other("Unverified worker manager"));
+        }
+        let mut address = [0; 5];
+        control.read_exact(&mut address)?;
+        let data = UnixStream::connect_addr(&SocketAddr::from_abstract_name(address)?)?;
+        let mut ack = [0];
+        control.read_exact(&mut ack)?;
+        if ack != *b"+" {
+            return Err(io::Error::other("Worker manager rejected request"));
+        }
+        Ok((control, data))
+    }
+
     fn python(&self) -> Command {
         let mut cmd = Command::new(&self.python);
         cmd.env_clear()
@@ -354,6 +405,7 @@ impl Server {
         })?;
         let status = self.launcher.take().unwrap().0.wait()?;
         if !status.success() {
+            self.stop(false);
             return Err(io::Error::other(String::from_utf8_lossy(&stderr).trim()));
         }
         if self.client.is_none() {
@@ -379,7 +431,7 @@ impl Server {
             return Err(io::Error::other("Missing desktop lease"));
         }
         let mut header = Vec::new();
-        let mut worker = if let Some(child) = self.warming.take() {
+        if self.warming.is_some() || self.managed.is_some() {
             // Length prefix, then the NUL-delimited environment. Preserve
             // arbitrary Unix path bytes and exclude shell bookkeeping.
             header.extend_from_slice(&[0; 8]);
@@ -391,21 +443,25 @@ impl Server {
             }
             let size = (header.len() - 8) as u64;
             header[..8].copy_from_slice(&size.to_be_bytes());
-            child
+        }
+        type Pipes = (Process, Box<dyn Read + Send>, Box<dyn Write + Send>);
+        let (worker, stdout, mut stdin): Pipes = if let Some((control, data)) = self.managed.take() {
+            (Process::Managed(control), Box::new(data.try_clone()?), Box::new(data))
         } else {
-            self.python()
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .spawn()?
+            let mut local = match self.warming.take() {
+                Some(child) => child,
+                None => self.python().stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?,
+            };
+            let output = local.stdout.take().unwrap();
+            let input = local.stdin.take().unwrap();
+            (Process::Local(local), Box::new(output), Box::new(input))
         };
         if self.lease.is_some() && lease != self.lease {
             self.notice = Some(RESTARTED)
         }
         self.lease = lease;
-        let stdout = worker.stdout.take().unwrap();
         // A suspended worker may block a write larger than its pipe.
         // The supervisor must remain available for deadlines, pings and cancellation.
-        let mut stdin = worker.stdin.take().unwrap();
         let (write, requests) = sync_channel::<Vec<u8>>(1);
         thread::spawn(move || {
             if stdin.write_all(&header).is_err() {
@@ -451,6 +507,9 @@ impl Server {
 
     fn stop(&mut self, recover: bool) {
         self.epoch += 1;
+        if let Some((control, _)) = self.managed.take() {
+            Process::Managed(control).stop();
+        }
         if let Some(mut child) = self.warming.take() {
             kill_group(child.id());
             let _ = child.wait();
@@ -459,9 +518,8 @@ impl Server {
             kill_group(launcher.id());
             let _ = launcher.wait();
         }
-        if let Some(Worker { mut child, .. }) = self.worker.take() {
-            kill_group(child.id());
-            let _ = child.wait();
+        if let Some(Worker { child, .. }) = self.worker.take() {
+            child.stop();
             self.notice = Some(RESET);
             if recover {
                 if let Ok(mut child) = self
@@ -569,7 +627,6 @@ impl Server {
 // before acknowledgement, replace this process with the standalone helper.
 // Once accepted never replay the operation, even on a broken connection.
 fn pool() -> io::Result<()> {
-    use std::os::unix::net::UnixStream;
     let mut args = env::args_os().skip(2);
     let path = args.next().unwrap_or_default();
     let op = args.next().unwrap_or_default();
@@ -668,6 +725,7 @@ fn main() -> io::Result<()> {
         worker: None,
         launcher: None,
         warming: None,
+        managed: None,
         environment: vec![],
         lease: None,
         notice: None,
