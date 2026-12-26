@@ -1,0 +1,43 @@
+name: Paired desktop lab
+on:
+  push:
+    branches: [cloud/owndesk-t3os-paired]
+    paths: [bench/cloud-paired/plan.json]
+permissions:
+  contents: read
+jobs:
+  plan:
+    if: github.repository == 'imraghavojha/owndesk'
+    runs-on: ubuntu-24.04
+    outputs:
+      seeds: ${{ steps.plan.outputs.seeds }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - id: plan
+        run: echo "seeds=$(jq -ce '.seeds' bench/cloud-paired/plan.json)" >> "$GITHUB_OUTPUT"
+  pair:
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        seed: ${{ fromJSON(needs.plan.outputs.seeds) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: bench/cloud-paired/vm.sh "$SEED"
+        env:
+          SEED: ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: paired-${{ matrix.seed }}
+          path: reports/*.jsonl
+          if-no-files-found: error
+          retention-days: 7
