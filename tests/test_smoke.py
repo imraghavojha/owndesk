@@ -17,7 +17,8 @@ class Smoke(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         home = Path(tmp.name)
-        self.session = smoke.Synthetic(home, home)
+        with patch.dict(os.environ, SECRET="private", SSH_AUTH_SOCK="/socket", XAUTHORITY="/private"):
+            self.session = smoke.Synthetic(home, home)
         self.login = home / ".local/share/agent-desktop/keep/chrome/Default/Cookies"
         self.login.parent.mkdir(parents=True)
         self.login.write_text("synthetic-only")
@@ -33,11 +34,12 @@ class Smoke(unittest.TestCase):
         def fake(argv, env, timeout):
             self.assertEqual(env["T3CODE_THREAD_ID"], session.key)
             self.assertEqual(env["AGENT_DESKTOP_ID"], session.key)
-            self.assertNotIn("DISPLAY", env)
+            for key in ("DISPLAY", "SECRET", "SSH_AUTH_SOCK", "XAUTHORITY"):
+                self.assertNotIn(key, env)
             self.assertGreater(timeout, 0)
             self.assertEqual(list((session.data / "chrome").iterdir()), [])
             calls.append(argv[1])
-            return Result(1 if "_probe" in argv else 0, "secret", "secret")
+            return Result(1 if "smoke" in argv else 0, "secret", "secret")
 
         with patch.object(smoke, "run", side_effect=fake):
             session.run("cli", self.report)

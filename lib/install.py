@@ -12,7 +12,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collect import collect
 from host import (CLIENTS, DEFAULT_PREFIX, ROOT, RUNTIME, TIMER, UNITS, Report, config_home, ctl,
-                  preflight, run)
+                  preflight, probe_env, run)
 from register import print_register
 from releases import NAME, Unsafe, allocation, check_layout, check_prefix, locked, regular, seal, selector, verify
 
@@ -88,6 +88,10 @@ def verify_code(path, commit=None):
     if (run([path / "bin/agent-desktop", "--help"]).code or
             run([path / "mcp/.venv/bin/python", "-IB", "-c", "import tkinter, Xlib, PIL, playwright"]).code):
         raise Unsafe("Release CLI or runtime import check failed.")
+    discovery = run(["/usr/bin/python3", "-IBS", ROOT / "lib/mcp_probe.py", "discover", path],
+                    env=probe_env("owndesk-probe-" + uuid.uuid4().hex), timeout=15)
+    if discovery.code:
+        raise Unsafe("MCP initialization or single-tool discovery failed. Check the installed supervisor.")
 
 
 def replace_link(path, target):

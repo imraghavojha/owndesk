@@ -1,60 +1,17 @@
 """Run one unseeded synthetic desktop and a real stdio tool call, then retire only that session."""
 import argparse
 from hashlib import sha256
-import json
 import os
 from pathlib import Path
 import shutil
 import signal
-import subprocess
 import sys
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from host import DEFAULT_PREFIX, ROOT, RUNTIME, Report, config_home, ctl, run
-from launch import clean
+from host import DEFAULT_PREFIX, ROOT, RUNTIME, Report, config_home, ctl, probe_env, run
 from prune import has_mount
 from releases import Unsafe, allocation, check_prefix, locked, selector, verify
-
-CODE = """
-import os
-from pathlib import Path
-key = os.environ['AGENT_DESKTOP_TOKEN']
-assert f'/agent-desktop@{key}.service' in Path('/proc/self/cgroup').read_text()
-assert os.environ['T3CODE_THREAD_ID'].startswith('owndesk-smoke-')
-assert os.environ['DBUS_SESSION_BUS_ADDRESS'].startswith('unix:')
-assert os.getcwd() == os.environ['OWNDESK_PROJECT_DIR']
-assert tuple(pyautogui.size()) == (1280, 800)
-log('private-ok')
-"""
-
-
-def exercise(cli, cwd):
-    # Parent owns a deadline over the entire exchange. Never display a raw MCP response.
-    with subprocess.Popen([cli, "mcp", "--cwd", cwd], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as proc:
-        def request(method, serial=None, **params):
-            frame = dict(jsonrpc="2.0", method=method, params=params)
-            if serial:
-                frame["id"] = serial
-            proc.stdin.write(json.dumps(frame).encode() + b"\n")
-            proc.stdin.flush()
-            if serial:
-                reply = json.loads(proc.stdout.readline(65536))
-                if reply.get("id") != serial:
-                    raise ValueError("Unexpected response")
-                return reply["result"]
-
-        request("initialize", 1, protocolVersion="2025-06-18",
-                clientInfo={"name": "owndesk-smoke", "version": "1"}, capabilities={})
-        request("notifications/initialized")
-        tools = request("tools/list", 2)["tools"]
-        if [tool["name"] for tool in tools] != ["python"]:
-            return False
-        result = request("tools/call", 3, name="python", arguments={"code": CODE})
-        proc.stdin.close()
-        return (proc.wait(timeout=5) == 0 and not result.get("isError") and
-                any(block.get("text", "").strip() == "private-ok" for block in result["content"]))
 
 
 class Synthetic:
@@ -67,9 +24,10 @@ class Synthetic:
         self.data = home / ".local/share/agent-desktop" / self.token
         self.downloads = home / "Downloads/owndesk" / self.token
         self.created = {}
-        self.env = dict(os.environ)
-        clean(self.env)
-        self.env.update(T3CODE_THREAD_ID=self.key, AGENT_DESKTOP_ID=self.key)
+        self.env = probe_env(self.key)
+        for key in ("AGENT_DESKTOP_MAX", "AGENT_DESKTOP_CONFIG"):
+            if key in os.environ:
+                self.env[key] = os.environ[key]
 
     def stopped(self):
         result = ctl("show", "-p", "ActiveState,Job", f"agent-desktop@{self.token}.service", runtime=self.runtime)
@@ -115,7 +73,7 @@ class Synthetic:
             report.check("smoke.desktop", not result.code,
                          "Check free capacity and desktop startup. Smoke never evicts existing desktops.")
             if not result.code:
-                result = run(["/usr/bin/python3", "-IBS", Path(__file__).resolve(), "_probe", cli, self.state],
+                result = run(["/usr/bin/python3", "-IBS", ROOT / "lib/mcp_probe.py", "smoke", cli, self.state],
                              env=self.env, timeout=75)
                 report.check("smoke.mcp", not result.code,
                              "Check scope launch, private display, cgroup, runtime and MCP registration.")
@@ -158,6 +116,4 @@ def main():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["_probe"]:
-        sys.exit(int(not exercise(*sys.argv[2:])))
     sys.exit(main())
