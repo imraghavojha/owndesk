@@ -150,20 +150,24 @@ start_session() {
     else
         seed_config
     fi
-    python3 "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
+    python3 -IBS "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
         log "Could not seed Chrome preferences for $token."
-    for ((attempt=0; attempt<100; attempt++)); do
+    for ((attempt=0; attempt<110; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
         if xdpyinfo >/dev/null 2>&1; then break; fi
-        sleep 0.1
+        if (( attempt < 10 )); then sleep .005; else sleep .1; fi
     done
-    (( attempt < 100 )) || die "Xtigervnc on $DISPLAY did not become ready."
+    (( attempt < 110 )) || die "Xtigervnc on $DISPLAY did not become ready."
 
     dbus-update-activation-environment DISPLAY XAUTHORITY AGENT_DESKTOP_TOKEN
     if [[ $session == xfce ]]; then
         # Cache GL visuals without making the XFCE session retain Mesa and LLVM.
         xfce4-session --version >/dev/null &
         local visuals_pid=$!
+    else
+        # Openbox has no dependency on the AT-SPI activation below.
+        openbox --sm-disable --config-file "$runtime/openbox-rc.xml" &
+        session_pid=$!
     fi
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
     xset s off s noblank -dpms
@@ -172,13 +176,11 @@ start_session() {
     # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
     gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
         --method org.a11y.Bus.GetAddress >/dev/null
-    if [[ $session == openbox ]]; then
-        openbox --sm-disable --config-file "$runtime/openbox-rc.xml" &
-    else
+    if [[ $session == xfce ]]; then
         wait "$visuals_pid"
         GTK_MODULES=gail:atk-bridge xfce4-session &
+        session_pid=$!
     fi
-    session_pid=$!
     # The first launch or recording replaces this listener in the same PID.
     # Pass environment names, never their values, on the command line.
     local -a exported
@@ -186,7 +188,7 @@ start_session() {
     systemd-socket-activate --listen="$runtime/apps.sock" "${exported[@]/#/--setenv=}" -- \
         python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
     apps_pid=$!
-    for ((attempt=0; attempt<150; attempt++)); do
+    for ((attempt=0; attempt<160; attempt++)); do
         kill -0 "$session_pid" 2>/dev/null || die "$session exited before desktop readiness."
         kill -0 "$apps_pid" 2>/dev/null || die "The application launcher exited before desktop readiness."
         if [[ -S $runtime/apps.sock ]]; then
@@ -199,9 +201,9 @@ start_session() {
                 break
             fi
         fi
-        sleep 0.1
+        if [[ $session == openbox ]] && (( attempt < 10 )); then sleep .005; else sleep .1; fi
     done
-    (( attempt < 150 )) || die "$session did not become ready."
+    (( attempt < 160 )) || die "$session did not become ready."
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
     touch -- "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
@@ -242,7 +244,7 @@ stop_session() {
     matches=$(app_windows) || true
     for window in $matches; do wmctrl -i -c "$window" || true; done
     if [[ -S $runtime/apps.sock && -f $runtime/apps.ready ]]; then
-        timeout 9s python3 "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
+        timeout 9s python3 -IBS "$lib_dir/apps.py" request "$runtime" shutdown || log "Could not finalize recording for $token."
     fi
     # Chrome writes its cookies as its last processes exit, which can be after
     # its window has gone. Signalling the cgroup before then can end its network
@@ -382,8 +384,13 @@ case $1 in
             *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
         esac
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
-        seed_chrome_launchers
-        seed_dialog_defaults
+        # Prepare the independent launcher and chooser trees while the
+        # private activation directory is being built. Join before D-Bus
+        # inherits any of these paths.
+        seed_chrome_launchers &
+        launchers_pid=$!
+        seed_dialog_defaults &
+        defaults_pid=$!
         if [[ -e $scratch || -L $scratch ]]; then
             [[ -d $scratch && -O $scratch && ! -L $scratch ]] || die "Remove the unexpected path $scratch."
             rm -rf -- "$scratch"
@@ -392,6 +399,9 @@ case $1 in
         mkdir -p -- "$downloads"
         set_desktop_env
         install -d -m 0700 -- "$XDG_RUNTIME_DIR"
+        wait "$launchers_pid"
+        wait "$defaults_pid"
+        set_desktop_env
         seed_session_bus
         # Only this launcher may announce readiness. Do not pass the notify
         # socket to private D-Bus or applications it activates.

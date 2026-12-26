@@ -42,6 +42,9 @@ if "XDG_RUNTIME_DIR" in os.environ:
 if "XDG_CONFIG_HOME" in os.environ:
     chrome_profile = Path(os.environ["XDG_CONFIG_HOME"]).parent / "chrome"
 downloads = Path(os.environ.get("OWNDESK_DOWNLOADS", Path.home() / "Downloads"))
+fast_session = bool(lease and lease_path and (lease_path.parent / "openbox").is_file())
+bound_state = Path(os.environ["XDG_STATE_HOME"]) if fast_session else None
+batch_thread = None
 playwright = chrome = page = None
 crashed_pages = WeakSet()
 owned = set()
@@ -66,9 +69,42 @@ def display(img):
     images.append(img)
 
 
+@cache
+def launcher():
+    # Use the same socket protocol and aliases as the CLI. Load by absolute
+    # path so a project module named apps cannot shadow the release.
+    from importlib.util import module_from_spec, spec_from_file_location
+    spec = spec_from_file_location("owndesk_apps", SERVER_DIR.parent / "lib/apps.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def launch_now(argv):
+    # The front owns batch.lock until the reply, excluding handoff and
+    # eviction. Serialize with explicit stop too. Never retry after send.
+    check_display()
+    runtime = lease_path.parent
+    with (bound_state / "input.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        info = lease_path.stat()
+        if f"{info.st_dev}:{info.st_ino}" != lease or not os.path.samestat(info, os.fstat(active_lease().fileno())):
+            raise RuntimeError("The private desktop lease changed.")
+        if (runtime / "display").read_text().splitlines() != [bound_display, bound_session_bus]:
+            raise RuntimeError("The private desktop display changed.")
+        apps = launcher()
+        command = apps.launch_command(os.fsdecode(argv[0]), [os.fsdecode(arg) for arg in argv[1:]])
+        cwd = os.environ.get("OWNDESK_PROJECT_DIR", str(Path.home()))
+        apps.request(runtime, ["open-with-pid", cwd, *command])
+
+
 def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
+    if fast_session and not wait and argv and not os.fsdecode(argv[0]).endswith(".desktop"):
+        import threading
+        if batch_thread == threading.get_ident():
+            return launch_now(argv)
     options = ()
     if wait:
         before = " ".join(f"{xid:#010x}" for xid in window_lines())
@@ -485,7 +521,7 @@ def checked(result):
 
 
 def run_batch(code, send):
-    global owned
+    global owned, batch_thread
     try:
         # The first guarded batch moves this worker into the desktop's cgroup.
         result = desktop_command("_guard", *(() if initialized else (str(os.getpid()),)))
@@ -502,7 +538,12 @@ def run_batch(code, send):
                 # abandoned inputs before they affect the first new action.
                 previous -= release_input(previous)
             before = open_windows()
-            reply = run_code(code)
+            import threading
+            batch_thread = threading.get_ident()
+            try:
+                reply = run_code(code)
+            finally:
+                batch_thread = None
             reply["text"] += window_changes(before, reply["text"])
             if reply["error"]:
                 with suppress(Exception):
@@ -604,6 +645,24 @@ def pixel(x, y):
     return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
 
+def repeat_delay():
+    # Animated keys (for example Galculator) need a full release interval.
+    # Text editors and Chromium use ordinary key events instead.
+    if fast_session:
+        try:
+            client = desktop_x11()
+            _, _, active = desktop_clients(client)
+            if active:
+                window = client.create_resource_object("window", active)
+                names = window.get_wm_class() or ()
+                if any(name.lower() in {"mousepad", "gedit", "code", "google-chrome",
+                                        "chromium", "chromium-browser", "firefox"} for name in names):
+                    return .005
+        except Exception:
+            pass  # A closing window must not disable conservative pacing.
+    return .15
+
+
 def steady_typing(module):
     typewrite = module.typewrite
 
@@ -612,7 +671,7 @@ def steady_typing(module):
         previous = None
         for key in message:
             if key == previous:
-                time.sleep(max(0, 0.15 - interval))
+                time.sleep(max(0, repeat_delay() - interval))
             typewrite([key], interval=interval, _pause=False)
             previous = key
         module._handlePause(_pause)
@@ -646,7 +705,7 @@ def input_modules():
                 # PyAutoGUI otherwise sleeps 100 ms after every action, even
                 # within a batch. Keep a short, caller-adjustable pause. Slow
                 # controls can still use interval or set pyautogui.PAUSE.
-                module.PAUSE = 0.04
+                module.PAUSE = 0.005 if fast_session else 0.04
                 module.write = module.typewrite = steady_typing(module)
 
     for name in ("pyscreeze", "pyautogui"):

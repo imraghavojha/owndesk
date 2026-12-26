@@ -121,8 +121,8 @@ stop_desktop() {
         [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] || die "Could not stop $unit."
         # RuntimeDirectory goes away at the end of a stop. Use its removal
         # to wake the manager check early. Another invocation may have started.
-        for ((tick=0; tick<4; tick++)); do
-            sleep 0.05
+        for ((tick=0; tick<20; tick++)); do
+            sleep 0.01
             [[ ! -d $runtime ]] && break
         done
     done

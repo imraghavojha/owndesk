@@ -283,8 +283,8 @@ start_desktop() {
             esac
             # The service publishes display just before READY. Use it only to
             # wake the next manager query, never as proof that startup worked.
-            for ((tick=0; tick<6; tick++)); do
-                sleep 0.05
+            for ((tick=0; tick<30; tick++)); do
+                sleep 0.01
                 [[ -s $runtime/display || ! -d $runtime ]] && break
             done
         done

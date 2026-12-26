@@ -29,7 +29,7 @@ def wait_for(argv, expected, seconds):
             raise AssertionError(f"expected {expected!r}, observed {result.stdout!r}")
         time.sleep(.02)
 
-gui.PAUSE = .04
+gui.PAUSE = .005
 focus = ["xdotool", "getactivewindow", "getwindowname"]
 with ExitStack() as stack:
     start("openbox", "--sm-disable", "--config-file", sys.argv[1])
