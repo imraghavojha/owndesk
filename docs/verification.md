@@ -21,6 +21,8 @@ On this branch, `installed` also upgrades from `78da6b0` with its timer active a
 
 The operating tools adapt ideas from [t3os v0.0.6](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f), especially the setup plan, named doctor checks, bounded SSH, and explicit selection of the inner agent's identity. OwnDesk uses a fixed remote command, validates the returned fields, keeps its existing allocator and provides advisory network checks. There is no OS imaging or network watchdog.
 
+With an optional Linux Tailscale CLI in PATH, run `python3 -IB tests/verify/tailscale_cli.py`. It points that CLI at a temporary Unix socket with eight synthetic states and checks the exact read-only request and redaction. No daemon, account or live tailnet is required.
+
 For paired suites, `-f control=optimized` selects `3850c0f` (default) and `-f control=main` selects original main at `7235f46`. They are immutable commits, independent of branch movement. The CLI equivalent is `tests/verify/ubuntu.sh compare suite 17 candidate main`. Use the **same** control for the reporter. For original main, pass `--control 7235f46117b46d11222d0162d95fe602c10c90d2` to `report.py`, `browser_report.py` or `first_report.py`. The `profiles` suite also accepts either control, upgrades a stopped authenticated profile, exercises the candidate and then checks rollback, uninstall and reinstall. Every stage requires recognition by the local server and Chrome.
 
 | Goal | One command |

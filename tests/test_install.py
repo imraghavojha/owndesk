@@ -75,7 +75,8 @@ class Setup(unittest.TestCase):
     def test_registration_after_legacy_rollback(self):
         self.prefix.mkdir(mode=0o700)
         legacy = self.prefix / "78da6b0"
-        legacy.mkdir(parents=True)
+        self.prefix.mkdir(mode=0o700)
+        legacy.mkdir()
         (legacy / ".complete").touch()
         (self.prefix / "current").symlink_to(legacy.name)
         result = subprocess.check_output([ROOT / "install.sh", "--prefix", self.prefix, "--print-register",
