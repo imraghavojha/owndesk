@@ -72,10 +72,10 @@ def plain_ssh():
 import os, sys
 assert f"/user@{os.getuid()}.service/" in open("/proc/self/cgroup").read()
 assert os.getcwd() == sys.argv[1] and sys.argv[2] == "literal ${USER}"
-assert os.environ["T3CODE_THREAD_ID"] and "DISPLAY" not in os.environ
+assert os.environ["T3CODE_THREAD_ID"] and "DISPLAY" not in os.environ and "SSH_PRIVATE_TEST" not in os.environ
 print("scoped")
 sys.exit(17)
-""", project, key)
+""", project, key, env=dict(os.environ, DISPLAY="localhost:10", SSH_PRIVATE_TEST=CANARY))
     assert result.returncode == 17 and result.stdout == "scoped\n"
     print("PASS plain-ssh-scope", flush=True)
     # Watch a synthetic seed for access. Never supply the smoke test any sign-in.
@@ -98,6 +98,9 @@ sys.exit(17)
         os.close(watch)
         shutil.rmtree(login)
     print("PASS plain-ssh-unseeded-mcp", flush=True)
+    doctor = check("doctor", "--report")
+    assert any(c["id"] == "systemd.delegated" and c["status"] == "warn" for c in doctor["checks"])
+    print("PASS ssh-doctor", flush=True)
 
 
 def dormant_client():
@@ -218,7 +221,10 @@ def observe():
             xdpyinfo >/dev/null
             gdbus call --session --dest org.freedesktop.DBus --object-path / \\
                 --method org.freedesktop.DBus.GetId >/dev/null
-        """, env=first).returncode == 0
+            "$1" shell -- xdpyinfo >/dev/null
+            if AGENT_DESKTOP_LEASE_ID=0:0 "$1" shell -- true; then exit 1; fi
+            if DBUS_SESSION_BUS_ADDRESS=unix:path=/stale "$1" shell -- true; then exit 1; fi
+        """, "nested", CLI, env=first).returncode == 0
         waiter = subprocess.Popen([CLI, "start", "--wait", "60"], env=second,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert select.select([waiter.stderr], [], [], 5)[0]
@@ -226,6 +232,16 @@ def observe():
         assert b"Waiting for a desktop slot" in notice and CANARY.encode() not in notice
         stamp = lease.stat().st_mtime_ns
         assert check("doctor", "--report")["redacted"]
+        # Refuse synthetic admission without evicting or extending the live desktop.
+        roots = DATA, STATE, HOME / "Downloads/owndesk"
+        before = [set(root.iterdir()) for root in roots]
+        full = invoke(CLI, "smoke", "--json")
+        assert full.returncode == 1 and not full.stderr and CANARY not in full.stdout
+        rejected = json.loads(full.stdout)
+        assert [(c["id"], c["status"]) for c in rejected["checks"]] == [
+            ("smoke.desktop", "fail"), ("smoke.cleanup", "ok")]
+        assert [set(root.iterdir()) for root in roots] == before and lease.stat().st_mtime_ns == stamp
+        print("PASS full-pool-smoke", flush=True)
         samples = []
         for remote in (False, True):
             start_usage = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -248,6 +264,7 @@ def observe():
         idle = RUN / ("agent-desktop-" + token("queued-canary")) / "lease"
         os.utime(idle, (1, 1))
         assert invoke(CLI, "_reap", "--only", token("queued-canary")).returncode == 0
+        assert invoke(CLI, "shell", "--", "true", env=second).returncode != 0
         assert not idle.exists() and not check("monitor", "--json")["desktops"]
         print("PASS queue-lease-idle", flush=True)
     finally:
@@ -263,8 +280,9 @@ def ssh_login():
     login = invoke("ssh", "-nT", HOST, 'exec python3 -IB "$HOME/src/tests/verify/unattended.py" inner', timeout=210)
     for line in login.stdout.splitlines():
         if line in {"Installation phase " + p for p in PHASES} or line in (
-                "PASS plain-ssh-scope", "PASS plain-ssh-unseeded-mcp") or line in {
-                "Failed check smoke." + s for s in ("desktop", "reserve", "cleanup", "mcp", "install")}:
+                "PASS plain-ssh-scope", "PASS plain-ssh-unseeded-mcp", "PASS ssh-doctor") or line in {
+                "Failed check smoke." + s for s in ("desktop", "reserve", "cleanup", "mcp", "install")} or line in {
+                "Failed check systemd." + s for s in ("user", "runtime", "units", "reaper")}:
             print(line, flush=True)
     if login.returncode:
         import re

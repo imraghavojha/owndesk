@@ -46,6 +46,13 @@ class Setup(unittest.TestCase):
                 self.assertNotIn("opencode.jsonc", output)
                 self.assertNotIn("claude mcp" if name == "codex" else "codex mcp", output)
 
+    def test_exclusive_client_choices(self):
+        for choices in (["--client", "none", "--client", "codex"], ["--client", "all"]):
+            result = subprocess.run([ROOT / "install.sh", "--prefix", self.prefix, "--dry-run", *choices],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(list(self.home.iterdir()))
+
     def test_pre_manifest_python_and_rust_releases(self):
         for name in ("3850c0f", "78da6b0", git("rev-parse", "--short", "HEAD").decode().strip()):
             path = self.prefix / name

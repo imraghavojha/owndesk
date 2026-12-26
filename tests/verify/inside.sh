@@ -140,6 +140,15 @@ case $1 in
         if [[ $1 == installed ]]; then
             prefix=$HOME/.local/lib/owndesk
             ./install.sh --client none --dry-run
+            # Selecting clients only checks availability. No provider account
+            # or local client settings are needed to test registration options.
+            mkdir "$HOME/mock-clients"
+            for client in codex claude opencode; do
+                printf '%s\n' '#!/bin/sh' "touch '$HOME/client-ran'" > "$HOME/mock-clients/$client"
+                chmod +x "$HOME/mock-clients/$client"
+            done
+            PATH="$HOME/mock-clients:$PATH" ./install.sh --dry-run --client codex --client claude --client opencode
+            [[ ! -e $HOME/client-ran ]]
             [[ ! -e $prefix ]]
             git worktree add --detach "$HOME/pre-upgrade" 78da6b070d661f483a5c88e9487ad74b8fea357c
             select_release "$HOME/pre-upgrade"
