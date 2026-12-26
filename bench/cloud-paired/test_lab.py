@@ -93,5 +93,42 @@ class Tests(unittest.TestCase):
         self.assertEqual(t.untrusted, 1)
 
 
+    def test_review_requires_outcome_and_click(self):
+        from review_site import Board
+        from urllib.parse import urlencode
+        board = Board(23, 4, 2)
+        board.get("review", "")
+        for step, index in [("ready", 0), ("input", 0), ("ready", 1)]:
+            board.accept(step, json.dumps(dict(row=index, trusted=True, focused=True,
+                                              value=board.skus[0])).encode(), "")
+        self.assertFalse(board.matches(0))
+        data = urlencode(board.fields(0)).encode()
+        self.assertEqual(board.accept("submit", data, "")[0], 200)
+        self.assertFalse(board.matches(0))
+        click = dict(row=0, trusted=True, focused=True, route=board.route(0))
+        board.accept("clicked", json.dumps(click).encode(), "")
+        self.assertTrue(board.matches(0))
+        self.assertEqual(board.accept("submit", data, "")[0], 422)
+        self.assertFalse(board.matches(0))
+
+    def test_review_visual_reader(self):
+        try:
+            from PIL import Image
+        except ModuleNotFoundError:
+            self.skipTest("visual reader needs Pillow on the test VM")
+        from review import locate
+        from review_site import accent, BUTTONS, BADGES
+        f = Image.new("RGB", (560, 400), "white")
+        f.paste("#" + accent(3), (10, 20, 233, 29))
+        f.paste("#" + BADGES["ship"], (10, 100, 130, 135))
+        f.paste("#" + BUTTONS["hold"], (10, 200, 210, 262))
+        self.assertIsNone(locate(f, 3))
+        f.paste("#" + BUTTONS["ship"], (224, 200, 424, 262))
+        self.assertIsNone(locate(f, 2))
+        self.assertEqual(locate(f, 3)["x"], 324)
+        f.paste("#" + BADGES["hold"], (10, 100, 130, 135))
+        self.assertEqual(locate(f, 3)["x"], 110)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -151,6 +151,9 @@ class Lab:
             if PLAN["suite"] in ("diagnostic", "forensics"):
                 from diagnostic import exercise
                 exercise(self)
+            elif PLAN["suite"] == "review":
+                from review import exercise
+                exercise(self)
             else:
                 self.play()
         finally:
