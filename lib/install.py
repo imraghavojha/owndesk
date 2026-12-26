@@ -79,7 +79,13 @@ def build(path, commit):
         raise
 
 
+def identity(path):
+    return tuple((s.st_dev, s.st_ino, s.st_ctime_ns)
+                 for s in (path.lstat(), (path / ".complete").lstat()))
+
+
 def verify_code(path, commit=None):
+    initial = identity(path)
     marker = path / ".complete"
     if commit is None and regular(marker) and marker.stat().st_size == 0:
         verify_legacy(path)
@@ -92,9 +98,14 @@ def verify_code(path, commit=None):
                     env=probe_env("owndesk-probe-" + uuid.uuid4().hex), timeout=15)
     if discovery.code:
         raise Unsafe("MCP initialization or single-tool discovery failed. Check the installed supervisor.")
+    if initial != identity(path):
+        raise Unsafe("Release was replaced while verifying. Retry from a clean checkout.")
+    return initial
 
 
 def replace_link(path, target):
+    if os.path.lexists(path) and not path.is_symlink():
+        raise Unsafe("A managed link was replaced by a file. Inspect it before retrying.")
     if target is None:
         path.unlink(missing_ok=True)
     else:
@@ -118,7 +129,7 @@ class Installation:
         self.units = config_home() / "systemd/user"
         self.paths = {self.units / name: name for name in UNITS}
         self.paths[self.units / "timers.target.wants" / TIMER] = TIMER
-        self.commit = self.target = None
+        self.commit = self.target = self.verified = None
         if self.action == "install":
             self.commit = git("rev-parse", "--verify", "HEAD^{commit}").decode().strip()
             short = git("rev-parse", "--short", self.commit).decode().strip()
@@ -160,7 +171,7 @@ class Installation:
 
     def verify_selection(self):
         current = selector(self.prefix, "current", required=True)
-        if not current or current != self.target:
+        if not current or current != self.target or identity(current) != self.verified:
             raise Unsafe("Wrong release selected.")
         if self.link:
             if (not all(path.is_symlink() and path.samefile(current / "systemd" / name)
@@ -246,7 +257,7 @@ class Installation:
                 if self.action == "install" and current and current != self.target:
                     verify_code(current)
                 if self.target and not build_needed:
-                    verify_code(self.target, self.commit)
+                    self.verified = verify_code(self.target, self.commit)
                 if self.action == "verify":
                     self.verify_selection()
                     print("Verified", self.target.name)
@@ -273,10 +284,12 @@ class Installation:
                 verify_code(initial[0])
             if self.target:
                 if self.commit and not os.path.lexists(self.target):
+                    if not build_needed:
+                        raise Unsafe("The prepared release disappeared. Retry to check build prerequisites.")
                     build(self.target, self.commit)
-                verify_code(self.target, self.commit)
+                self.verified = verify_code(self.target, self.commit)
             with allocation(self.runtime):
-                if self.inspect() != initial:
+                if self.inspect() != initial or (self.target and identity(self.target) != self.verified):
                     raise Unsafe("Installation changed during preparation. Retry.")
                 self.idle()
                 self.switch(*initial)

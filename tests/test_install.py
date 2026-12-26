@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
-from install import Installation, archive, git, verify_legacy
+from install import Installation, archive, git, replace_link, verify_legacy
 from releases import Unsafe, check_prefix
 from test_releases import fixture_release
 
@@ -112,6 +112,10 @@ class Setup(unittest.TestCase):
             with self.assertRaises(Unsafe):
                 app.inspect()
             self.assertEqual(path.read_text(), "private")
+            for target in (None, self.prefix / "current"):
+                with self.assertRaises(Unsafe):
+                    replace_link(path, target)
+                self.assertEqual(path.read_text(), "private")
             path.unlink()
 
 

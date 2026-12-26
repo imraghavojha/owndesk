@@ -371,7 +371,13 @@ if [[ ${!#} == agent-desktop-reaper.timer ]]; then
         show)
             if [[ -e $fixture/fail-verify ]]; then rm "$fixture/fail-verify"; exit 1; fi
             echo "$XDG_CONFIG_HOME/systemd/user/agent-desktop-reaper.timer"; exit 0 ;;
-        start) echo enable > "$fixture/timer"; exit 0 ;;
+        start)
+            if [[ -e $fixture/replace-marker ]]; then
+                rm "$fixture/replace-marker"
+                cp "$fixture/prefix/current/.complete" "$fixture/other-marker"
+                mv -f "$fixture/other-marker" "$fixture/prefix/current/.complete"
+            fi
+            echo enable > "$fixture/timer"; exit 0 ;;
         stop) echo disable > "$fixture/timer"; exit 0 ;;
     esac
 fi
@@ -456,6 +462,10 @@ rm -- "$fixture/start-during-build" "$fixture/queued"
 touch "$fixture/fail-verify"
 if "${installer[@]}" >/dev/null 2>&1; then exit 1; fi
 [[ $first -ef $prefix/current && ! -L $prefix/rollback && $(<"$fixture/timer") == enable ]]
+touch "$fixture/replace-marker"
+if "${installer[@]}" >/dev/null 2>&1; then exit 1; fi
+[[ ! -e $fixture/replace-marker && $first -ef $prefix/current && ! -L $prefix/rollback &&
+    $(<"$fixture/timer") == enable ]]
 second=$("${installer[@]}")
 [[ $first != "$second" && $second -ef $prefix/current && $first -ef $prefix/rollback ]]
 "${installer[@]}" --rollback --dry-run >/dev/null
