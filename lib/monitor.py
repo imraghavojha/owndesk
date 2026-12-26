@@ -60,10 +60,18 @@ def waiting(runtime, now):
 
 
 def failures(now):
-    # Select structured results at source. Do not fetch MESSAGE, command lines or unit names.
+    # Match indexed result fields first. Expanding a unit glob scans historical
+    # names and can exhaust the deadline before the first record on a busy host.
+    # Read only routing and result fields. Never return unit names or messages.
+    fields = ("UNIT_RESULT", "SERVICE_RESULT", "JOB_RESULT")
+    matches = []
+    for field in fields:
+        if matches:
+            matches.append("+")
+        matches.extend(f"{field}={reason}" for reason in FAILURES)
     result = run(["journalctl", "--user", "--no-pager", "--since=-1h", "--lines=100",
-                  "--user-unit=agent-desktop@*.service", "--user-unit=agent-desktop-reaper.service",
-                  "--output=json", "--output-fields=UNIT_RESULT,JOB_RESULT,SERVICE_RESULT"],
+                  "--output=json", "--output-fields=USER_UNIT,_SYSTEMD_USER_UNIT," + ",".join(fields),
+                  *matches],
                  env=manager_env(), timeout=2)
     if result.code:
         return None
@@ -71,7 +79,10 @@ def failures(now):
     for line in result.out.splitlines():
         try:
             event = json.loads(line)
-            reason = event.get("UNIT_RESULT") or event.get("SERVICE_RESULT") or event.get("JOB_RESULT")
+            unit = event.get("USER_UNIT", event.get("_SYSTEMD_USER_UNIT"))
+            if not isinstance(unit, str) or not (UNIT.fullmatch(unit) or unit == "agent-desktop-reaper.service"):
+                continue
+            reason = next((event.get(key) for key in fields if event.get(key) in FAILURES), None)
             stamp = number(event.get("__REALTIME_TIMESTAMP"))
             if stamp and reason in FAILURES:
                 rows.append({"result": reason, "age_s": age(now, stamp / 1e6)})

@@ -58,10 +58,17 @@ MemoryMax=1073741824""")
         def journal(cmd, **kwargs):
             self.assertEqual(cmd[0], "journalctl")
             self.assertNotIn("MESSAGE", " ".join(cmd))
+            self.assertIn("UNIT_RESULT=oom-kill", cmd)
             stamp = str(int(time.time() * 1e6))
-            return Result(0, "\n".join(json.dumps({"UNIT_RESULT": reason, "MESSAGE": SECRET,
-                                                   "__REALTIME_TIMESTAMP": stamp})
-                                       for reason in ("timeout", "oom-kill", SECRET)), SECRET)
+            events = [
+                {"USER_UNIT": f"agent-desktop@{TOKEN}.service", "UNIT_RESULT": "timeout"},
+                {"_SYSTEMD_USER_UNIT": "agent-desktop-reaper.service", "SERVICE_RESULT": "oom-kill"},
+                {"USER_UNIT": "other.service", "JOB_RESULT": "failed"},
+                {"USER_UNIT": ["other.service"], "UNIT_RESULT": "timeout"},
+                {"USER_UNIT": "agent-desktop-reaper.service", "UNIT_RESULT": SECRET},
+            ]
+            return Result(0, "\n".join(json.dumps(dict(event, MESSAGE=SECRET, __REALTIME_TIMESTAMP=stamp))
+                                      for event in events), SECRET)
 
         with patch.object(monitor, "ctl", side_effect=manager), patch.object(monitor, "run", side_effect=journal):
             return monitor.snapshot(self.runtime)
