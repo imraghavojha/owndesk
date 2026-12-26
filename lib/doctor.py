@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from host import (CLIENTS, DEFAULT_PREFIX, ROOT, TIMER, UNITS, Report, capacity, config_home,
                   ctl, preflight, run)
 from launch import delegated
-from releases import Unsafe, selector, verify
+from releases import Unsafe, check_layout, selector, verify
 
 
 def same_file(path, target):
@@ -30,8 +30,12 @@ def diagnose(prefix, clients):
     valid_release = legacy = False
     try:
         selected = selector(prefix, "current", required=True)
-        legacy = verify(selected, legacy=True) == 0
-        valid_release = not legacy
+        if (selected / ".complete").stat().st_size == 0 and not os.path.lexists(selected / "lib/releases.py"):
+            check_layout(selected, rust=(selected / "mcp/Cargo.toml").exists())
+            legacy = True
+        else:
+            verify(selected)
+            valid_release = True
     except (Unsafe, OSError, RecursionError):
         pass
     report.check("release.current", valid_release, (

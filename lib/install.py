@@ -1,10 +1,12 @@
 """Select an immutable per-user release. Keep package and client configuration changes explicit."""
 import argparse
 from contextlib import nullcontext
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -12,7 +14,7 @@ from collect import collect
 from host import (CLIENTS, DEFAULT_PREFIX, ROOT, RUNTIME, TIMER, UNITS, Report, config_home, ctl,
                   preflight, run)
 from register import print_register
-from releases import NAME, Unsafe, allocation, check_prefix, locked, seal, selector, verify
+from releases import NAME, Unsafe, allocation, check_layout, check_prefix, locked, regular, seal, selector, verify
 
 
 def git(*args):
@@ -21,13 +23,44 @@ def git(*args):
                           stderr=subprocess.DEVNULL, timeout=30, check=True).stdout
 
 
+def archive(commit):
+    return git("archive", "--format=tar", commit, "--", "AGENTS.md", "bin", "lib", "config", "mcp", "systemd")
+
+
+def verify_legacy(path):
+    # Older installers touched an empty marker. Verify the actual deployed
+    # sources against this checkout's history. GC never accepts that marker.
+    try:
+        commit = git("rev-parse", "--verify", path.name + "^{commit}").decode().strip()
+        if not commit.startswith(path.name):
+            raise Unsafe("Unexpected previous revision.")
+        with tarfile.open(fileobj=io.BytesIO(archive(commit))) as source:
+            names = source.getnames()
+            if "lib/releases.py" in names:
+                raise Unsafe("A managed release lost its completion record.")
+            check_layout(path, rust="mcp/Cargo.toml" in names)
+            for entry in source:
+                target = path / entry.name
+                if entry.isdir() and target.is_dir() and not target.is_symlink():
+                    continue
+                if not entry.isfile() or not regular(target):
+                    raise Unsafe("Incomplete previous release.")
+                expected = source.extractfile(entry).read()
+                if entry.name.startswith("systemd/") and entry.name.endswith(".service"):
+                    expected = expected.replace(b"%h/.local/lib/owndesk/current", os.fsencode(path.parent / "current"))
+                if target.stat().st_size != len(expected) or target.read_bytes() != expected:
+                    raise Unsafe("Previous release differs from committed sources.")
+    except (subprocess.SubprocessError, tarfile.TarError) as exc:
+        raise Unsafe("Use a full checkout containing the previous release to verify it.") from exc
+
+
 def build(path, commit):
     # The venv needs its final path. An interrupted or failed build has no valid
     # completion record. Only move a directory created by this invocation.
     path.mkdir(mode=0o700)
     created = path.lstat()
     try:
-        source = git("archive", "--format=tar", commit, "--", "AGENTS.md", "bin", "lib", "config", "mcp", "systemd")
+        source = archive(commit)
         subprocess.run(["tar", "-x", "-C", path], input=source, stderr=subprocess.DEVNULL,
                        timeout=30, check=True)
         for unit in (path / "systemd").glob("*.service"):
@@ -47,7 +80,11 @@ def build(path, commit):
 
 
 def verify_code(path, commit=None):
-    verify(path, legacy=commit is None, commit=commit)
+    marker = path / ".complete"
+    if commit is None and regular(marker) and marker.stat().st_size == 0:
+        verify_legacy(path)
+    else:
+        verify(path, commit=commit)
     if (run([path / "bin/agent-desktop", "--help"]).code or
             run([path / "mcp/.venv/bin/python", "-IB", "-c", "import tkinter, Xlib, PIL, playwright"]).code):
         raise Unsafe("Release CLI or runtime import check failed.")

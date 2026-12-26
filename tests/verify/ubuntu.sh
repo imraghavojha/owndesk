@@ -93,6 +93,9 @@ case ${1:-installed} in
     *) "${as_user[@]}" systemctl --user start verify.service || result=$? ;;
 esac
 "${as_user[@]}" cat "$home/verify.log"
+if [[ ${1:-installed} == installed && $result == 0 ]]; then
+    "$checkout/tests/verify/ssh.sh"
+fi
 if "${as_user[@]}" test -d "$home/results"; then
     mkdir -p "$checkout/reports"
     # Fixed allowlist. Nothing from the user journal, runtime, browser data or evidence directories.

@@ -35,7 +35,7 @@ esac
 select_release() {
     local source=$1 file timer
     # Enabling a timer records the resolved path of that release in timers.target.wants.
-    if systemctl --user is-active --quiet agent-desktop-reaper.timer; then
+    if [[ ${2:-} != keep-timer ]] && systemctl --user is-active --quiet agent-desktop-reaper.timer; then
         systemctl --user disable --now agent-desktop-reaper.timer
     fi
     (cd "$source" && ./install.sh)
@@ -134,7 +134,26 @@ case $1 in
             select_release "$HOME/original"
             run_check profiles prepare "$base"
         fi
-        select_release "$PWD"
+        if [[ $1 == installed ]]; then
+            prefix=$HOME/.local/lib/owndesk
+            ./install.sh --client none --dry-run
+            [[ ! -e $prefix ]]
+            git worktree add --detach "$HOME/pre-upgrade" 78da6b070d661f483a5c88e9487ad74b8fea357c
+            select_release "$HOME/pre-upgrade"
+            old=$release
+            select_release "$PWD" keep-timer
+            ./install.sh --verify
+            ./install.sh --rollback
+            [[ $prefix/current -ef $old && $prefix/rollback -ef $release ]]
+            ./install.sh --verify
+            ./install.sh --rollback
+            ./install.sh --client none
+            ./install.sh --verify
+            [[ $prefix/current -ef $release && $prefix/rollback -ef $old ]]
+            echo 'PASS installed upgrade with active reaper, rollback and repeat installation'
+        else
+            select_release "$PWD"
+        fi
         if [[ $1 == extended ]]; then
             python3 tests/verify/model.py --count 100000
             python3 tests/verify/model.py --cli --count 200 --mutations

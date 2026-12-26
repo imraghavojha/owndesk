@@ -69,6 +69,11 @@ class Releases(unittest.TestCase):
                 self.assertEqual(checks["release.current"]["status"], status)
                 self.assertIn("Skipped", checks["mcp.python"]["fix"])
                 probe.assert_not_called()
+            marker.write_text("")
+            (self.active / "lib/releases.py").touch()
+            report = doctor.diagnose(self.prefix, [])
+            self.assertEqual(next(r for r in report.checks if r["id"] == "release.current")["status"], "fail")
+            probe.assert_not_called()
 
     def test_preview_and_narrow_apply(self):
         pinned = self.release(4)
