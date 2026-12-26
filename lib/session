@@ -180,7 +180,10 @@ start_session() {
         # Unlike dbus-run-session, private_bus starts after DISPLAY and
         # XAUTHORITY are exported. Activation already has all three values.
         # Openbox has no dependency on the AT-SPI activation below.
-        openbox --sm-disable --config-file "$runtime/openbox-rc.xml" &
+        # The WM name can appear before Openbox processes map requests.
+        # The runtime path contains only our numeric UID and hex token.
+        openbox --sm-disable --config-file "$runtime/openbox-rc.xml" \
+            --startup "/usr/bin/touch $runtime/wm.ready" &
         session_pid=$!
     fi
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
@@ -207,7 +210,7 @@ start_session() {
         kill -0 "$apps_pid" 2>/dev/null || die "The application launcher exited before desktop readiness."
         if [[ -S $runtime/apps.sock && ( $session == xfce || -f $runtime/apps.ready ) ]]; then
             if [[ $session == openbox ]]; then
-                if LC_ALL=C wmctrl -m 2>/dev/null | grep -q '^Name: Openbox$'; then break; fi
+                if [[ -f $runtime/wm.ready ]] && LC_ALL=C wmctrl -m 2>/dev/null | grep -q '^Name: Openbox$'; then break; fi
             elif wmctrl -l -x 2>/dev/null |
                 awk '$3 == "xfce4-panel.Xfce4-panel" {panel=1}
                      $3 == "xfdesktop.Xfdesktop" {desktop=1}
@@ -235,8 +238,11 @@ unmount_document_portal() {
 
 # True while a browser process remains in this service's cgroup.
 chrome_running() {
-    local pid name procs
-    procs=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup)/cgroup.procs
+    local pid name procs line
+    procs=''
+    while IFS= read -r line; do
+        if [[ $line == 0::* ]]; then procs=/sys/fs/cgroup${line#0::}/cgroup.procs; break; fi
+    done < /proc/self/cgroup
     [[ -r $procs ]] || return 1
     while read -r pid; do
         IFS= read -r name 2>/dev/null < "/proc/$pid/comm" || continue

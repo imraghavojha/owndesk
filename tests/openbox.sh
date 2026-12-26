@@ -9,6 +9,8 @@ openbox_config
 HOME=$runtime XDG_CONFIG_HOME=$runtime/config XDG_RUNTIME_DIR=$runtime \
     xvfb-run -a dbus-run-session -- mcp/.venv/bin/python -IB - "$runtime/openbox-rc.xml" <<'PY'
 from contextlib import ExitStack
+from pathlib import Path
+import shlex
 import subprocess
 import sys
 import time
@@ -32,7 +34,14 @@ def wait_for(argv, expected, seconds):
 gui.PAUSE = .005
 focus = ["xdotool", "getactivewindow", "getwindowname"]
 with ExitStack() as stack:
-    start("openbox", "--sm-disable", "--config-file", sys.argv[1])
+    # wmctrl can see Openbox before it starts handling map requests.
+    ready = Path(sys.argv[1]).with_name("wm.ready")
+    start("openbox", "--sm-disable", "--config-file", sys.argv[1],
+          "--startup", shlex.join(["/usr/bin/touch", str(ready)]))
+    deadline = time.monotonic() + 6
+    while not ready.exists():
+        assert time.monotonic() < deadline, "Openbox did not complete startup"
+        time.sleep(.005)
     wait_for(["env", "LC_ALL=C", "wmctrl", "-m"], "Name: Openbox", 6)
     for name in ("target", "decoy"):
         start(sys.executable, "-IB", "-c",

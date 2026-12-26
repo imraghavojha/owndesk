@@ -31,7 +31,11 @@ class StartupTests(unittest.TestCase):
                 patch.object(worker.time, "sleep") as sleep, patch.object(worker, "send_keys") as send, \
                 patch.object(worker, "fast_session", True):
             focus = display.return_value.get_input_focus
-            focus.side_effect = [Mock(focus=i) for i in (12, 13, 13, 13)]
+            focus.return_value.focus.id = 41
+            focus.return_value.focus.query_tree.return_value.parent.id = 13
+            active = patch.object(worker, "desktop_clients", side_effect=[(None, None, i) for i in (12, 13, 13, 13)])
+            active.start()
+            self.addCleanup(active.stop)
             with self.assertRaisesRegex(RuntimeError, "Focus changed"):
                 worker.key("ctrl", "end")
             send.assert_not_called()
@@ -43,6 +47,17 @@ class StartupTests(unittest.TestCase):
             worker.type_text("hello")
             worker.key("ctrl", "s")
             self.assertEqual(sleep.call_count, 2)
+
+    def test_unrelated_input_target(self):
+        client = Mock()
+        root = client.screen.return_value.root
+        focus = client.get_input_focus.return_value
+        focus.focus.id = 35
+        focus.focus.query_tree.return_value.parent = root
+        self.assertFalse(worker.focus_belongs_to(client, 11))
+        self.assertTrue(worker.focus_belongs_to(client, 35))
+        focus.focus = 0
+        self.assertFalse(worker.focus_belongs_to(client, 35))
 
     def test_pause_for_pastes(self):
         hotkey = Mock()

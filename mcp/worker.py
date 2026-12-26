@@ -767,6 +767,20 @@ def paste_chord(names):
         ("ctrl", "v"), ("ctrl", "shift", "v"), ("shift", "insert"))
 
 
+def focus_belongs_to(client, target):
+    # GTK can transfer X input focus from a top-level window to a child
+    # after mapping it. Accept only the same foreground window or its tree.
+    focus = client.get_input_focus().focus
+    root = client.screen().root
+    for _ in range(32):
+        if not hasattr(focus, "id") or focus == root:
+            break
+        if focus.id == target:
+            return True
+        focus = focus.query_tree().parent
+    return False
+
+
 def settle_launch(shortcut):
     # A newly mapped editor can advertise its title before finishing
     # cursor restoration. The first navigation shortcut may be lost or
@@ -776,9 +790,9 @@ def settle_launch(shortcut):
         return
     if shortcut:
         client = desktop_x11()
-        target = client.get_input_focus().focus
+        target = desktop_clients(client)[2]
         time.sleep(.05)
-        if target != client.get_input_focus().focus:
+        if not target or desktop_clients(client)[2] != target or not focus_belongs_to(client, target):
             raise RuntimeError("Focus changed after launch. Check the active window before sending keys.")
     first_launch_input = False
 
