@@ -171,6 +171,8 @@ def preflight(report, prefix, *, build=False, clients=(), runtime=RUNTIME, link=
     py = run(["/usr/bin/python3", "-IB", "-c", "import dbus, gi; from gi.repository import Gio, GLib"])
     report.check("deps.accessibility", not py.code and Path("/usr/share/dbus-1/services/org.a11y.Bus.service").is_file(),
                  "Install python3-dbus, python3-gi, GLib introspection and at-spi2-core.")
+    atomic = run(["/usr/bin/python3", "-IB", "-c", "import ctypes; ctypes.CDLL('libatomic.so.1')"])
+    report.check("deps.libatomic", not atomic.code, "Install libatomic1 for the Playwright driver.")
     if build:
         programs(report, "build", "git tar cargo rustc cc python3")
         result = run(["rustc", "--version"])

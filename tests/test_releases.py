@@ -13,11 +13,13 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
 import collect
+import doctor
 import releases
 from host import UNITS
 
 
 def fixture_release(prefix, name):
+    prefix.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = prefix / name
     for rel in ("bin", "lib", "mcp/.venv/bin", "systemd"):
         (path / rel).mkdir(parents=True)
@@ -56,6 +58,17 @@ class Releases(unittest.TestCase):
         with releases.locked(self.prefix, shared=not apply):
             rows = collect.collect(self.prefix, self.runtime, apply=apply)
         return {row["release"]: row["reason"] for row in rows}
+
+    def test_doctor_distinguishes_legacy_layout_from_a_corrupt_manifest(self):
+        marker = self.active / ".complete"
+        with patch.object(doctor, "run") as probe, patch.object(doctor, "preflight"):
+            for content, status in [("", "warn"), ("{", "fail")]:
+                marker.write_text(content)
+                report = doctor.diagnose(self.prefix, [])
+                checks = {item["id"]: item for item in report.checks}
+                self.assertEqual(checks["release.current"]["status"], status)
+                self.assertIn("Skipped", checks["mcp.python"]["fix"])
+                probe.assert_not_called()
 
     def test_preview_and_narrow_apply(self):
         pinned = self.release(4)

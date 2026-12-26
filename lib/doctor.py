@@ -27,15 +27,17 @@ def diagnose(prefix, clients):
     report.check("pool.capacity", valid, "Set MAX_DESKTOPS to a number from 1 to 8.", detail=cap)
     current = prefix / "current"
     unit_dir = config_home() / "systemd/user"
-    valid_release = False
+    valid_release = legacy = False
     try:
         selected = selector(prefix, "current", required=True)
-        verify(selected)
-        valid_release = True
+        legacy = verify(selected, legacy=True) == 0
+        valid_release = not legacy
     except (Unsafe, OSError, RecursionError):
         pass
-    report.check("release.current", valid_release,
-                 "Verify the selected release manifest or install a fresh revision.")
+    report.check("release.current", valid_release, (
+        "No manifest. Layout only checked. Install a new revision to enable integrity checks."
+        if legacy else "Verify the selected release manifest or install a fresh revision."
+    ), optional=legacy)
     report.check("systemd.units", all(same_file(unit_dir / unit, current / "systemd" / unit)
                                       for unit in UNITS), "Repair the managed unit links with install.sh.")
     active = ctl("is-active", TIMER)
@@ -49,8 +51,10 @@ def diagnose(prefix, clients):
     # No worker import, display connection, browser or conversation.
     imports = valid_release and run([selected / "mcp/.venv/bin/python", "-IB", "-c",
                                      "import tkinter, PIL, Xlib, playwright"]).code == 0
-    report.check("mcp.python", imports and (mcp / ".venv/.runtime-ready").is_file(),
-                 "Rebuild the Python environment with matching Tk and pinned packages.")
+    report.check("mcp.python", imports and (mcp / ".venv/.runtime-ready").is_file(), (
+        "Rebuild the Python environment with matching Tk and pinned packages." if valid_release
+        else "Skipped Python imports because the installed files could not be verified."
+    ), optional=not valid_release)
     return report
 
 
