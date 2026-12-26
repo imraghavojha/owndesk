@@ -54,8 +54,10 @@ def regrade(row):
             if "copies" in row["site"]:
                 verify(row["site"]["copies"] == [dict(trusted=True, focused=True, full=True)], "selection")
         else:
-            field = {"return": "start", "visit": "resume" if row["site"]["remembered"] else "identify"}
-            verify(field.get(task, "form") in row["site"]["first"], "missing first event")
+            field = "start" if task == "return" else "form"
+            if task == "visit":
+                field = "resume" if row["site"]["remembered"] else "identify"
+            verify(field in row["site"]["first"], "missing first event")
     if not row["ok"]:
         return
     calls = row["calls"]
