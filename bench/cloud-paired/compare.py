@@ -5,6 +5,7 @@ import json
 from math import ceil
 from pathlib import Path
 import sys
+from statistics import mean, median
 
 from site_fixture import Ticket, digest
 
@@ -124,19 +125,58 @@ def metrics(batches, trials):
                 cpu=round(sum(b["cpu"]["usage_usec"] for b in batches)/1e6/count, 3) if count else None)
 
 
+def matched(batches, pairs):
+    a, b = (pairs[arm] for arm in ARMS)
+    mutual = a.keys() & b.keys()
+    deltas = [a[k] - b[k] for k in mutual]
+    # A fast successful job can be in a batch that has a long timeout
+    # elsewhere. Compare batch rates only on the exact same intact batches.
+    x, y = (batches[arm] for arm in ARMS)
+    clean = x.keys() & y.keys()
+    rates = {}
+    for arm in ARMS:
+        intact = batches[arm]
+        correct = sum(intact[k]["total"] for k in clean)
+        wall = sum(intact[k]["wall_ms"] for k in clean)
+        rates[arm] = round(3600000 * correct / wall) if wall else None
+    return dict(mutual=len(deltas), faster=sum(t < 0 for t in deltas), ties=deltas.count(0),
+                delta_ms=round(median(deltas)) if deltas else None, clean_batches=len(clean), clean_rates=rates)
+
+
+def phase_gaps(trials):
+    """Mean paired differences in disjoint intervals, in milliseconds."""
+    a, b = (trials[arm] for arm in ARMS)
+    mutual = a.keys() & b.keys()
+    if not mutual:
+        return None
+
+    def phases(r):
+        return dict(admission=r["finish_ms"] - r["elapsed_ms"], screen=r["screen_ms"],
+                    app=r["ready_ms"] - r["screen_ms"], input=r["input_ms"] - r["ready_ms"],
+                    rest=r["elapsed_ms"] - r["input_ms"], total=r["finish_ms"])
+
+    differences = []
+    for key in mutual:
+        left, right = phases(a[key]), phases(b[key])
+        differences.append({name: left[name] - right[name] for name in left})
+    return {name: round(mean(d[name] for d in differences), 1) for name in differences[0]}
+
+
 def report(rows):
     for name, tasks, width in [("mix", PRIMARY, None), *(("width"+str(n), PRIMARY, n) for n in (1, 2, 4)),
                                *((t, [t], None) for t in ALL)]:
-        pairs = {}
+        pairs, intact, passed = {}, {}, {}
         for arm in ARMS:
             cell = [r for r in rows if r["arm"] == arm and r.get("task") in tasks
                     and (not width or r["n"] == width)]
             trials = [r for r in cell if r["event"] == "trial"]
             batches = [r for r in cell if r["event"] == "batch"]
-            pairs[arm] = {(r["seed"], r["task"], r["n"], r["i"]): r["finish_ms"] for r in trials if r["ok"]}
+            intact[arm] = {(r["seed"], r["task"], r["n"]): r for r in batches if r["passed"] == r["total"]}
+            passed[arm] = {(r["seed"], r["task"], r["n"], r["i"]): r for r in trials if r["ok"]}
+            pairs[arm] = {k: r["finish_ms"] for k, r in passed[arm].items()}
             yield dict(group=name, arm=arm, **metrics(batches, trials))
-        mutual = pairs["box"].keys() & pairs["t3"].keys()
-        yield dict(group=name, mutual=len(mutual), faster=sum(pairs["box"][k] < pairs["t3"][k] for k in mutual))
+        yield dict(group=name, **matched(intact, pairs),
+                   mean_gap_ms=phase_gaps(passed) if name != "idle" else None)
 
 
 if __name__ == "__main__":

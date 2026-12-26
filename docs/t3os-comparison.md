@@ -1,16 +1,18 @@
 # OwnDesk and T3OS on a two-core laptop
 
+**[The deployed upgrade and the latest paired VM results](t3os-speed.md)** supersede the speed and deployment notes here. This page records earlier experiments and the feature comparison.
+
 25–26 December 2026, Chicago time · [OwnDesk baseline 78da6b0](https://github.com/imraghavojha/owndesk/tree/78da6b070d661f483a5c88e9487ad74b8fea357c) · owndesk-xps 8aeb59e · [T3OS alpha 0.0.6](https://github.com/pingdotgg/t3os/releases/tag/v0.0.6) ([808d723](https://github.com/pingdotgg/t3os/tree/808d72338a3f6459b57f8f6be5b9ac6f38ce233f))
 
 **The relevant outcome is correct unattended work per hour.** Both stacks provide private desktops. Source inspection establishes which mechanisms exist. It cannot rank production reliability, throughput or cost per successful task. Saved session support has synthetic checks only. The owner has never used it in production. Takeover has no weight in this evaluation. Hardware-specific policies belong to the XPS comparison.
 
 The two projects overlap at the desktop. Above it, [T3OS](https://github.com/pingdotgg/t3os/blob/v0.0.6/README.md) provisions a dedicated Ubuntu 26.04 Server PC from a USB installer that erases the target. [OwnDesk](../README.md) installs per user on an existing Ubuntu 24.04-class system. The separate **owndesk-xps** project supplies machine policy, jobs and deployment. The local mode named `t3os` belongs to that project. T3 Code can orchestrate both systems.
 
-## Did the changes make OwnDesk faster?
+## Earlier measurements with the 40 ms Openbox candidate
 
-**For the final mixed workload, the Openbox candidate completed more correct jobs per hour. T3OS usually finished an individual successful job sooner.** These are scripted MCP replays on disposable Ubuntu 24.04 GitHub Actions VMs, with no model or remote viewer in the timing loop. The Codex cloud sessions developed and ran the tests. The VMs exercised the desktop components, not the USB installer or the entire OS. Rates apply only to the measured task mix, concurrency and deadlines.
+**For this earlier mixed workload, the Openbox candidate completed more correct jobs per hour. T3OS usually finished an individual successful job sooner.** These are scripted MCP replays on disposable Ubuntu 24.04 GitHub Actions VMs, with no model or remote viewer in the timing loop. The Codex cloud sessions developed and ran the tests. The VMs exercised the desktop components, not the USB installer or the entire OS. Rates apply only to the measured task mix, concurrency and deadlines.
 
-### Final six-VM comparison
+### Earlier three-way comparison on six VMs
 
 Each VM ran the same six workflows on three stacks in one of the six possible orders. Each workflow had one, two and four simultaneous submissions, yielding 42 jobs per VM per stack. The [candidate](https://github.com/imraghavojha/owndesk/commit/aa977b449ae7e1b24a9d75cc0617f19539c967a8) combines a 40 ms PyAutoGUI pause with [opt-in Openbox](xps.md#try-an-agent-desktop-with-openbox) and noninteractive window switching. The [archived results](https://github.com/imraghavojha/owndesk/tree/fcc42e4bf782fd68010edfa335532d18654d9838/bench/cloud-paired/results/51908779387) and [raw records](https://github.com/imraghavojha/owndesk/tree/fcc42e4bf782fd68010edfa335532d18654d9838/bench/cloud-paired/raw/51908779387) preserve every arm. A failure on any arm makes its [workflow job](https://github.com/imraghavojha/owndesk/actions/runs/51908779387) red.
 

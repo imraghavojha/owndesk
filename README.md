@@ -25,7 +25,7 @@ view()                      # a screenshot, when text is not enough
 agent thread → python tool → private desktop → verified app or file result
 ```
 
-For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `pyautogui` for custom timing or mouse actions. Openbox uses a shorter pause and keeps extra time for clipboard transfers and animated controls.
+For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `pyautogui` for custom timing or mouse actions. Openbox uses a shorter pause and keeps extra time for clipboard transfers and animated controls. If the first shortcut after launch reports a focus change, inspect the new window before trying again.
 
 Use `browser()` for the regular Chrome profile. For a disposable task, `browser(temporary=True)` or `launch("chrome-temp", url, wait=0)` starts a separate blank profile in the desktop runtime directory. It skips saved sign-ins, persists across calls on that desktop, and disappears when the desktop stops. Downloaded files remain in the desktop’s downloads folder. See the [storage limits](docs/operations.md#temporary-browser-profiles).
 
@@ -71,7 +71,7 @@ Monitor and doctor leave leases alone. Smoke creates a disposable, unseeded desk
 
 See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [first-round results](docs/results.md) and [experiment log](docs/experiments.md) cover earlier desktop resource use and latency. The [candidate review record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) accompanies the tested source after verification.
 
-See the [T3OS comparison](docs/t3os-comparison.md) for measured task outcomes and [Openbox instructions](docs/xps.md#try-an-agent-desktop-with-openbox) for the experimental lightweight session.
+See [measured XPS and T3OS results](docs/t3os-speed.md), the [feature comparison](docs/t3os-comparison.md) and [Openbox instructions](docs/xps.md#try-an-agent-desktop-with-openbox) for the experimental lightweight session.
 
 ## Compare models
 
