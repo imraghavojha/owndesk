@@ -71,7 +71,7 @@ apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- 
 "${apt[@]}" update -qq
 "${apt[@]}" install -y -qq --no-install-recommends \
     cargo rustc libatomic1 dbus-user-session dbus-daemon dbus-x11 libglib2.0-bin at-spi2-core \
-    xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar dconf-cli \
+    libxres1 xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings thunar dconf-cli \
     tigervnc-standalone-server tigervnc-tools xauth xclip x11-xserver-utils scrot \
     xdotool wmctrl x11-utils imagemagick mousepad iproute2 fonts-noto-cjk fonts-noto-color-emoji \
     python3-venv python3-pip python3-tk python3-dbus python3-gi gir1.2-gtk-3.0 gir1.2-atspi-2.0 \
@@ -79,7 +79,7 @@ apt=(sudo apt-get -o "Dir::Etc::sourcelist=$sources" -o Dir::Etc::sourceparts=- 
     fonts-liberation2 fonts-dejavu-core fonts-dejavu-mono
 [[ $(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1) == "$digest" ]]
 dpkg-query -W -f='${Package}=${Version}\n' systemd python3 tigervnc-standalone-server openbox tint2 \
-    xfce4-session xfwm4 xdotool google-chrome-stable mousepad | jq -Rsc '{event:"versions",packages:split("\n")[:-1]}' | tee -a reports/host.jsonl
+    libxres1 xfce4-session xfwm4 xdotool google-chrome-stable mousepad | jq -Rsc '{event:"versions",packages:split("\n")[:-1]}' | tee -a reports/host.jsonl
 
 # Only the paths the official space daemon, panel and Chrome wrapper reference
 # lexically. Do not replace an existing installation.

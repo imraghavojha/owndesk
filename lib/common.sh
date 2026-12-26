@@ -105,13 +105,28 @@ desktop_stopping() {
     [[ $name == "$unit" && $type == stop ]]
 }
 
+# Sleep on an empty, private pipe with both ends open. Bash handles the
+# timeout without launching a process for every tick. These checks only
+# wake the systemd query and never establish readiness or retirement.
+wait_runtime() {
+    local phase=$1 tick timer
+    exec {timer}<> <(:)
+    for ((tick=0; tick<50; tick++)); do
+        if [[ $phase == start && -s $runtime/display ]]; then break; fi
+        if [[ ! -d $runtime && ( $phase == stop || $tick -ge 3 ) ]]; then break; fi
+        read -r -t .005 -u "$timer" || :
+    done
+    exec {timer}>&-
+}
+
 stop_desktop() {
-    local invocation properties tick
-    invocation=$(userctl show -p InvocationID --value "$unit")
+    local invocation=${1:-} properties
+    if [[ -z $invocation ]]; then invocation=$(userctl show -p InvocationID --value "$unit"); fi
     userctl stop --no-block "$unit"
     # live_desktops counts the unit until systemd finishes deactivation.
     unlock_desktops
     while :; do
+        wait_runtime stop
         properties=$(userctl show -p ActiveState -p Job -p InvocationID "$unit")
         case $'\n'$properties$'\n' in
             *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;;
@@ -119,24 +134,12 @@ stop_desktop() {
             *) return 0 ;; # Another caller has already started a new desktop.
         esac
         [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] || die "Could not stop $unit."
-        # RuntimeDirectory goes away at the end of a stop. Use its removal
-        # to wake the manager check early. Another invocation may have started.
-        for ((tick=0; tick<20; tick++)); do
-            sleep 0.01
-            [[ ! -d $runtime ]] && break
-        done
     done
 }
 
 live_desktop_units() {
     userctl list-units 'agent-desktop@*.service' --type=service \
         --state=active,activating,reloading,deactivating --plain --no-legend --no-pager | awk '{print $1}'
-}
-
-# Read jobs first so a start that becomes active between the two reads still counts.
-occupied_desktop_units() {
-    userctl list-jobs --plain --no-legend 'agent-desktop@*.service' | awk '$3 == "start" {print $2}' || return
-    live_desktop_units
 }
 
 desktop_tokens() {
@@ -148,7 +151,24 @@ live_desktops() {
 }
 
 occupied_desktops() {
-    occupied_desktop_units | desktop_tokens | sort -u
+    # Read jobs first so a start transitioning to active still counts. Match
+    # the exact template, and count a queued and a live instance only once.
+    local jobs units line name kind
+    local -A seen=()
+    jobs=$(userctl list-jobs --plain --no-legend 'agent-desktop@*.service') || return
+    units=$(userctl list-units 'agent-desktop@*.service' --type=service \
+        --state=active,activating,reloading,deactivating --plain --no-legend --no-pager) || return
+    while read -r _ name kind _; do
+        if [[ $kind == start && $name =~ ^agent-desktop@([a-f0-9]{12})\.service$ ]]; then
+            seen[${BASH_REMATCH[1]}]=1
+        fi
+    done <<< "$jobs"
+    while read -r line _; do
+        if [[ $line =~ ^agent-desktop@([a-f0-9]{12})\.service$ ]]; then
+            seen[${BASH_REMATCH[1]}]=1
+        fi
+    done <<< "$units"
+    if (( ${#seen[@]} )); then printf '%s\n' "${!seen[@]}"; fi
 }
 
 desktop_name() {
@@ -164,7 +184,7 @@ set_desktop_env() {
     unset "${desktop_unset[@]}"
     # Use the running session's choice even if the service override has changed.
     if [[ -e $runtime/openbox ]]; then
-        export XDG_MENU_PREFIX= XDG_CURRENT_DESKTOP=Openbox XDG_SESSION_DESKTOP=openbox DESKTOP_SESSION=openbox
+        export XDG_MENU_PREFIX='' XDG_CURRENT_DESKTOP=Openbox XDG_SESSION_DESKTOP=openbox DESKTOP_SESSION=openbox
     else
         export XDG_MENU_PREFIX=xfce- XDG_CURRENT_DESKTOP=XFCE XDG_SESSION_DESKTOP=xfce DESKTOP_SESSION=xfce
     fi

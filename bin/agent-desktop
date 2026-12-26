@@ -134,7 +134,7 @@ login_session() {
     unset AGENT_DESKTOP_TOKEN DISPLAY XAUTHORITY
     lock_input || die 'Could not lock desktop input.'
     lock_desktops
-    stop_desktop
+    stop_desktop ''
     printf 'Saved. New desktops start with these sign-ins.\n'
 }
 
@@ -271,22 +271,17 @@ start_desktop() {
         printf '%s\n' "$thread_id" > "$state/thread-id"
     fi
     if ! "$slot_active"; then
-        local properties tick failure="Could not start the desktop. See journalctl --user -u $unit."
+        local properties failure="Could not start the desktop. See journalctl --user -u $unit."
         require_profile_path
         userctl start --no-block "$unit" || die "$failure"
         unlock_desktops
         while :; do
+            wait_runtime start
             properties=$(userctl show -p ActiveState -p Job "$unit") || die "$failure"
             case $'\n'$properties$'\n' in
                 *$'\nActiveState=active\n'*) break ;;
                 *$'\nJob=\n'*) die "$failure" ;;
             esac
-            # The service publishes display just before READY. Use it only to
-            # wake the next manager query, never as proof that startup worked.
-            for ((tick=0; tick<30; tick++)); do
-                sleep 0.01
-                [[ -s $runtime/display || ! -d $runtime ]] && break
-            done
         done
         lock_desktops
         if ! read_slot || ! "$slot_active"; then die "$failure"; fi
@@ -488,7 +483,7 @@ esac
 
 if [[ $verb == stop ]]; then
     lock_desktops
-    properties=$(userctl show -p ActiveState -p Job "$unit") || die 'Cannot query the systemd user manager.'
+    properties=$(userctl show -p ActiveState -p Job -p InvocationID "$unit") || die 'Cannot query the systemd user manager.'
     if [[ $'\n'$properties$'\n' == *$'\nJob=\n'* &&
           $properties =~ ActiveState=(inactive|failed) ]]; then
         unlock_desktops
@@ -496,7 +491,9 @@ if [[ $verb == stop ]]; then
         [[ -f $state/thread-id && $(<"$state/thread-id") == "$thread_id" ]] ||
             die "Desktop token collision or missing ID map for $token"
         [[ ! -f $runtime/lease ]] || touch -- "$runtime/lease"
-        stop_desktop
+        invocation=${properties#*InvocationID=}
+        if [[ $invocation == "$properties" ]]; then invocation=''; fi
+        stop_desktop "${invocation%%$'\n'*}"
     fi
     printf 'Stopped %s (%s).\n' "$thread_id" "$token"
     exit 0

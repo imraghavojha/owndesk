@@ -210,6 +210,51 @@ def launch_command(app, arguments):
     return [app, *arguments]
 
 
+def x_client_pid(xid):
+    """Resolve PID-less windows (including Tk) through local X-Resource 1.2."""
+    import ctypes as c
+
+    class Spec(c.Structure):
+        _fields_ = [("client", c.c_ulong), ("mask", c.c_uint)]
+
+    class Value(c.Structure):
+        _fields_ = [("spec", Spec), ("length", c.c_long), ("data", c.c_void_p)]
+
+    def bind(fn, result, *args):
+        fn.argtypes, fn.restype = args, result
+        return fn
+
+    try:
+        x = c.CDLL("libX11.so.6")
+        res = c.CDLL("libXRes.so.1")
+        version = bind(res.XResQueryVersion, c.c_int, c.c_void_p, c.POINTER(c.c_int), c.POINTER(c.c_int))
+        query = bind(res.XResQueryClientIds, c.c_int, c.c_void_p, c.c_long, c.POINTER(Spec),
+                     c.POINTER(c.c_long), c.POINTER(c.POINTER(Value)))
+        get_pid = bind(res.XResGetClientPid, c.c_int, c.POINTER(Value))
+        destroy = bind(res.XResClientIdsDestroy, None, c.c_long, c.POINTER(Value))
+    except (OSError, AttributeError):
+        return 0
+    connection = bind(x.XOpenDisplay, c.c_void_p, c.c_char_p)(None)
+    if not connection:
+        return 0
+    try:
+        major, minor = c.c_int(), c.c_int()
+        if not version(connection, c.byref(major), c.byref(minor)) or (major.value, minor.value) < (1, 2):
+            return 0
+        count, results = c.c_long(), c.POINTER(Value)()
+        spec = Spec(int(xid, 16), 2)  # XRES_CLIENT_ID_PID_MASK
+        query(connection, 1, c.byref(spec), c.byref(count), c.byref(results))
+        if results:
+            try:
+                if count.value == 1:
+                    return max(0, get_pid(results))
+            finally:
+                destroy(count, results)
+        return 0
+    finally:
+        bind(x.XCloseDisplay, c.c_int, c.c_void_p)(connection)
+
+
 def app_windows():
     try:
         rows = subprocess.check_output(["wmctrl", "-lp", "-x"], text=True, errors="replace", timeout=2)
@@ -261,7 +306,8 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
     previous = None
     while time.monotonic() < deadline:
         rows = [row for row in app_windows() if not new_only or row[0] not in before]
-        candidates = [row for row in rows if row[2].isdigit() and launched_process(int(row[2]), pid)]
+        candidates = [row for row in rows if row[2].isdigit() and
+                      launched_process(int(row[2]) or x_client_pid(row[0]), pid)]
         if not candidates and launcher_exited(pid):
             # Look up desktop metadata only for the class fallback. A live
             # launcher cannot claim an unrelated window of the same class.

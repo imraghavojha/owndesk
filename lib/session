@@ -258,11 +258,17 @@ stop_session() {
     # its window has gone. Signalling the cgroup before then can end its network
     # process ahead of the write. An app that asks about unsaved work keeps its
     # window and is stopped anyway.
-    # Recheck promptly during the first quarter second of profile flush.
-    # Keep the full grace for slow clients (5 x 50 ms plus 29 x 200 ms).
-    for ((attempt=0; attempt<34; attempt++)); do
+    # Most editors close within one frame. Check promptly, retaining
+    # the complete 6.05 s grace for slow clients and Chrome profile flush.
+    for ((attempt=0; attempt<36; attempt++)); do
         if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
-        if (( attempt < 5 )); then sleep 0.05; else sleep 0.2; fi
+        case $attempt in
+            0) sleep .005 ;;
+            1) sleep .015 ;;
+            2) sleep .03 ;;
+            3|4|5|6) sleep .05 ;;
+            *) sleep .2 ;;
+        esac
     done
     if [[ ! -e $runtime/openbox ]]; then
         # Let the panel finish its X11 and D-Bus work before those servers stop.
@@ -330,7 +336,7 @@ reap_desktop() (
     else
         log "Stopping idle desktop $(desktop_name "$token") ($token)."
     fi
-    stop_desktop
+    stop_desktop ''
 )
 
 # Free one slot for CALLER from a desktop no agent session is using. Call
