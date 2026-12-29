@@ -1,15 +1,31 @@
 """Simultaneous cold compiler-cache misses. Preserve independent workspaces and tests."""
 from concurrent.futures import ThreadPoolExecutor
-import hashlib, json, os, re, shutil, sys, tempfile, time
+import hashlib, json, os, re, shutil, sys, tempfile, time, threading
 from pathlib import Path
 from build import cpu, run, stats
 
 project=sys.argv[1]
-assert project in ("zlib","fmt")
+assert project in ("zlib","fmt","pugixml")
 src=Path(project+"-new").resolve()
 workers=len(os.sched_getaffinity(0))
 assert workers>=2
-modes=("plain","queue","cache","queue-cache")
+stagger = len(sys.argv)>2 and sys.argv[2]=="stagger"
+modes=("plain","cache","prime-cache","file-cache") if stagger else ("plain","queue","cache","queue-cache")
+
+# This lock only controls scheduling. ccache does all of its normal input checks.
+launcher = """#!/bin/sh
+set -eu
+for arg do
+  case "$arg" in
+    *.c|*.cc|*.cpp)
+      if test -f "$arg"; then
+        sum=$(cksum < "$arg")
+        exec flock "$LOCK_DIR/${sum%% *}" ccache "$@"
+      fi ;;
+  esac
+done
+exec ccache "$@"
+"""
 
 
 def prepare(path,i):
@@ -19,6 +35,9 @@ def prepare(path,i):
         old="#define BUFLEN      16384"
         assert p.read_text().count(old)==1
         p.write_text(p.read_text().replace(old,f"#define BUFLEN      {8192<<i}"))
+    elif project=="pugixml":
+        with (path/"tests/test_parse.cpp").open("a") as f:
+            f.write('\nTEST(workspace_%d) { xml_document d; CHECK(d.load_string(PUGIXML_TEXT("<v%d/>"))); }\n'%(i,i))
     else:
         with (path/"test/format-test.cc").open("a") as f:
             f.write('\nTEST(workspace, sample_%d) { EXPECT_EQ(fmt::format("{}", %d), "%d"); }\n'%(i,i,i))
@@ -34,6 +53,11 @@ def check(path,i,env):
         data=run(path,env,binary,"-c",data=raw)
         assert run(path,env,"gzip","-dc",data=data)==raw
         assert run(path,env,binary,"-d",data=data)==raw
+    elif project=="pugixml":
+        binary=path/"build/pugixml-check"
+        tests=run(path,env,binary)
+        assert b"Success: 965 tests passed." in tests
+        passed=965
     else:
         binary=path/"build/bin/format-test"
         tests=run(path,env,binary,"--gtest_color=no")
@@ -52,22 +76,42 @@ def batch(base,mode):
     if cached:
         cache.mkdir()
         env["CCACHE_DIR"]=str(cache)
+    ready = threading.Event()
+    leader = mode=="prime-cache"
+    tool="ccache"
+    if mode=="file-cache":
+        locks=base/"locks"
+        locks.mkdir()
+        env["LOCK_DIR"]=str(locks)
+        shim=locks/"compile"
+        shim.write_text(launcher)
+        shim.chmod(0o755)
+        tool=str(shim)
     trees=[base/f"client{i}" for i in range(4)]
     for i,path in enumerate(trees):
         prepare(path,i)
     def work(i):
         path=trees[i]
         options=env.copy()
+        nj=workers if leader and i==0 else jobs
         build=["flock",base] if queued else []
         if project=="zlib":
             run(path,options,"./configure")
-            build+=["make",f"-j{jobs}","CC=ccache gcc" if cached else "CC=gcc"]
+            build+=["make",f"-j{nj}",f"CC={tool} gcc" if cached else "CC=gcc"]
         else:
             if cached:
-                options.update(CCACHE_BASEDIR=str(path),CMAKE_CXX_COMPILER_LAUNCHER="ccache")
-            run(path,options,"cmake","-S",".","-B","build","-G","Ninja","-DCMAKE_BUILD_TYPE=Release")
-            build+=["cmake","--build","build",f"-j{jobs}","--target","format-test"]
-        run(path,options,*build)
+                options.update(CCACHE_BASEDIR=str(path),CMAKE_CXX_COMPILER_LAUNCHER=tool)
+            config=["-DPUGIXML_BUILD_TESTS=ON"] if project=="pugixml" else []
+            target="pugixml-check" if project=="pugixml" else "format-test"
+            run(path,options,"cmake","-S",".","-B","build","-G","Ninja","-DCMAKE_BUILD_TYPE=Release",*config)
+            build+=["cmake","--build","build",f"-j{nj}","--target",target]
+        if leader and i>0:
+            assert ready.wait(300)
+        try:
+            run(path,options,*build)
+        finally:
+            if leader and i==0:
+                ready.set()
         passed,digest=check(path,i,options)
         return dict(passed=passed,binary=digest,done_s=round(time.perf_counter()-start,4))
     start_cpu=cpu()
@@ -79,6 +123,7 @@ def batch(base,mode):
     hits,misses=stats(base,env) if cached else (0,0)
     disk=int(run(base,env,"du","-s","-B1",base).split()[0])
     cache_bytes=int(run(base,env,"du","-s","-B1",cache).split()[0]) if cached else 0
+    if mode=="file-cache":shutil.rmtree(locks)
     if cached:shutil.rmtree(cache)
     for path in trees:shutil.rmtree(path)
     assert len({r["binary"] for r in results})==4
@@ -96,6 +141,6 @@ with tempfile.TemporaryDirectory() as tmp:
             for i,r in enumerate(row["results"]):
                 assert r["passed"]==counts.setdefault(i,r["passed"])
                 # The two relative-path fmt builds have a different __FILE__ from the absolute-path pair.
-                group="relative" if project=="fmt" and "cache" in key else "absolute"
+                group="relative" if project!="zlib" and "cache" in key else "absolute"
                 assert r["binary"]==hashes.setdefault((group,i),r["binary"])
             print(json.dumps(dict(trial=trial,**row)),flush=True)

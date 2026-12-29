@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger]
         default: server
         required: true
       verification:
@@ -552,12 +552,12 @@ jobs:
           retention-days: 14
 
   compilers:
-    if: inputs.suite == 'compilers' || inputs.suite == 'reuse'
+    if: inputs.suite == 'compilers' || inputs.suite == 'reuse' || inputs.suite == 'stagger'
     strategy:
       fail-fast: false
       matrix:
         os: ['ubuntu-24.04', 'ubuntu-26.04']
-        project: ${{ inputs.suite == 'reuse' && fromJSON('["zlib","fmt"]') || fromJSON('["build"]') }}
+        project: ${{ inputs.suite == 'stagger' && fromJSON('["zlib","fmt","pugixml"]') || inputs.suite == 'reuse' && fromJSON('["zlib","fmt"]') || fromJSON('["build"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 85
     steps:
@@ -588,9 +588,17 @@ jobs:
           ref: 40626af88bd7df9a5fb80be7b25ac85b122d6c21
           path: fmt-new
           persist-credentials: false
+      - uses: actions/checkout@v6
+        if: matrix.project == 'pugixml'
+        with:
+          repository: zeux/pugixml
+          ref: db78afc2b7d8f043b4bc6b185635d949ea2ed2a8
+          path: pugixml-new
+          persist-credentials: false
       - name: Compare clean, repeated and changed builds in fresh directories
         env:
           PROJECT: ${{ matrix.project }}
+          SUITE: ${{ inputs.suite }}
         shell: bash
         run: |
           set -euo pipefail
@@ -604,9 +612,10 @@ jobs:
             nproc
             for cmd in gcc g++ ccache cmake ninja python3; do /usr/bin/"$cmd" --version | head -1; done
             for tree in fmt-old fmt-new zlib-old zlib-new; do git -C "$tree" rev-parse HEAD; done
+            if [[ $PROJECT == pugixml ]]; then git -C pugixml-new rev-parse HEAD; fi
           } | tee reports/host.txt
           command=(dependencies/build.py)
-          if [[ $PROJECT != build ]]; then command=(dependencies/reuse.py "$PROJECT"); fi
+          if [[ $PROJECT != build ]]; then command=(dependencies/reuse.py "$PROJECT" "$SUITE"); fi
           sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             --working-directory="$PWD" -p PrivateNetwork=yes -- /usr/bin/python3 -B "${command[@]}" | tee reports/build.jsonl
           if [[ $PROJECT == build ]]; then
