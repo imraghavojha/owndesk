@@ -12,19 +12,19 @@ TOKEN = "012345abcdef"
 NAME = f"agent-desktop@{TOKEN}.service"
 
 
-def unit(state, job=0, name=NAME):
-    return (name, "", "loaded", state, "", "", "", job, "", "")
+def unit(state, job=0, name=NAME, kind=""):
+    return (name, "", "loaded", state, "", "", "", job, kind, "")
 
 
 class Pool(unittest.TestCase):
     def test_pending_and_live_count_once(self):
         queued = "000000000001"
-        jobs = [(1, NAME, "start"), (2, f"agent-desktop@{queued}.service", "start"),
-                (3, "agent-desktop@000000000002.service", "stop")]
+        others = [unit("inactive", 2, f"agent-desktop@{queued}.service", "start"),
+                  unit("inactive", 3, "agent-desktop@000000000002.service", "stop"),
+                  unit("active", name="other.service")]
         for state in pool.LIVE:
-            self.assertEqual(pool.occupancy(jobs, [unit(state), unit("active", name="other.service")]),
-                             [queued, TOKEN])
-        self.assertEqual(pool.occupancy([], [unit("failed"), unit("inactive")]), [])
+            self.assertEqual(pool.occupancy([unit(state, 1, kind="start"), *others]), [queued, TOKEN])
+        self.assertEqual(pool.occupancy([unit("failed"), unit("inactive")]), [])
 
     def test_queries_never_cache_transitions(self):
         manager = Mock()

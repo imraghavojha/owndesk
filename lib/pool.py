@@ -20,19 +20,17 @@ LIVE = {"active", "activating", "reloading", "deactivating"}
 IDLE = 180
 
 
-def occupancy(jobs, units):
-    # Preserve the allocator's ordering. A pending start can become live
-    # between the two observations and must still consume exactly one slot.
-    names = {j[1] for j in jobs if j[2] == "start"}
-    names.update(u[0] for u in units if u[3] in LIVE)
+def occupancy(units):
+    # Each row includes the current job type, even for a queued start
+    # whose unit is still inactive.
+    names = {u[0] for u in units if u[3] in LIVE or u[8] == "start"}
     return sorted(match[1] for name in names if (match := UNIT.fullmatch(name)))
 
 
 def read_units(manager, action, token):
     if action == "occupied":
-        jobs = manager.ListJobs(timeout=2)
         units = manager.ListUnitsByPatterns([], ["agent-desktop@*.service"], timeout=2)
-        return "\n".join(occupancy(jobs, units))
+        return "\n".join(occupancy(units))
     if action == "guard":
         name = f"agent-desktop@{token}.service"
         viewer = f"agent-desktop-handoff@{token}.service"
