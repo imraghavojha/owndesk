@@ -54,7 +54,7 @@ for profile in base own t3base; do
     case ${EXPERIMENT:-} in
         limits) [[ $profile != t3base ]] || continue ;;
         clients|coverage|provision) [[ $profile != base ]] || continue ;;
-        logout|ready|memory|named|discovery) [[ $profile == own ]] || continue ;;
+        logout|ready|memory|named|discovery|confirm) [[ $profile == own ]] || continue ;;
     esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
@@ -120,7 +120,7 @@ for profile in base own t3base; do
             "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
         "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
-        if [[ ${EXPERIMENT:-} == limits ]]; then
+        if [[ ${EXPERIMENT:-} == limits || ${EXPERIMENT:-} == confirm ]]; then
             "${remote[@]}" "python3 - $profile" < "$repo/boot/inventory.py" | tee "$reports/$profile-state.jsonl"
             "${remote[@]}" 'sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends inotify-tools'
             tar -C "$repo" -cf - code boot/watches.py | "${remote[@]}" 'tar -xf -'
@@ -134,16 +134,16 @@ for profile in base own t3base; do
             "${remote[@]}" 'cat memory.jsonl' > "$reports/memory.jsonl"
             (( rc == 0 )) || exit "$rc"
         fi
-        if [[ ${EXPERIMENT:-} == logout || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == named ]]; then
+        if [[ ${EXPERIMENT:-} == logout || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == named || ${EXPERIMENT:-} == confirm ]]; then
             script=logout
-            if [[ $EXPERIMENT == named ]]; then script="jobs"; fi
+            if [[ $EXPERIMENT == named || $EXPERIMENT == confirm ]]; then script="jobs"; fi
             for mode in stock linger; do
                 "${remote[@]}" "bash -s -- start $mode" < "$repo/boot/$script.sh"
                 sleep 31
                 "${remote[@]}" "bash -s -- check $mode" < "$repo/boot/$script.sh"
             done
         fi
-        if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == discovery ]]; then
+        if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == discovery || ${EXPERIMENT:-} == confirm ]]; then
             tar -C "$repo" -cf - runner | "${remote[@]}" 'tar -xf -'
             "${remote[@]}" "bash -s -- $profile $EXPERIMENT" < "$repo/boot/client.sh"
             if [[ $EXPERIMENT == discovery ]]; then

@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm]
         default: server
         required: true
       verification:
@@ -416,7 +416,7 @@ jobs:
           retention-days: 14
 
   boot:
-    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named","coverage","discovery","provision","limits"]'), inputs.suite)
+    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named","coverage","discovery","provision","limits","confirm"]'), inputs.suite)
     strategy:
       fail-fast: false
       matrix:
@@ -442,7 +442,7 @@ jobs:
       - uses: actions/checkout@v6
         if: inputs.suite != 'boot'
         with:
-          ref: ${{ (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
+          ref: ${{ inputs.suite == 'confirm' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the pinned profile
@@ -470,17 +470,20 @@ jobs:
           if [[ "${{ inputs.suite }}" == limits ]]; then
             expected=a3381620ca10fa18003a1f89a26cb359d2593c5269728ed89b5d1151ca1a467c
           fi
+          if [[ "${{ inputs.suite }}" == confirm ]]; then
+            expected=eb32ccdefe5a390b7efd9ce1e079a7a188f58252436b0956a7cd8d2fc406d77c
+          fi
           echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
       - uses: actions/checkout@v6
-        if: inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
+        if: inputs.suite == 'confirm' || inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
         with:
           ref: 63cef9275bf9ec85d11df922ff8bb621abb73b96
           path: benchmark
           persist-credentials: false
           sparse-checkout: bench/agents
       - name: Prepare the Codex guest trial
-        if: inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
+        if: inputs.suite == 'confirm' || inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
         run: |
           mkdir runner
           cp boot/guidance.{py,sh} reference/stick/root/etc/t3os/AGENTS.md runner/
@@ -495,7 +498,7 @@ jobs:
           path: fmt
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'limits'
+        if: inputs.suite == 'confirm' || inputs.suite == 'limits'
         with:
           repository: pingdotgg/t3code
           ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
@@ -513,7 +516,7 @@ jobs:
             qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios acl
           test -c /dev/kvm
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi
-          if [[ $EXPERIMENT == clients || $EXPERIMENT == logout || $EXPERIMENT == ready || $EXPERIMENT == memory || $EXPERIMENT == named || $EXPERIMENT == coverage || $EXPERIMENT == discovery || $EXPERIMENT == provision || $EXPERIMENT == limits ]]; then
+          if [[ $EXPERIMENT != boot && $EXPERIMENT != core && $EXPERIMENT != compact ]]; then
             bash boot/boot.sh "$SERIES" minimal
           elif [[ $EXPERIMENT == compact ]]; then
             bash boot/boot.sh "$SERIES" standard
