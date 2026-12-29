@@ -18,6 +18,8 @@ Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their
 
 Before a large build, run `bin/agent-capacity` on Linux. It shows CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
 
+For long builds in a systemd login session, [run a named job](docs/agents.md#keep-a-job-running-after-ssh-logout) with `bin/owndesk-job start build -- make`. Check the result with `bin/owndesk-job status build --wait 60`.
+
 For several agents working on one repository, see [parallel worktrees](docs/agents.md#parallel-worktrees) for checkout costs and an optional way to reuse installed packages.
 
 ## Use the tools from another project
@@ -31,13 +33,13 @@ export PATH="$PWD/owndesk/bin:$PATH"
 agent-capacity
 ```
 
-The archive contains both executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
+The archive contains the three executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
 
 ## Start a coding VM
 
 Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
 
-First boot installs the two tools in `/usr/local/bin`, plus Git, the C/C++ build tools, Python virtual environments, ripgrep, SQLite and a few shell utilities. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile leaves login settings alone and starts no OwnDesk service.
+First boot installs the tools in `/usr/local/bin`, plus Git, the C/C++ build tools, Python virtual environments, ripgrep, SQLite and a few shell utilities. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile leaves login settings alone and starts no OwnDesk service.
 
 The VM includes Bubblewrap for sandboxed commands. On images that restrict user namespaces and lack the Bubblewrap profile, it installs and loads [Ubuntu’s AppArmor profile](https://developers.openai.com/codex/concepts/sandboxing#prerequisites). The system-wide restriction stays in place.
 

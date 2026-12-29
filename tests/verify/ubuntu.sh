@@ -69,6 +69,7 @@ if [[ ${1:-installed} == fast ]]; then
     jobs=$(sudo systemd-run --quiet --wait --pipe --collect --uid="$uid" --working-directory="$home/src" \
         -p CPUQuota=50% -- "$home/src/bin/agent-capacity" jobs)
     [[ $jobs == 1 ]]
+    "${as_user[@]}" "$home/src/tests/owndesk-job.sh"
     [[ $capacity == *'quota 1.25 cores'* && $capacity == *'/192 MiB'* && $capacity == *'/256 MiB'* ]]
 fi
 checkout=$PWD

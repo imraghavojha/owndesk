@@ -41,19 +41,19 @@ On a dedicated Ubuntu VM, enable lingering once for the account running the jobs
 sudo loginctl enable-linger "$USER"
 ```
 
-From your project, give each job a unique unit name and log. This example runs `make test` in the current directory with your PATH.
+From your project, give each job a unique name. On a host with a systemd user session, `owndesk-job` runs a command as your login user with the current directory and PATH. The service has your user account's permissions. Use it for trusted work in a regular login shell. Keep sandboxed commands in the sandbox.
 
 ```sh
-systemd-run --user -d -E PATH --expand-environment=no --unit=project-test \
-  --service-type=exec --remain-after-exit \
-  -p "StandardOutput=append:$PWD/test.log" -p StandardError=inherit -- make test
+owndesk-job start project-test -- make test
 ```
 
-After reconnecting, return to the project directory and read the result and log.
+After reconnecting, run
 
 ```sh
-systemctl --user show project-test.service -p LoadState,SubState,Result,ExecMainStatus
-tail -n 30 test.log
+owndesk-job status project-test --wait 60
+owndesk-job logs project-test
 ```
 
-Only count success when the unit is loaded, the substate is `exited`, the result is `success` and the exit status is zero. A missing unit can also show status zero. Release a finished unit with `systemctl --user stop project-test.service` or clear a failure with `systemctl --user reset-failed project-test.service`. To turn off lingering later, use `sudo loginctl disable-linger "$USER"`.
+Only status 0 confirms success. A running job returns 124 when the wait ends. A missing or failed job returns 1. Omit `--wait 60` to check immediately. The result includes the command's exit status. A terminated job may show `Result=success` and a signal number, so the helper also checks `ExecMainStatus`.
+
+The logs command prints the last 4 KiB. Start prints the full log path. When finished, run `owndesk-job clean project-test` to remove the job and its log. Cleaning a running job stops it. To turn off lingering later, use `sudo loginctl disable-linger "$USER"`.

@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# A named transient service. systemd keeps the result until the caller cleans up.
+set -euo pipefail
+usage() {
+    echo "Usage: owndesk-job start NAME -- COMMAND [ARG...]"
+    echo "       owndesk-job status NAME [--wait SECONDS]"
+    echo "       owndesk-job logs NAME | owndesk-job clean NAME"
+    echo "Status returns 0 for success, 124 while running, 1 for a failed or missing job."
+    echo "Clean stops the job and removes its log."
+}
+if [[ ${1:-} == --help ]]; then usage; exit; fi
+[[ ${2:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || { usage >&2; exit 2; }
+verb=$1 name=$2
+shift 2
+unit="owndesk-job-$name.service"
+dir="${XDG_STATE_HOME:-$HOME/.local/state}/owndesk/jobs"
+log="$dir/$name.log"
+case $verb in
+    start)
+        [[ ${1:-} == -- && $# -ge 2 ]] || { usage >&2; exit 2; }
+        shift
+        umask 077
+        mkdir -p "$dir"
+        # A duplicate launch must not discard the first job's output.
+        if ! (set -C; : > "$log") 2>/dev/null; then
+            echo "Cannot create $log. Use a new name or clean the old job." >&2
+            exit 1
+        fi
+        systemd-run --user -d -E PATH --expand-environment=no --unit="$unit" \
+            --service-type=exec --remain-after-exit \
+            -p "StandardOutput=append:$log" -p StandardError=inherit -- "$@"
+        echo "Log file $log"
+        ;;
+    status)
+        [[ $# == 0 || ( $# == 2 && $1 == --wait && $2 =~ ^[0-9]+$ ) ]] || { usage >&2; exit 2; }
+        end=$((SECONDS + 10#${2:-0}))
+        while :; do
+            state=$(systemctl --user show -p LoadState,SubState,Result,ExecMainStatus "$unit")
+            [[ $state == *SubState=running* && $SECONDS -lt $end ]] || break
+            sleep 1
+        done
+        echo "$state"
+        [[ $state != *SubState=running* ]] || exit 124
+        [[ $state == *LoadState=loaded* && $state == *SubState=exited* &&
+           $state == *Result=success* && $state == *ExecMainStatus=0* ]]
+        ;;
+    logs)
+        (( $# == 0 )) || { usage >&2; exit 2; }
+        tail -c 4096 -- "$log"
+        ;;
+    clean)
+        (( $# == 0 )) || { usage >&2; exit 2; }
+        state=$(systemctl --user show -p ActiveState --value "$unit")
+        case $state in
+            failed) systemctl --user reset-failed "$unit" ;;
+            inactive) ;;
+            *) systemctl --user stop "$unit" ;;
+        esac
+        rm -f -- "$log"
+        ;;
+    *) usage >&2; exit 2 ;;
+esac
