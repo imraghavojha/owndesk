@@ -57,7 +57,7 @@ for profile in "${profiles[@]}"; do
     case ${EXPERIMENT:-} in
         limits) [[ $profile != t3base ]] || continue ;;
         clients|coverage|provision) [[ $profile != base ]] || continue ;;
-        logout|ready|memory|named|discovery|confirm|waiting) [[ $profile == own ]] || continue ;;
+        logout|ready|memory|named|discovery|confirm|waiting|packages) [[ $profile == own ]] || continue ;;
     esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
@@ -128,10 +128,14 @@ for profile in "${profiles[@]}"; do
         fi
         "${remote[@]}" 'sync'
         tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
-        if [[ ${EXPERIMENT:-} == metadata ]]; then
+        if [[ ${EXPERIMENT:-} == metadata || ${EXPERIMENT:-} == packages ]]; then
             "${remote[@]}" "sudo python3 -B - $profile" < "$repo/boot/metadata.py" | tee "$reports/$profile-metadata.jsonl"
         fi
-        if [[ ${EXPERIMENT:-} == coverage || ${EXPERIMENT:-} == provision || ${EXPERIMENT:-} == metadata ]]; then
+        if [[ ${EXPERIMENT:-} == packages ]]; then
+            "${remote[@]}" 'sudo apt-get update -qq -o APT::Update::Error-Mode=any && sudo DEBIAN_FRONTEND=noninteractive apt-get install --reinstall -y -qq file && file source/zlib.h | grep -q text'
+            "${remote[@]}" "sudo python3 -B - updated" < "$repo/boot/metadata.py" | tee -a "$reports/$profile-metadata.jsonl"
+        fi
+        if [[ ${EXPERIMENT:-} == coverage || ${EXPERIMENT:-} == provision || ${EXPERIMENT:-} == metadata || ${EXPERIMENT:-} == packages ]]; then
             awk '{print $2}' base-list | "${remote[@]}" 'cat > base-list'
             rc=0
             "${remote[@]}" "bash -s -- $kind $EXPERIMENT" < "$repo/boot/tools.sh" || rc=$?

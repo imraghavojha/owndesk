@@ -1,0 +1,16 @@
+diff --git a/tools/cloud-init.sh b/tools/cloud-init.sh
+index cc58ee2..5352a24 100755
+--- a/tools/cloud-init.sh
++++ b/tools/cloud-init.sh
+@@ -21,7 +21,11 @@ runcmd:
+         install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
+         apparmor_parser -r "$profile"
+     fi
++    apt-get clean
+ write_files:
++  - path: /etc/apt/apt.conf.d/90-owndesk
++    content: |
++      Acquire::IndexTargets::deb::Packages::KeepCompressed "true";
+   - path: /etc/sysctl.d/90-owndesk.conf
+     content: |
+       fs.inotify.max_user_watches = 524288
