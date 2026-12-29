@@ -80,7 +80,7 @@ class StartupTests(unittest.TestCase):
             tap("ctrl", "v", _pause=False)
             sleep.assert_not_called()
             tap("ctrl", "v")
-            sleep.assert_called_once_with(.075)
+            sleep.assert_called_once_with(.24 - gui.PAUSE)
         self.assertEqual(hotkey.call_count, 3)
 
 

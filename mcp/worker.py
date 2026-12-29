@@ -845,11 +845,12 @@ def repeat_delay():
     return .15
 
 
-def paste_chord(names):
-    # Selection transfer is asynchronous. A following save must give the
-    # recipient time to request and consume the clipboard from its owner.
-    return tuple(str(n).lower() for n in names) in (
-        ("ctrl", "v"), ("ctrl", "shift", "v"), ("shift", "insert"))
+def settle_paste(names, paused):
+    # X can deliver Ctrl+S while the editor is still waiting for clipboard
+    # data from another application. Allow time only after a paste.
+    if tuple(str(n).lower() for n in names) in (
+            ("ctrl", "v"), ("ctrl", "shift", "v"), ("shift", "insert")):
+        time.sleep(max(0, .24 - paused))
 
 
 def focus_belongs_to(client, target):
@@ -907,8 +908,8 @@ def key(*names):
     settle_launch(len(names) > 1)
     if not fast_session or not send_keys([names]):
         namespace["pyautogui"].hotkey(*names)
-    elif paste_chord(names):
-        time.sleep(.075)
+    else:
+        settle_paste(names, .005)
 
 
 def type_text(text):
@@ -1005,8 +1006,8 @@ def paced_hotkey(module):
     def tap(*names, **kwargs):
         settle_launch(len(names) > 1)
         result = hotkey(*names, **kwargs)
-        if kwargs.get("_pause", True) and module.PAUSE and paste_chord(names):
-            time.sleep(max(0, .08 - module.PAUSE))
+        if kwargs.get("_pause", True) and module.PAUSE:
+            settle_paste(names, module.PAUSE)
         return result
 
     return tap
