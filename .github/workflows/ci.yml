@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota]
         default: server
         required: true
       verification:
@@ -492,5 +492,63 @@ jobs:
         if: always()
         with:
           name: build-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
+
+  quota:
+    if: inputs.suite == 'quota'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['ubuntu-24.04', 'ubuntu-26.04']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 63cef9275bf9ec85d11df922ff8bb621abb73b96
+          path: tool
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pallets/flask
+          ref: 7ee9ceb71e868944a46e1ff00b506772a53a4f1d
+          path: flask
+          persist-credentials: false
+      - name: Verify concurrent commands in fresh CPU-limited services
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir reports work
+          python3 -m pip install -q --target "$RUNNER_TEMP/tools" 'uv==0.9.28'
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH" UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/managed"
+          uv python install 3.11.14 --no-bin
+          py=$(uv python find --managed-python 3.11.14)
+          uv venv --python "$py" env
+          uv pip sync --python env/bin/python dependencies/test.lock
+          {
+            git -C flask rev-parse HEAD
+            git -C tool rev-parse HEAD
+            uname -srmo
+            lscpu | grep 'Model name:'
+            nproc --version | head -1
+            nproc
+            "$py" -V
+            systemctl --version | head -1
+          } | tee reports/host.txt
+          python3 -B capacity/quota.py schedule > "$RUNNER_TEMP/runs"
+          while read -r type quota workers trip; do
+            sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" -p PrivateNetwork=yes -p CPUQuota="$quota%" \
+              -- /usr/bin/python3 -B capacity/quota.py "$type" "$quota" "$workers" "$trip" </dev/null
+          done < "$RUNNER_TEMP/runs" | tee reports/quota.jsonl
+          jq -es 'length == 144 and all(.verified==true) and ([.[].passed]|add) == 27504' reports/quota.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: quota-${{ matrix.os }}
           path: reports/
           retention-days: 14
