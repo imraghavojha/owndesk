@@ -70,8 +70,8 @@ def build(path, commit):
         defaults = config / "chooser-defaults"
         subprocess.run(["dconf", "compile", defaults, config / "session-config/dconf"],
                        check=True, timeout=10)
-        with (config / "dconf-profile").open("a") as profile:
-            profile.write(f"file-db:{defaults}\n")
+        profile = (config / "dconf-profile").read_text()
+        (config / "chooser-profile").write_text(profile + f"file-db:{defaults}\n")
         env = dict(os.environ)
         for k, v in dict(CARGO_NET_RETRY="3", CARGO_HTTP_TIMEOUT="30", PIP_RETRIES="3",
                          PIP_TIMEOUT="20", PIP_NO_INPUT="1").items():

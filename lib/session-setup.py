@@ -88,7 +88,7 @@ def prepare(runtime):
     env = os.environ
     launchers(runtime, Path(env["XDG_DATA_HOME"]))
     (runtime / "config").symlink_to(CONFIG / "session-config")
-    (runtime / "dconf-profile").symlink_to(CONFIG / "dconf-profile")
+    (runtime / "dconf-profile").symlink_to(CONFIG / "chooser-profile")
     try:
         office_defaults(Path(env["XDG_CONFIG_HOME"]))
     except OSError:

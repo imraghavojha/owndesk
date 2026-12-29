@@ -450,6 +450,10 @@ if "${installer[@]}" >/dev/null 2>&1; then exit 1; fi
 rm "$fixture/missing-dep"
 first=$("${installer[@]}")
 [[ $first -ef $prefix/current && $(<"$fixture/timer") == enable ]]
+cmp "$fixture/config/dconf-profile" "$first/config/dconf-profile"
+chooser=$(XDG_CONFIG_HOME="$fixture/chooser" DCONF_PROFILE="$first/config/chooser-profile" \
+    dconf read /org/gtk/settings/file-chooser/window-size)
+[[ $chooser == '(960, 600)' ]]
 "${installer[@]}" --verify >/dev/null
 [[ $("${installer[@]}") == "$first" && ! -L $prefix/rollback ]]
 "${commit[@]}" second --allow-empty
