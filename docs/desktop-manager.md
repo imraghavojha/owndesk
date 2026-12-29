@@ -10,7 +10,13 @@ The manager and worker factory start on demand and exit when idle. Threads in th
 
 ## What the measurements show
 
-On four fresh Ubuntu 26.04 runners, [the desktop clients waited for Chrome to paint](https://github.com/imraghavojha/owndesk/tree/193c73bc41935cca64590277b04555ac99218374/52482576750) before typing. OwnDesk completed all 168 jobs in the six-task mix. T3 OS missed editor focus once. OwnDesk finished the matched jobs about 5% sooner and used 11% less proportional memory. It took 4% longer through cleanup and used 8% more CPU.
+In [four rounds on 16 Ubuntu 26.04 hosts](https://github.com/imraghavojha/owndesk/tree/f4f61ec1d9bad6fd8e792f8f4e2d4bc7cbb29d3f#ubuntu-2604-input-after-visible-content), both clients waited for Chrome to paint before typing. OwnDesk completed 672 of 672 jobs in the six-task mix. T3 OS completed 611. OwnDesk finished matched jobs about 6% sooner and used 11% less proportional memory. It took 3% longer through cleanup and used 8% more CPU. These rounds include several OwnDesk revisions. None met the 20% target across all workloads.
+
+In [the last of those rounds](https://github.com/imraghavojha/owndesk/tree/f4f61ec1d9bad6fd8e792f8f4e2d4bc7cbb29d3f/52504404564), two hosts accounted for 45 of the 46 T3 OS failures. Most involved editor focus. The other two hosts delivered 5,028 and 3,977 correct jobs per hour for OwnDesk and T3 OS respectively. The large spread makes a single throughput figure misleading.
+
+### Input timing
+
+Here is [the first round](https://github.com/imraghavojha/owndesk/tree/193c73bc41935cca64590277b04555ac99218374/52482576750) alongside a second test of the same code with earlier input.
 
 | Measurement | After first contentful paint | [Early input stress](https://github.com/imraghavojha/owndesk/tree/193c73bc41935cca64590277b04555ac99218374/52477084578) |
 |---|---:|---:|
@@ -27,14 +33,15 @@ Throughput includes time spent on failures. Ratios divide OwnDesk by T3 OS and u
 
 ## Tasks run by an agent
 
-In the [agent trials](https://github.com/imraghavojha/owndesk/tree/51682e2be6bab4fa0aef9868a4906f84db4e36e8/model), GPT-6.3 Astra at high effort passed all 18 tasks on each desktop. Each agent chose its own actions and tools. OwnDesk supplied Playwright and accessibility reads. The T3 OS agent used desktop controls. One guest ran three pairs per task, alternating the order.
+In the [agent trials](https://github.com/imraghavojha/owndesk/tree/dd85cdf452a6016afe06f999d777b704abbba446/model), GPT-6.3 Astra at high effort passed all 27 attempts on each desktop. Each agent chose its own actions and tools. OwnDesk supplied Playwright and accessibility reads. The T3 OS agent used desktop controls. One guest ran three pairs per task, alternating the order.
 
 | Tasks | Median seconds, OwnDesk / T3 OS | Desktop calls, OwnDesk / T3 OS |
 |---|---:|---:|
 | Web applications, reports and dashboards | 45.54 / 130.66 | 54 / 398 |
 | Editor changes, Unicode and receipt transfers | 32.28 / 47.91 | 34 / 168 |
+| Shipment corrections, orders and spreadsheet exports | 114.31 / 182.93 | 123 / 543 |
 
-OwnDesk finished first in every pair. Across this mix it delivered 2.37 times as many correct tasks per client hour. Individual tasks varied. The times include model inference and network delays and exclude desktop cleanup. Both arms achieved the same accuracy.
+OwnDesk finished first in every pair. Across all nine tasks it delivered 59.38 correct jobs per client hour against 30.33 for T3 OS, a 1.96× ratio. The first six tasks alone gave 2.37×. The times include model inference and network delays and exclude desktop cleanup. Both arms achieved the same accuracy.
 
 ## Installation size
 
