@@ -106,8 +106,9 @@ def serve(server, poll, program):
 def main():
     # Import only trusted dependencies. Never open a display in the parent.
     import Xlib.display
-    import Xlib.ext.xtest
     import Xlib.support.unix_connect
+    # Display imports these the first time each worker connects.
+    from Xlib.ext import composite, randr, record, shape, xinerama, xtest
     import subprocess
     import tempfile
     import threading

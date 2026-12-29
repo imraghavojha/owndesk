@@ -264,7 +264,7 @@ lock_desktop_slot() {
 }
 
 start_desktop() {
-    mkdir -p -- "$state" "$data"
+    if [[ ! -d $state || ! -d $data ]]; then mkdir -p -- "$state" "$data"; fi
     if [[ -e $state/thread-id ]]; then
         [[ $(<"$state/thread-id") == "$thread_id" ]] || die "Desktop token collision for $token"
     else
@@ -291,10 +291,12 @@ start_desktop() {
         done
     fi
     load_display || die "Desktop $token is missing its private display or D-Bus session."
-    touch -- "$runtime/lease"
     if [[ $verb == _env ]]; then
+        # MCP already holds batch.lock. Its first guarded call renews the lease.
         AGENT_DESKTOP_LEASE_ID=$(desktop_lease)
         export AGENT_DESKTOP_LEASE_ID
+    else
+        touch -- "$runtime/lease"
     fi
 }
 
