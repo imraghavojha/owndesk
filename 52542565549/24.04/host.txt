@@ -1,0 +1,8 @@
+4f24f251b37347441ce85ea70f715580fe2d35a3
+d40d76f0d684dceb67251a382da00bfffab57d78
+codex-cli 0.180.0
+git version 2.56.1
+Python 3.12.3
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+4
+Model name:                              Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz
