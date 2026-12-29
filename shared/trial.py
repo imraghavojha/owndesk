@@ -1,5 +1,5 @@
 """One instance, many threads, one local deterministic provider per workspace."""
-import argparse, json, os, shutil, subprocess, sys, tempfile, threading
+import argparse, json, os, shutil, subprocess, sys, tempfile, threading, time
 from contextlib import ExitStack
 from http.server import HTTPServer
 from pathlib import Path
@@ -117,6 +117,8 @@ def cohort(folder,hook,args,cpu=replay.cpu):
             launch_cpu,start_ram=sample()
             turns=[]
             for r in range(3):
+                if r and getattr(args,"pause",0):
+                    time.sleep(args.pause)
                 for k,(_,server,_) in enumerate(cases):
                     server.index=0
                     server.offset=5*r

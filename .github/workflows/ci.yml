@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary]
         default: server
         required: true
       samples:
@@ -174,7 +174,7 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
-    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm","period","mask","reserve"]'), inputs.suite)
+    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm","period","mask","reserve","slices","ordinary"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
     strategy:
@@ -206,14 +206,14 @@ jobs:
           path: sample
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
+        if: inputs.suite == 'ordinary' || inputs.suite == 'slices' || inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
         with:
           repository: madler/zlib
           ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
           path: zlib
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
+        if: inputs.suite == 'ordinary' || inputs.suite == 'slices' || inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
         with:
           ref: 57782b3ae606581810f892158fb124d71b2117ae
           path: focused
@@ -255,16 +255,28 @@ jobs:
             jq -se 'length==39 and (map(.verified)|add)==1674 and all(.[]; (.timings|length)==18)' reports/"$SUITE".jsonl
             exit
           fi
-          if [[ $SUITE == services || $SUITE == period || $SUITE == reserve ]]; then
+          if [[ $SUITE == ordinary || $SUITE == slices || $SUITE == services || $SUITE == period || $SUITE == reserve ]]; then
             set -euo pipefail
             [[ $RUNNER_ENVIRONMENT == github-hosted ]]
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"
             export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
             sudo systemctl start "user@$(id -u).service"
             systemctl --user start dbus.socket app.slice app-t3code-agents.slice
-            systemctl --user set-property --runtime app-t3code.slice CPUWeight=10
+            client=10
+            if [[ $SUITE == ordinary ]]; then client=100; fi
+            systemctl --user set-property --runtime app-t3code.slice CPUWeight="$client"
             cp -a focused equal
             weight=10
+            count=48
+            if [[ $SUITE == slices || $SUITE == ordinary ]]; then
+              cp -a focused background
+              sed -i 's/--service-type=exec/--slice=background.slice --service-type=exec/' background/bin/owndesk-job
+              systemctl --user show -p CPUWeight background.slice
+              weight=1
+              count=108
+              owner="user@$(id -u).service"
+              trap 'sudo systemctl set-property --runtime "$owner" CPUQuota=' EXIT
+            fi
             if [[ $SUITE == reserve ]]; then weight=1; fi
             sed -i "s/--service-type=exec/-p CPUWeight=$weight --service-type=exec/" equal/bin/owndesk-job
             grep -q "CPUWeight=$weight" equal/bin/owndesk-job
@@ -272,7 +284,13 @@ jobs:
             while read -r quota mode trial; do
               period=100ms
               if [[ $SUITE == period && ( $mode == short || $mode == both ) ]]; then period=20ms; fi
-              systemctl --user set-property --runtime app.slice CPUQuota="$((quota*100))%" CPUQuotaPeriodSec="$period"
+              if [[ $SUITE == slices || $SUITE == ordinary ]]; then
+                cap="$((quota*100))%"
+                if (( quota==0 )); then cap=; fi
+                sudo systemctl set-property --runtime "$owner" CPUQuota="$cap"
+              else
+                systemctl --user set-property --runtime app.slice CPUQuota="$((quota*100))%" CPUQuotaPeriodSec="$period"
+              fi
               sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
                 --working-directory="$PWD/candidate" -p PrivateNetwork=yes -p RuntimeMaxSec=240s -- \
                 /usr/bin/env -i LANG=C.UTF-8 HOME="$HOME" USER="$USER" PATH="$PATH" T3="$PWD/t3os" SUITE="$SUITE" \
@@ -280,7 +298,7 @@ jobs:
                 systemd-run --user --scope --collect --quiet --slice=app-t3code-agents.slice -- \
                 python3 -B "$PWD/shared/foreground.py" "$quota" "$mode" "$trial" </dev/null
             done < "$RUNNER_TEMP/plan" | tee reports/"$SUITE".jsonl
-            jq -se 'length==48 and ([.[]|.sessions[]|.calls[]]|length)==2304 and
+            jq -se --argjson n "$count" 'length==$n and ([.[]|.sessions[]|.calls[]]|length)==($n*48) and
                     ([.[]|.builds[]|.sha256]|unique|length)==1' reports/"$SUITE".jsonl
             exit
           fi
