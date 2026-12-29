@@ -207,7 +207,12 @@ chrome_running() {
     local pid name procs line
     procs=''
     while IFS= read -r line; do
-        if [[ $line == 0::* ]]; then procs=/sys/fs/cgroup${line#0::}/cgroup.procs; break; fi
+        if [[ $line == 0::* ]]; then
+            # ExecStop can run under the service's .control subgroup.
+            line=${line%/.control}
+            procs=/sys/fs/cgroup${line#0::}/cgroup.procs
+            break
+        fi
     done < /proc/self/cgroup
     [[ -r $procs ]] || return 1
     while read -r pid; do
@@ -219,7 +224,11 @@ chrome_running() {
 
 # App windows on this desktop, without the panel and the desktop background.
 app_windows() {
-    wmctrl -l -x | awk '$3 !~ /^(xfce4-panel|xfdesktop)\./ {print $1}'
+    local id app
+    while read -r id _ app _; do
+        case $app in xfce4-panel.*|xfdesktop.*) continue ;; esac
+        if [[ $id =~ ^0x[[:xdigit:]]+$ ]]; then printf '%s\n' "$id"; fi
+    done < <(wmctrl -l -x)
 }
 
 stop_session() {
@@ -361,50 +370,52 @@ seed_chrome_profile() (
     mv -nT -- "$staged" "$target" && [[ ! -e $staged ]]
 )
 
-[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+run_session() {
+    case $1 in
+        _service-start)
+            select_desktop "$2"
+            require_profile_path
+            case ${OWNDESK_SESSION:-xfce} in
+                xfce) ;;
+                openbox)
+                    command -v openbox >/dev/null || die 'Install openbox or remove the OWNDESK_SESSION override.'
+                    : > "$runtime/openbox"
+                    start_manager
+                    ;;
+                *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
+            esac
+            unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
+            if [[ -e $scratch || -L $scratch ]]; then
+                [[ -d $scratch && -O $scratch && ! -L $scratch ]] || die "Remove the unexpected path $scratch."
+                rm -rf -- "$scratch"
+            fi
+            mkdir -m 0700 -- "$scratch"
+            mkdir -p -- "$downloads" "$runtime/xdg"
+            # Only this launcher may announce readiness. Do not pass the notify
+            # socket to private D-Bus or applications it activates.
+            export DESKTOP_NOTIFY_SOCKET=${NOTIFY_SOCKET:?Missing systemd notification socket}
+            unset NOTIFY_SOCKET
+            if [[ ${OWNDESK_SESSION:-xfce} == openbox ]]; then
+                start_session
+                exit
+            fi
+            set_desktop_env prepare
+            python3 -IBS "$lib_dir/session-setup.py" "$runtime"
+            # dbus-run-session uses direct Exec= activation. Do not enable systemd
+            # activation: services need the private XDG paths and desktop cgroup.
+            exec dbus-run-session --config-file="$runtime/session-bus.conf" -- \
+                "$lib_dir/session" _display "$token"
+            ;;
+        _display) select_desktop "$2"; start_session ;;
+        _service-stop) select_desktop "$2"; stop_session ;;
+        _service-stop-post) select_desktop "$2"; stop_session_post ;;
+        _reap)
+            (reap_desktops "${@:2}")
+            if [[ $# == 1 ]]; then exec python3 "$lib_dir/prune.py"; fi
+            ;;
+        _evict) evict_desktop "$2" ;;
+        *) die "Unknown session operation $1" ;;
+    esac
+}
 
-case $1 in
-    _service-start)
-        select_desktop "$2"
-        require_profile_path
-        case ${OWNDESK_SESSION:-xfce} in
-            xfce) ;;
-            openbox)
-                command -v openbox >/dev/null || die 'Install openbox or remove the OWNDESK_SESSION override.'
-                : > "$runtime/openbox"
-                start_manager
-                ;;
-            *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
-        esac
-        unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
-        if [[ -e $scratch || -L $scratch ]]; then
-            [[ -d $scratch && -O $scratch && ! -L $scratch ]] || die "Remove the unexpected path $scratch."
-            rm -rf -- "$scratch"
-        fi
-        mkdir -m 0700 -- "$scratch"
-        mkdir -p -- "$downloads" "$runtime/xdg"
-        # Only this launcher may announce readiness. Do not pass the notify
-        # socket to private D-Bus or applications it activates.
-        export DESKTOP_NOTIFY_SOCKET=${NOTIFY_SOCKET:?Missing systemd notification socket}
-        unset NOTIFY_SOCKET
-        if [[ ${OWNDESK_SESSION:-xfce} == openbox ]]; then
-            start_session
-            exit
-        fi
-        set_desktop_env prepare
-        python3 -IBS "$lib_dir/session-setup.py" "$runtime"
-        # dbus-run-session uses direct Exec= activation. Do not enable systemd
-        # activation: services need the private XDG paths and desktop cgroup.
-        exec dbus-run-session --config-file="$runtime/session-bus.conf" -- \
-            "$lib_dir/session" _display "$token"
-        ;;
-    _display) select_desktop "$2"; start_session ;;
-    _service-stop) select_desktop "$2"; stop_session ;;
-    _service-stop-post) select_desktop "$2"; stop_session_post ;;
-    _reap)
-        (reap_desktops "${@:2}")
-        if [[ $# == 1 ]]; then exec python3 "$lib_dir/prune.py"; fi
-        ;;
-    _evict) evict_desktop "$2" ;;
-    *) die "Unknown session operation $1" ;;
-esac
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_session "$@"; fi

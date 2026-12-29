@@ -2,6 +2,7 @@
 
 from importlib.util import module_from_spec, spec_from_file_location
 import os
+import re
 from pathlib import Path
 from socket import AF_UNIX, socket
 from tempfile import TemporaryDirectory
@@ -64,7 +65,33 @@ def exercise(root):
         assert not lock.exists()
 
 
+def check_membership(process):
+    token = b"fedcba987654"
+    runtime = b"/run/user/1000/agent-desktop-" + token
+    group = b"0::/user.slice/agent-desktop@" + token + b".service"
+    display = re.compile(rb"(?:unix)?:20(?:\.\d+)?")
+
+    def belongs(data):
+        (process / "environ").write_bytes(data)
+        return cleanup.desktop_membership(process, token, group, runtime, display)
+
+    (process / "cgroup").write_bytes(b"0::/user.slice/session-2.scope\n")
+    marker = b"AGENT_DESKTOP_TOKEN=" + token + b"\0"
+    assert belongs(b"OTHER=data\0") is None
+    assert belongs(b"NOT_DISPLAY=:20\0") is None
+    assert belongs(b"DISPLAY=:201\0") is None
+    assert belongs(b"DISPLAY=:20.0\0") is False
+    assert belongs(b"XAUTHORITY=" + runtime + b"/Xauthority\0") is False
+    assert belongs(marker) is False
+    assert belongs(marker + b"DISPLAY=unix:20.0\0") is True
+    (process / "cgroup").write_bytes(group + b"/.control\n")
+    assert belongs(b"") is True
+    (process / "cgroup").write_bytes(group.replace(token, b"123456789abc") + b"\n")
+    assert belongs(marker + b"DISPLAY=:20\0") is None
+
+
 with TemporaryDirectory() as folder:
+    check_membership(Path(folder))
     exercise(Path(folder))
 
 print("PASS display cleanup preserves live, unrelated and ambiguous endpoints")

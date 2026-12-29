@@ -36,8 +36,12 @@ def desktop_membership(process, token, cgroup, runtime, display):
         return True if owned else None
     if process.stat().st_uid != os.getuid():
         return None
-    env = dict(entry.split(b"=", 1) for entry in (process / "environ").read_bytes().split(b"\0")
-               if b"=" in entry)
+    raw = (process / "environ").read_bytes()
+    # Both the desktop marker and every private runtime path contain the
+    # token. Most processes have neither it nor an X11 display.
+    if token not in raw and b"DISPLAY=" not in raw:
+        return None
+    env = dict(entry.split(b"=", 1) for entry in raw.split(b"\0") if b"=" in entry)
     marked = env.get(b"AGENT_DESKTOP_TOKEN") == token
     same_display = display is not None and display.fullmatch(env.get(b"DISPLAY", b"")) is not None
     if marked and same_display:

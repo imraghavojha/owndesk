@@ -368,7 +368,10 @@ case $verb in
     scope|mcp|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
     _service-start|_service-stop|_service-stop-post|_reap)
-        exec "$lib_dir/session" "$@" ;;
+        # The systemd entry point already holds the release lock.
+        source "$lib_dir/session"
+        run_session "$@"
+        exit ;;
 esac
 shift
 check_args "$@"
