@@ -971,8 +971,10 @@ def send_keys(chords):
         finally:
             for code in reversed(pressed):
                 fake_input(client, X.KeyRelease, code)
-            client.sync()
+            client.flush()
         previous = codes
+    # The next fail-safe query already waits for the preceding keystroke.
+    client.sync()
     time.sleep(.005 if fast_session else .04)
     return True
 
