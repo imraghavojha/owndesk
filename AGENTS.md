@@ -2,6 +2,8 @@
 
 Group related reads and searches in one shell call. Keep output focused. When practical, run the relevant check immediately after editing.
 
+Before a large build, use `agent-capacity` when available to check CPU quotas, shared memory limits and disk space.
+
 For independent pass/fail checks, use `agent-check -j 2 'check one' 'check two'` when available (`bin/agent-check` in this checkout). Run heavy builds one at a time. Use the shell directly for full logs or interactive commands.
 
 # Private desktop

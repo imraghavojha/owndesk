@@ -18,6 +18,8 @@ Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their
 
 To use the tools from other projects, run `export PATH="$PWD/bin:$PATH"` from the OwnDesk checkout before starting the agent. The [shell instructions](AGENTS.md#shell-and-code) fit in a project’s agent notes.
 
+Before a large build, run `bin/agent-capacity` on Linux. It uses awk and GNU coreutils to show CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
+
 For repeated Python analysis, the [experimental workspace server](bench/agents/README.md#experimental-workspace-server) keeps imports and variables between calls. Per-call approvals can outweigh the time it saves.
 
 ## Use a private desktop
