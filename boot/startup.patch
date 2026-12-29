@@ -1,0 +1,69 @@
+--- a/stick/root/usr/local/lib/t3os/agent-shell.sh
++++ b/stick/root/usr/local/lib/t3os/agent-shell.sh
+@@ -9,7 +9,7 @@
+   codex) _t3os_key=${CODEX_THREAD_ID:-} ;;
+   *) _t3os_key=${CLAUDE_CODE_SESSION_ID:-${CODEX_THREAD_ID:-}} ;;
+ esac
+-if [[ $_t3os_key =~ ^[a-zA-Z0-9-]{1,64}$ ]]; then
++if [[ ${#_t3os_key} -le 64 && $_t3os_key =~ ^[a-zA-Z0-9-]+$ ]]; then
+   # Older T3 servers can still pass the shared viewer's DISPLAY to agents.
+   # Keep explicit displays such as SSH forwarding and xvfb-run.
+   if [[ -n ${T3OS_DISPLAY:-} ]]; then
+--- a/stick/root/usr/local/bin/t3os
++++ b/stick/root/usr/local/bin/t3os
+@@ -20,19 +20,15 @@
+ 
+ import argparse
+ import contextlib
+-import hashlib
+ import importlib.machinery
+ import importlib.util
+ import json
+ import os
+ import pwd
+ import re
+-import secrets
+ import signal
+-import socket
+ import subprocess
+ import sys
+-import tarfile
+ import time
+ from datetime import datetime, timezone
+ from pathlib import Path
+@@ -124,6 +120,8 @@
+ 
+ 
+ def tarball(path: Path) -> Copy:
++    import tarfile
++
+     def read(name: str) -> Optional[str]:
+         try:
+             with tarfile.open(path) as tar:
+@@ -338,6 +336,8 @@
+ 
+ def masker() -> Callable[[str], str]:
+     """The rules of `t3os-doctor --share`, plus what else is private on this PC."""
++    import socket
++
+     if not DOCTOR.exists():
+         raise Stop(f"{DOCTOR} is missing. It masks private text, so no report was saved.")
+     loader = importlib.machinery.SourceFileLoader("t3os_doctor", str(DOCTOR))
+@@ -462,6 +462,8 @@
+ 
+ 
+ def draft_report(args: argparse.Namespace) -> None:
++    import hashlib
++
+     clean = masker()
+     if args.actual == "-":
+         sys.stdin.reconfigure(errors="replace")  # `tail -c` can cut a log in the middle of a character
+@@ -507,6 +509,8 @@
+ 
+ def uuid7() -> str:
+     """The intake takes only version 7. Python has it from 3.14."""
++    import secrets
++
+     value = (int(time.time() * 1000) << 80 | secrets.randbits(80)) & ~(0xF << 76 | 0x3 << 62) | 0x7 << 76 | 0x2 << 62
+     text = f"{value:032x}"
+     return "-".join((text[:8], text[8:12], text[12:16], text[16:20], text[20:]))
