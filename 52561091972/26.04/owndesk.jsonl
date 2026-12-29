@@ -1,0 +1,55 @@
+{"version": "git version 2.56.1", "source": "bd1c7f29b5d0db295065f426b82b23120dbbe900", "files": 354, "cpus": 4, "filesystem": "ext2/ext3"}
+{"arm": "stock", "trial": 0, "agents": 1, "wall_ms": 64.95, "cpu_ms": 63.36, "times": [{"add_ms": 34.66, "status_ms": 30.03}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 1, "wall_ms": 50.82, "cpu_ms": 66.47, "times": [{"add_ms": 26.55, "status_ms": 24.15}], "verified": true}
+{"arm": "auto", "trial": 0, "agents": 1, "wall_ms": 52.05, "cpu_ms": 76.25, "times": [{"add_ms": 27.78, "status_ms": 24.16}], "verified": true}
+{"arm": "stock", "trial": 0, "agents": 2, "wall_ms": 66.96, "cpu_ms": 115.59, "times": [{"add_ms": 41.66, "status_ms": 24.34}, {"add_ms": 42.72, "status_ms": 23.98}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 2, "wall_ms": 56.74, "cpu_ms": 146.8, "times": [{"add_ms": 32.39, "status_ms": 24.23}, {"add_ms": 31.58, "status_ms": 24.76}], "verified": true}
+{"arm": "auto", "trial": 0, "agents": 2, "wall_ms": 64.53, "cpu_ms": 172.97, "times": [{"add_ms": 40.15, "status_ms": 24.25}, {"add_ms": 37.18, "status_ms": 26.94}], "verified": true}
+{"arm": "stock", "trial": 0, "agents": 4, "wall_ms": 108.94, "cpu_ms": 319.07, "times": [{"add_ms": 70.33, "status_ms": 37.38}, {"add_ms": 71.55, "status_ms": 37.18}, {"add_ms": 68.28, "status_ms": 37.85}, {"add_ms": 66.91, "status_ms": 38.25}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 4, "wall_ms": 90.31, "cpu_ms": 348.99, "times": [{"add_ms": 52.79, "status_ms": 37.4}, {"add_ms": 49.84, "status_ms": 39.09}, {"add_ms": 49.6, "status_ms": 39.07}, {"add_ms": 50.33, "status_ms": 38.16}], "verified": true}
+{"arm": "auto", "trial": 0, "agents": 4, "wall_ms": 94.72, "cpu_ms": 356.42, "times": [{"add_ms": 58.52, "status_ms": 36.07}, {"add_ms": 53.24, "status_ms": 38.57}, {"add_ms": 56.36, "status_ms": 37.53}, {"add_ms": 53.51, "status_ms": 37.78}], "verified": true}
+{"arm": "stock", "trial": 1, "agents": 4, "wall_ms": 86.32, "cpu_ms": 321.87, "times": [{"add_ms": 46.47, "status_ms": 39.05}, {"add_ms": 48.21, "status_ms": 37.8}, {"add_ms": 43.53, "status_ms": 40.93}, {"add_ms": 48.3, "status_ms": 37.85}], "verified": true}
+{"arm": "auto", "trial": 1, "agents": 4, "wall_ms": 95.13, "cpu_ms": 356.69, "times": [{"add_ms": 51.73, "status_ms": 38.16}, {"add_ms": 57.61, "status_ms": 36.25}, {"add_ms": 50.09, "status_ms": 38.77}, {"add_ms": 60.46, "status_ms": 34.52}], "verified": true}
+{"arm": "two", "trial": 1, "agents": 4, "wall_ms": 91.0, "cpu_ms": 347.06, "times": [{"add_ms": 50.02, "status_ms": 38.23}, {"add_ms": 54.28, "status_ms": 36.57}, {"add_ms": 49.93, "status_ms": 38.66}, {"add_ms": 49.74, "status_ms": 38.78}], "verified": true}
+{"arm": "stock", "trial": 1, "agents": 2, "wall_ms": 58.7, "cpu_ms": 115.79, "times": [{"add_ms": 34.14, "status_ms": 24.41}, {"add_ms": 34.0, "status_ms": 24.58}], "verified": true}
+{"arm": "auto", "trial": 1, "agents": 2, "wall_ms": 58.51, "cpu_ms": 147.91, "times": [{"add_ms": 34.54, "status_ms": 23.87}, {"add_ms": 29.91, "status_ms": 25.12}], "verified": true}
+{"arm": "two", "trial": 1, "agents": 2, "wall_ms": 56.0, "cpu_ms": 145.04, "times": [{"add_ms": 31.96, "status_ms": 23.94}, {"add_ms": 30.72, "status_ms": 24.5}], "verified": true}
+{"arm": "stock", "trial": 1, "agents": 1, "wall_ms": 58.37, "cpu_ms": 57.76, "times": [{"add_ms": 34.14, "status_ms": 24.14}], "verified": true}
+{"arm": "auto", "trial": 1, "agents": 1, "wall_ms": 46.59, "cpu_ms": 73.61, "times": [{"add_ms": 22.57, "status_ms": 23.93}], "verified": true}
+{"arm": "two", "trial": 1, "agents": 1, "wall_ms": 51.28, "cpu_ms": 66.82, "times": [{"add_ms": 26.75, "status_ms": 24.44}], "verified": true}
+{"arm": "two", "trial": 2, "agents": 1, "wall_ms": 53.07, "cpu_ms": 67.07, "times": [{"add_ms": 28.68, "status_ms": 24.29}], "verified": true}
+{"arm": "stock", "trial": 2, "agents": 1, "wall_ms": 58.46, "cpu_ms": 58.04, "times": [{"add_ms": 34.2, "status_ms": 24.17}], "verified": true}
+{"arm": "auto", "trial": 2, "agents": 1, "wall_ms": 48.13, "cpu_ms": 74.5, "times": [{"add_ms": 23.17, "status_ms": 24.85}], "verified": true}
+{"arm": "two", "trial": 2, "agents": 2, "wall_ms": 55.91, "cpu_ms": 146.43, "times": [{"add_ms": 31.23, "status_ms": 24.57}, {"add_ms": 31.37, "status_ms": 24.36}], "verified": true}
+{"arm": "stock", "trial": 2, "agents": 2, "wall_ms": 59.56, "cpu_ms": 117.69, "times": [{"add_ms": 34.89, "status_ms": 24.5}, {"add_ms": 34.69, "status_ms": 24.75}], "verified": true}
+{"arm": "auto", "trial": 2, "agents": 2, "wall_ms": 56.05, "cpu_ms": 148.61, "times": [{"add_ms": 31.64, "status_ms": 23.93}, {"add_ms": 32.14, "status_ms": 23.82}], "verified": true}
+{"arm": "two", "trial": 2, "agents": 4, "wall_ms": 90.06, "cpu_ms": 349.59, "times": [{"add_ms": 50.23, "status_ms": 38.62}, {"add_ms": 49.18, "status_ms": 39.71}, {"add_ms": 49.95, "status_ms": 38.79}, {"add_ms": 52.35, "status_ms": 37.51}], "verified": true}
+{"arm": "stock", "trial": 2, "agents": 4, "wall_ms": 86.1, "cpu_ms": 318.7, "times": [{"add_ms": 48.37, "status_ms": 37.13}, {"add_ms": 44.46, "status_ms": 38.6}, {"add_ms": 49.35, "status_ms": 36.57}, {"add_ms": 44.56, "status_ms": 37.39}], "verified": true}
+{"arm": "auto", "trial": 2, "agents": 4, "wall_ms": 126.35, "cpu_ms": 354.02, "times": [{"add_ms": 62.45, "status_ms": 62.26}, {"add_ms": 50.02, "status_ms": 76.2}, {"add_ms": 55.75, "status_ms": 69.15}, {"add_ms": 59.91, "status_ms": 65.89}], "verified": true}
+{"arm": "two", "trial": 3, "agents": 4, "wall_ms": 98.5, "cpu_ms": 345.71, "times": [{"add_ms": 50.42, "status_ms": 39.54}, {"add_ms": 51.83, "status_ms": 38.0}, {"add_ms": 50.05, "status_ms": 38.73}, {"add_ms": 52.83, "status_ms": 45.5}], "verified": true}
+{"arm": "auto", "trial": 3, "agents": 4, "wall_ms": 106.91, "cpu_ms": 354.59, "times": [{"add_ms": 54.91, "status_ms": 38.29}, {"add_ms": 50.75, "status_ms": 41.27}, {"add_ms": 61.23, "status_ms": 45.5}, {"add_ms": 63.5, "status_ms": 43.15}], "verified": true}
+{"arm": "stock", "trial": 3, "agents": 4, "wall_ms": 218.19, "cpu_ms": 315.71, "times": [{"add_ms": 43.52, "status_ms": 41.73}, {"add_ms": 46.98, "status_ms": 170.99}, {"add_ms": 46.18, "status_ms": 39.1}, {"add_ms": 43.99, "status_ms": 40.06}], "verified": true}
+{"arm": "two", "trial": 3, "agents": 2, "wall_ms": 75.27, "cpu_ms": 145.79, "times": [{"add_ms": 35.13, "status_ms": 40.02}, {"add_ms": 32.95, "status_ms": 42.19}], "verified": true}
+{"arm": "auto", "trial": 3, "agents": 2, "wall_ms": 61.54, "cpu_ms": 151.59, "times": [{"add_ms": 33.83, "status_ms": 27.51}, {"add_ms": 33.97, "status_ms": 27.46}], "verified": true}
+{"arm": "stock", "trial": 3, "agents": 2, "wall_ms": 126.42, "cpu_ms": 147.44, "times": [{"add_ms": 34.86, "status_ms": 90.79}, {"add_ms": 34.78, "status_ms": 91.5}], "verified": true}
+{"arm": "two", "trial": 3, "agents": 1, "wall_ms": 56.0, "cpu_ms": 68.99, "times": [{"add_ms": 29.31, "status_ms": 26.59}], "verified": true}
+{"arm": "auto", "trial": 3, "agents": 1, "wall_ms": 53.72, "cpu_ms": 73.23, "times": [{"add_ms": 23.46, "status_ms": 30.16}], "verified": true}
+{"arm": "stock", "trial": 3, "agents": 1, "wall_ms": 58.02, "cpu_ms": 57.64, "times": [{"add_ms": 33.93, "status_ms": 23.99}], "verified": true}
+{"arm": "auto", "trial": 4, "agents": 1, "wall_ms": 63.91, "cpu_ms": 74.08, "times": [{"add_ms": 23.07, "status_ms": 40.74}], "verified": true}
+{"arm": "stock", "trial": 4, "agents": 1, "wall_ms": 63.86, "cpu_ms": 61.6, "times": [{"add_ms": 35.62, "status_ms": 28.12}], "verified": true}
+{"arm": "two", "trial": 4, "agents": 1, "wall_ms": 35.9, "cpu_ms": 51.42, "times": [{"add_ms": 28.51, "status_ms": 7.29}], "verified": true}
+{"arm": "auto", "trial": 4, "agents": 2, "wall_ms": 120.58, "cpu_ms": 151.64, "times": [{"add_ms": 34.75, "status_ms": 85.65}, {"add_ms": 30.92, "status_ms": 89.53}], "verified": true}
+{"arm": "stock", "trial": 4, "agents": 2, "wall_ms": 59.48, "cpu_ms": 116.33, "times": [{"add_ms": 34.42, "status_ms": 24.58}, {"add_ms": 35.41, "status_ms": 23.99}], "verified": true}
+{"arm": "two", "trial": 4, "agents": 2, "wall_ms": 54.94, "cpu_ms": 144.28, "times": [{"add_ms": 30.64, "status_ms": 24.18}, {"add_ms": 30.32, "status_ms": 24.42}], "verified": true}
+{"arm": "auto", "trial": 4, "agents": 4, "wall_ms": 94.86, "cpu_ms": 355.99, "times": [{"add_ms": 54.01, "status_ms": 36.72}, {"add_ms": 58.28, "status_ms": 36.4}, {"add_ms": 56.89, "status_ms": 36.71}, {"add_ms": 52.85, "status_ms": 38.65}], "verified": true}
+{"arm": "stock", "trial": 4, "agents": 4, "wall_ms": 84.85, "cpu_ms": 317.99, "times": [{"add_ms": 48.42, "status_ms": 36.22}, {"add_ms": 43.32, "status_ms": 37.68}, {"add_ms": 43.21, "status_ms": 38.31}, {"add_ms": 46.31, "status_ms": 37.31}], "verified": true}
+{"arm": "two", "trial": 4, "agents": 4, "wall_ms": 90.95, "cpu_ms": 346.58, "times": [{"add_ms": 49.77, "status_ms": 38.2}, {"add_ms": 50.18, "status_ms": 38.46}, {"add_ms": 49.65, "status_ms": 38.36}, {"add_ms": 54.14, "status_ms": 36.51}], "verified": true}
+{"arm": "auto", "trial": 5, "agents": 4, "wall_ms": 99.2, "cpu_ms": 362.62, "times": [{"add_ms": 58.15, "status_ms": 37.94}, {"add_ms": 50.24, "status_ms": 39.07}, {"add_ms": 50.07, "status_ms": 39.25}, {"add_ms": 62.03, "status_ms": 36.96}], "verified": true}
+{"arm": "two", "trial": 5, "agents": 4, "wall_ms": 95.15, "cpu_ms": 342.39, "times": [{"add_ms": 48.43, "status_ms": 37.17}, {"add_ms": 61.86, "status_ms": 33.13}, {"add_ms": 45.02, "status_ms": 39.49}, {"add_ms": 50.06, "status_ms": 36.91}], "verified": true}
+{"arm": "stock", "trial": 5, "agents": 4, "wall_ms": 84.57, "cpu_ms": 319.52, "times": [{"add_ms": 44.27, "status_ms": 38.43}, {"add_ms": 43.25, "status_ms": 38.26}, {"add_ms": 46.09, "status_ms": 37.71}, {"add_ms": 47.44, "status_ms": 36.93}], "verified": true}
+{"arm": "auto", "trial": 5, "agents": 2, "wall_ms": 56.68, "cpu_ms": 147.8, "times": [{"add_ms": 32.51, "status_ms": 23.95}, {"add_ms": 31.79, "status_ms": 24.75}], "verified": true}
+{"arm": "two", "trial": 5, "agents": 2, "wall_ms": 54.81, "cpu_ms": 144.28, "times": [{"add_ms": 30.42, "status_ms": 23.95}, {"add_ms": 30.87, "status_ms": 23.85}], "verified": true}
+{"arm": "stock", "trial": 5, "agents": 2, "wall_ms": 58.11, "cpu_ms": 115.01, "times": [{"add_ms": 33.75, "status_ms": 24.11}, {"add_ms": 33.89, "status_ms": 24.1}], "verified": true}
+{"arm": "auto", "trial": 5, "agents": 1, "wall_ms": 45.89, "cpu_ms": 72.3, "times": [{"add_ms": 21.98, "status_ms": 23.82}], "verified": true}
+{"arm": "two", "trial": 5, "agents": 1, "wall_ms": 50.36, "cpu_ms": 65.56, "times": [{"add_ms": 26.42, "status_ms": 23.86}], "verified": true}
+{"arm": "stock", "trial": 5, "agents": 1, "wall_ms": 57.21, "cpu_ms": 56.61, "times": [{"add_ms": 33.13, "status_ms": 23.99}], "verified": true}

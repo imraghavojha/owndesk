@@ -27,3 +27,16 @@ The hidden verifier copied only the affected library directories to a fresh base
 | Total | 626.32 | 557.9 | 87 | 66 |
 
 Times sum two runs per profile and issue. Wall time includes inference and the agent's own verification, excluding the separate hidden grader. Calls count outer tool requests. Overall, wall time fell 10.9%, total CPU fell from 98.24 s to 93.25 s, and uncached input tokens fell from 149,324 to 120,988. The mean scope peak rose from 137.1 to 167.1 MiB. The workflow was faster in 10 of 12 pairs, missed the 20% aggregate elapsed-time goal and was slower on Pylint overall. Model and host variability are substantial, especially with two trials per cell.
+
+## Data tasks with no tool suggestion
+
+[neutral.jsonl](neutral.jsonl) contains a new series with identical task prompts and no mention of the workspace tool. Each arm received each of the two public data tasks four times. Orders balance position for each task. The verifier and access mode were unchanged. The `t3os` arm kept the T3 OS shell profile and `shell` used stock shell settings. `lean` added the [short shell guidance](https://github.com/imraghavojha/owndesk/blob/f6167ca/AGENTS.md) and tools on PATH. `work` added the optional MCP server to that environment.
+
+| Arm | Passed | Wall s | CPU s | Mean peak MiB | Outer tool calls | Uncached input | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| t3os | 8/8 | 269.35 | 19.39 | 95.6 | 25 | 37,985 | 9,179 |
+| lean | 8/8 | 272.04 | 20.58 | 91.7 | 23 | 46,804 | 9,629 |
+| work | 8/8 | 268.07 | 20.99 | 118.0 | 21 | 39,622 | 9,517 |
+| shell | 8/8 | 292.59 | 19.28 | 101.8 | 26 | 45,120 | 9,818 |
+
+All 32 runs passed and preserved the inputs. None of the agents called the workspace server. The difference between 268.07, 269.35 and 272.04 seconds over eight trials is too small for a speed claim. Keeping the optional server available raised measured memory use. A scripted replay in which the provider always chooses a new tool cannot predict whether a live agent will use it.

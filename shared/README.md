@@ -99,3 +99,36 @@ The default shell saves most setup, with less consistent gains under sandboxed p
 ## Groups of related operations
 
 The separate `groups` job compares `t3os`, `shell`, and `work`, each with four individual requests per turn and with a single request grouping those same operations. Both choices exercise all twelve original steps in three turns. The shell stops at the first unexpected exit. Python reopens inputs each time as before. An explicit separator lets the verifier check each output independently. [Six balanced orders](schedule.py) rotate all six choices for each workload and thread count. Comparing grouped and ungrouped requests measures the effect of changing the workflow. Comparing the two grouped shell arms isolates the effect of the configuration for that workflow.
+
+[Run 52561996059](https://github.com/imraghavojha/owndesk/actions/runs/52561996059) verified 24,192 operations in 15,120 tool requests over 864 cohorts. With separate calls as the T3 control, grouped stock shell turned in apparent speedups from 1.495× to 3.142×. **Giving the T3 shell the same grouping reduced those ratios to 1.002× through 1.127×.** Agents on either system can use this technique. The guided workflow cannot take credit for a platform-level difference.
+
+Here the first ratio compares grouped stock shell turns with **ungrouped** T3 turns. Every subsequent ratio uses **grouped** T3 as the control, and all candidates are grouped. Turn time starts after the threads open. Cold includes the server launch and thread opening. Memory is MiB at the last turn for grouped T3 / stock shell / work. See [24.04 details](../52561996059/24.04/host.txt) and [26.04 details](../52561996059/26.04/host.txt).
+
+| Host | Task | Threads | Shell vs separate | Shell turns | Shell cold | Work turns | Work cold | Work CPU | Memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [24.04 full](../52561996059/24.04/fullcold.jsonl) | coding | 1 | 1.618× | 1.009× | 0.993× | 1.173× | 1.015× | 0.963× | 34.5 / 35.0 / 39.9 |
+| [24.04 full](../52561996059/24.04/fullcold.jsonl) | coding | 2 | 1.558× | 1.008× | 1.002× | 1.179× | 1.007× | 0.947× | 39.6 / 40.4 / 51.0 |
+| [24.04 full](../52561996059/24.04/fullcold.jsonl) | coding | 4 | 1.495× | 1.008× | 0.991× | 1.139× | 0.970× | 0.948× | 47.3 / 48.2 / 70.5 |
+| [24.04 full](../52561996059/24.04/fullcold.jsonl) | analysis | 1 | 2.495× | 1.024× | 1.014× | 2.041× | 1.322× | 1.195× | 35.1 / 35.4 / 45.1 |
+| [24.04 full](../52561996059/24.04/fullcold.jsonl) | analysis | 2 | 2.328× | 1.007× | 1.001× | 1.786× | 1.236× | 1.174× | 39.7 / 40.8 / 60.0 |
+| [24.04 full](../52561996059/24.04/fullcold.jsonl) | analysis | 4 | 2.108× | 1.016× | 0.996× | 1.586× | 1.186× | 1.236× | 47.6 / 48.9 / 87.9 |
+| [24.04 sandbox](../52561996059/24.04/sandboxcold.jsonl) | coding | 1 | 2.160× | 1.010× | 1.005× | 1.529× | 1.029× | 0.942× | 34.6 / 34.8 / 59.0 |
+| [24.04 sandbox](../52561996059/24.04/sandboxcold.jsonl) | coding | 2 | 2.137× | 1.002× | 0.998× | 1.518× | 1.011× | 0.919× | 39.3 / 40.3 / 88.9 |
+| [24.04 sandbox](../52561996059/24.04/sandboxcold.jsonl) | coding | 4 | 2.002× | 1.010× | 0.994× | 1.461× | 0.992× | 0.948× | 48.3 / 49.5 / 146.1 |
+| [24.04 sandbox](../52561996059/24.04/sandboxcold.jsonl) | analysis | 1 | 2.811× | 1.021× | 1.015× | 2.582× | 1.240× | 1.103× | 34.9 / 35.5 / 59.4 |
+| [24.04 sandbox](../52561996059/24.04/sandboxcold.jsonl) | analysis | 2 | 2.724× | 1.006× | 0.995× | 2.189× | 1.166× | 1.052× | 39.6 / 40.6 / 88.6 |
+| [24.04 sandbox](../52561996059/24.04/sandboxcold.jsonl) | analysis | 4 | 2.457× | 1.009× | 0.996× | 1.937× | 1.145× | 1.122× | 46.9 / 48.0 / 145.7 |
+| [26.04 full](../52561996059/26.04/fullcold.jsonl) | coding | 1 | 1.870× | 1.078× | 1.030× | 1.277× | 1.065× | 0.992× | 36.2 / 37.0 / 43.6 |
+| [26.04 full](../52561996059/26.04/fullcold.jsonl) | coding | 2 | 1.911× | 1.086× | 1.058× | 1.304× | 1.032× | 0.968× | 41.0 / 42.0 / 56.3 |
+| [26.04 full](../52561996059/26.04/fullcold.jsonl) | coding | 4 | 1.883× | 1.114× | 1.041× | 1.315× | 0.996× | 0.992× | 49.4 / 49.5 / 79.6 |
+| [26.04 full](../52561996059/26.04/fullcold.jsonl) | analysis | 1 | 2.880× | 1.127× | 1.056× | 2.259× | 1.265× | 1.175× | 36.8 / 37.4 / 48.4 |
+| [26.04 full](../52561996059/26.04/fullcold.jsonl) | analysis | 2 | 2.794× | 1.108× | 1.063× | 2.019× | 1.201× | 1.143× | 41.9 / 42.4 / 65.3 |
+| [26.04 full](../52561996059/26.04/fullcold.jsonl) | analysis | 4 | 2.515× | 1.080× | 1.049× | 1.819× | 1.184× | 1.209× | 49.2 / 50.6 / 95.6 |
+| [26.04 sandbox](../52561996059/26.04/sandboxcold.jsonl) | coding | 1 | 2.405× | 1.073× | 0.990× | 1.597× | 0.987× | 0.953× | 36.3 / 37.0 / 63.0 |
+| [26.04 sandbox](../52561996059/26.04/sandboxcold.jsonl) | coding | 2 | 2.364× | 1.056× | 1.022× | 1.612× | 1.054× | 0.947× | 41.0 / 42.0 / 94.7 |
+| [26.04 sandbox](../52561996059/26.04/sandboxcold.jsonl) | coding | 4 | 2.289× | 1.061× | 1.033× | 1.609× | 1.003× | 0.963× | 49.6 / 51.0 / 155.3 |
+| [26.04 sandbox](../52561996059/26.04/sandboxcold.jsonl) | analysis | 1 | 3.142× | 1.089× | 0.975× | 2.812× | 1.248× | 1.062× | 37.1 / 37.5 / 62.7 |
+| [26.04 sandbox](../52561996059/26.04/sandboxcold.jsonl) | analysis | 2 | 3.091× | 1.091× | 1.036× | 2.489× | 1.145× | 1.041× | 41.6 / 42.5 / 93.2 |
+| [26.04 sandbox](../52561996059/26.04/sandboxcold.jsonl) | analysis | 4 | 2.798× | 1.098× | 1.054× | 2.228× | 1.137× | 1.095× | 48.9 / 49.9 / 152.8 |
+
+With matched groups, the optional server cleared 1.2× on active analysis turns in all twelve cases. It cleared that mark in six analysis cases and no coding cases when starting cold. It used more memory at every setting. The stock shell remains the default.

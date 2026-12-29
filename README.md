@@ -70,3 +70,9 @@ The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded
 ## Concurrent Codex threads
 
 [Shared server results](shared/README.md) separate time to initialize the client, open concurrent threads and complete three turns. The tables include memory use, CPU cost and cold-start misses.
+
+[Grouped operations](shared/README.md#groups-of-related-operations) let both environments use the same number of tool requests. Changing the number of round trips had a larger effect than the difference between the two shell configurations.
+
+## Worktree creation
+
+[Checkout worker settings](checkout/README.md) changed which strategy finished first at one and four simultaneous launches. The test verified the file contents and independent staging areas of 756 worktrees.
