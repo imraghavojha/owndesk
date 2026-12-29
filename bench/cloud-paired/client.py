@@ -71,8 +71,7 @@ class Desktop:
         self.ident = 0
 
     def start(self):
-        cmd = (["/usr/bin/python3", "/usr/local/lib/t3os/desktop_mcp.py"] if self.t3 else
-               [ROOT / "mcp/.venv/bin/python", "-Bu", ROOT / "mcp/server.py"])
+        cmd = ["/usr/bin/python3", "/usr/local/lib/t3os/desktop_mcp.py"] if self.t3 else [CLI, "mcp"]
         self.proc = subprocess.Popen(cmd, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL)
         meta = dict(protocolVersion=VERSION, capabilities={}, clientInfo=dict(name="paired", version="1"))

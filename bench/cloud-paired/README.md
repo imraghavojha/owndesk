@@ -6,6 +6,8 @@ The plan selects Ubuntu 24.04 (the default) or 26.04 with the `ubuntu` field. Ea
 
 ## How to read the comparison
 
+The client starts the registered command on each system. `connect_ms` includes process startup, initialization and tool discovery. It excludes the first desktop action. OwnDesk runs through `agent-desktop mcp`. Earlier campaigns through `44946b0` invoked `mcp/server.py` directly, skipping the CLI and its session selection.
+
 Fresh jobs use T3 OS's anonymous MCP session. T3 OS 0.0.8 keeps named screens for up to 30 minutes, so a named disconnect no longer means the desktop was destroyed. OwnDesk supplies a unique ID and explicitly stops the desktop. The second half of a return visit reuses the enrollment ID after full shutdown. Both remembered identity and re-entry are valid, and the site records which occurred. Keep the enrollment time and any fallback visible. Historical runs at 0.0.6 used named sessions and polled the space list with its CLI.
 
 Run `python3 -B bench/cloud-paired/score.py ARCHIVE --require 0.8` to check a campaign. Include the measured commit's `plan.json` alongside every `paired-SEED` directory. The command prints JSON lines, exits nonzero for an incomplete campaign and lists missed task/width combinations on stderr. It reports the six-task mix for continuity, and tests the individual workloads at widths 1, 2 and 4. A fast pooled result cannot offset a slow task.
