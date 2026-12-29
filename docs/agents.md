@@ -92,3 +92,32 @@ owndesk-job logs project-test
 Only status 0 confirms success. A running job returns 124 when the wait ends. A missing or failed job returns 1. Omit `--wait 60` to check immediately. The result includes the command's exit status. A terminated job may show `Result=success` and a signal number, so the helper also checks `ExecMainStatus`.
 
 The logs command prints the last 4 KiB. Start prints the full log path. When finished, run `owndesk-job clean project-test` to remove the job and its log. Cleaning a running job stops it. To turn off lingering later, use `sudo loginctl disable-linger "$USER"`.
+
+## Prepare a base for repeated VM launches
+
+On a Linux builder with QEMU and libguestfs, you can install the common packages once. Each new VM gets a private writable overlay and runs the normal cloud-init profile. This trades a larger base and a one-time build for smaller worker disks and a shorter first boot.
+
+Start with a verified, **never booted** Ubuntu Minimal 24.04 or 26.04 amd64 qcow2 image. Set `ubuntu` to its absolute path. Check that `libguestfs-test-tool` works for the builder account and that the appliance can reach the Ubuntu mirrors. Run this in Bash from the OwnDesk checkout.
+
+```bash
+ubuntu=/path/to/ubuntu-minimal.img
+work="$HOME/owndesk-images"
+mkdir -m 700 "$work" &&
+  tools/cloud-init.sh > "$work/owndesk.yaml" &&
+  tools/cloud-init.sh --preinstall > "$work/preinstall.sh" &&
+  cd "$work" &&
+  qemu-img create -f qcow2 -F qcow2 -b "$ubuntu" stage.qcow2 &&
+  virt-customize --format qcow2 -a stage.qcow2 --run preinstall.sh --truncate /etc/machine-id --no-logfile &&
+  virt-sparsify --in-place --format qcow2 stage.qcow2 &&
+  qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 base.qcow2 &&
+  qemu-img compare -f qcow2 -F qcow2 stage.qcow2 base.qcow2 &&
+  chmod 400 base.qcow2
+```
+
+After a successful build, keep `base.qcow2` read-only and discard the temporary stage. For each worker, choose a new disk name and create an overlay.
+
+```sh
+qemu-img create -f qcow2 -F qcow2 -b "$PWD/base.qcow2" worker-1.qcow2 15G
+```
+
+Boot the overlay with its own instance ID and SSH key. Supply `owndesk.yaml` as cloud-init user data. Keep the base in place while any worker depends on it. Each worker still needs mirror access. Build replacement bases from fresh Ubuntu images to pick up system updates.

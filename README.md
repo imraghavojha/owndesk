@@ -53,6 +53,8 @@ Follow the [setup guide](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/setu
 
 Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
 
+For repeated launches on QEMU, [prepare the packages once](docs/agents.md#prepare-a-base-for-repeated-vm-launches) and give each worker a private disk.
+
 First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service.
 
 The VM uses [T3 OS’s file limits](https://github.com/imraghavojha/owndesk/blob/0a44ffcd6940ff9bd0b4587be8efce660258e34b/boot/parity.md#file-watching-in-parallel-worktrees). Each user gets 524,288 file watches and 1,024 inotify instances. New user logins and systemd user services get open-file limits of 65,536 soft and 1,048,576 hard. This let 12 simultaneous T3 Code worktrees watch edits on both Ubuntu releases. Three worked with the original limits.
