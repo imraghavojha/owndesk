@@ -1,5 +1,5 @@
 """One instance, many threads, one local deterministic provider per workspace."""
-import argparse, itertools, json, os, shutil, subprocess, sys, tempfile, threading, time
+import argparse, json, os, shutil, subprocess, sys, tempfile, threading
 from contextlib import ExitStack
 from http.server import HTTPServer
 from pathlib import Path
@@ -68,6 +68,16 @@ def prepare(server,root,hook,seed,args):
     return dict(model='gpt-6.3-astra',modelProvider='localtest',cwd=str(root),config=cfg,
                 ephemeral=True,sandbox=args.sandbox,approvalPolicy='never')
 
+def group(steps, task):
+    names, code, expected = zip(*steps)
+    if task == "coding":
+        # Stop on the first unexpected exit. Each command keeps its original status logic.
+        source = " && echo __END_STEP__ && ".join("{\n" + cmd + "\n}" for cmd in code)
+    else:
+        source = "\nprint('__END_STEP__')\n".join(code)
+    return [("/".join(names), source, tuple(str(x) for x in expected))]
+
+
 def cohort(folder,hook,args):
     env=dict(HOME=str(folder), CODEX_HOME=str(folder/'.codex'), USER=os.environ['USER'],
              SHELL='/bin/bash', PATH='/usr/local/bin:/usr/bin:/bin', LANG='C.UTF-8')
@@ -111,7 +121,8 @@ def cohort(folder,hook,args):
                     server.index=0
                     server.offset=5*r
                     server.calls=[]
-                    server.steps=schedules[k][4*r:4*(r+1)]
+                    steps=schedules[k][4*r:4*(r+1)]
+                    server.steps=group(steps,args.task) if args.group else steps
                 before_cpu,_=sample()
                 before=clock()
                 for i,tid in enumerate(ids,1):
@@ -131,7 +142,7 @@ def cohort(folder,hook,args):
         allcpu=replay.cpu()
         if args.task=='coding':
             for tree,_,_ in cases:workloads.verify(tree)
-        return dict(arm=args.profile,task=args.task,agents=args.agents,mode=args.sandbox,seed=args.seed,
+        return dict(arm=args.profile+("-group" if args.group else ""),task=args.task,agents=args.agents,mode=args.sandbox,seed=args.seed,
             init_ms=ms(ready-start),open_ms=ms(launch-ready),wall_ms=ms(end-start),start_ram=start_ram,
             turn_ms=ms(end-launch),exit_ms=ms(stop-end),active_cpu_ms=ms(cost-base),
             cpu_ms=ms(allcpu-base),turn_cpu_ms=ms(cost-launch_cpu),ram_mib=ram,turns=turns)
@@ -143,6 +154,7 @@ if __name__=='__main__':
     p.add_argument('agents',type=int,choices=[1,2,4])
     p.add_argument('--seed',type=int,default=35)
     p.add_argument('--full-access',action='store_true')
+    p.add_argument('--group',action='store_true')
     args=p.parse_args()
     args.sandbox='danger-full-access' if args.full_access else 'workspace-write' if args.task=='coding' else 'read-only'
     hook=Path(os.environ['T3'])/'stick/root/usr/local/lib/t3os/agent-shell.sh'

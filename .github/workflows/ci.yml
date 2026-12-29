@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts]
+        options: [server, node, monitor, shared, checkouts, groups]
         default: server
         required: true
 permissions:
@@ -78,13 +78,15 @@ jobs:
           path: ${{ runner.temp }}/measurements/*.json
           retention-days: 14
   shared:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'shared'
+    if: contains(fromJSON('["shared","groups"]'), inputs.suite)
+    env:
+      SUITE: ${{ inputs.suite }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v6
         with:
@@ -125,25 +127,35 @@ jobs:
           } | tee reports/host.txt
           git -C candidate apply "$PWD/shared/replay.patch"
           for mode in sandboxcold fullcold; do
+            if [[ $SUITE == groups ]]; then
+              seed=600
+              if [[ $mode == fullcold ]]; then seed=700; fi
+              python3 -B shared/schedule.py "$seed" > "$RUNNER_TEMP/plan"
+            else
+              jq -r '[.arm,.task,.agents,.seed] | @tsv' "shared/$mode.jsonl" > "$RUNNER_TEMP/plan"
+            fi
             flags=()
             if [[ $mode == fullcold ]]; then flags+=(--full-access); fi
             while read -r arm task agents seed; do
+              group=()
+              if [[ $arm == *-group ]]; then group+=(--group); fi
               sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
                 --working-directory="$PWD/candidate" --setenv="PATH=$PATH" --setenv="T3=$PWD/t3os" \
                 -p PrivateNetwork=yes -p RuntimeMaxSec=160s -- \
-                python3 -B "$PWD/shared/trial.py" "$arm" "$task" "$agents" --seed "$seed" \
+                python3 -B "$PWD/shared/trial.py" "${arm%-group}" "$task" "$agents" --seed "$seed" "${group[@]}" \
                   "${flags[@]}" </dev/null >> "reports/$mode.jsonl"
               n=$(wc -l < "reports/$mode.jsonl")
               if ((n % 12 == 0)); then echo "$mode $n"; fi
-            done < <(jq -r '[.arm,.task,.agents,.seed] | @tsv' "shared/$mode.jsonl")
-            jq -s -e 'length == 96 and all(.[]; ([.turns[].sessions[].calls[]] | length) == (12*.agents))
+            done < "$RUNNER_TEMP/plan"
+            diff -u <(tr '\t' ' ' < "$RUNNER_TEMP/plan") <(jq -r '[.arm,.task,.agents,.seed] | join(" ")' "reports/$mode.jsonl")
+            jq -s -e 'length > 0 and all(.[]; ([.turns[].sessions[].calls[].name | split("/")[]] | length) == (12*.agents))
               and all(.[].turns[].sessions[].calls[]; .ok == true)' "reports/$mode.jsonl"
           done
         shell: bash
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: shared-${{ matrix.os }}
+          name: ${{ inputs.suite }}-${{ matrix.os }}
           path: reports/
           retention-days: 14
   checkouts:

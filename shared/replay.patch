@@ -1,6 +1,16 @@
 --- a/bench/agents/replay.py
 +++ b/bench/agents/replay.py
-@@ -65,12 +65,13 @@
+@@ -49,6 +49,9 @@
+         if shell:
+             status, _, result = result.partition("\n")
+             ok = ok and status == "exit 0"
++    if isinstance(expected, tuple):
++        fields = tuple(part.strip() for part in result.split("__END_STEP__"))
++        return ok and fields == expected, len(result.encode())
+     return ok and result.strip() == str(expected), len(result.encode())
+ 
+ 
+@@ -65,12 +68,13 @@
              raw = subprocess.check_output(["zstd", "-qd"], input=raw, timeout=10)
          request = json.loads(raw)
          i = run.index
@@ -15,7 +25,7 @@
                  raise ValueError("unexpected call ID")
              shell = run.profile == "work" and run.task == "coding"
              ok, size = grade(reply["output"], expected, shell)
-@@ -78,10 +79,10 @@
+@@ -78,10 +82,10 @@
                  print(f"{run.profile}/{name}: {str(reply['output'])[:500]}", file=sys.stderr)
              run.calls.append(dict(name=name, ms=ms(arrived - run.sent), ok=ok, bytes=size))
          if i < len(run.steps):
@@ -28,7 +38,7 @@
          run.index += 1
          self.send_response(200)
          self.send_header("Content-Type", "text/event-stream")
-@@ -91,10 +92,10 @@
+@@ -91,10 +95,10 @@
              data = json.dumps(dict(type="response." + kind, **fields)).encode()
              self.wfile.write(b"data: " + data + b"\n\n")
  

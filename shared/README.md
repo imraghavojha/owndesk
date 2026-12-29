@@ -4,7 +4,7 @@ A single app server owns one, two or four concurrent threads. Each uses its own 
 
 ## Reproduce
 
-Use a disposable Linux VM or CI runner without credentials. The [workflow](../.github/workflows/ci.yml) installs Codex CLI 0.180.0 and checks out both revisions. Select `shared` to replay the schedules in the raw files. To inspect a single sandboxed cohort, apply the ID offset patch to a **disposable** checkout of [the harness](https://github.com/imraghavojha/owndesk/tree/e2beecab4028a767a55c68f8eeecdc3fac4b303e/bench/agents). The patch keeps call IDs unique across turns. Run from that checkout with `evidence` set to the absolute path of this evidence branch.
+Use a disposable Linux VM or CI runner without credentials. The [workflow](../.github/workflows/ci.yml) installs Codex CLI 0.180.0 and checks out both revisions. Select `shared` to replay the schedules in the raw files. To inspect a single sandboxed cohort, apply the ID offset patch to a **disposable** checkout of [the harness](https://github.com/imraghavojha/owndesk/tree/e2beecab4028a767a55c68f8eeecdc3fac4b303e/bench/agents). The patch keeps call IDs unique across turns and checks each expected result separately in grouped calls. Run from that checkout with `evidence` set to the absolute path of this evidence branch.
 
 ```sh
 git apply "$evidence/shared/replay.patch"
@@ -95,3 +95,7 @@ The default shell saves most setup, with less consistent gains under sandboxed p
 | analysis | 1 | 1066.8 | 1.146× | 1.194× | 5.720× | 3.183× | 2.446× | 2.202× | 38.5 / 63.7 |
 | analysis | 2 | 1369.5 | 1.165× | 1.284× | 4.650× | 2.763× | 2.277× | 2.289× | 43.4 / 95.4 |
 | analysis | 4 | 2165.3 | 1.227× | 1.291× | 4.874× | 2.539× | 2.230× | 2.415× | 54.5 / 157.3 |
+
+## Groups of related operations
+
+The separate `groups` job compares `t3os`, `shell`, and `work`, each with four individual requests per turn and with a single request grouping those same operations. Both choices exercise all twelve original steps in three turns. The shell stops at the first unexpected exit. Python reopens inputs each time as before. An explicit separator lets the verifier check each output independently. [Six balanced orders](schedule.py) rotate all six choices for each workload and thread count. Comparing grouped and ungrouped requests measures the effect of changing the workflow. Comparing the two grouped shell arms isolates the effect of the configuration for that workflow.
