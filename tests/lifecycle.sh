@@ -254,7 +254,8 @@ rm "$listener"
 touch "$fixture/no-listener"
 if AGENT_DESKTOP_ID=healthy "$cli" _guard 2>/dev/null; then exit 1; fi
 rm "$fixture/no-listener"
-AGENT_DESKTOP_ID=healthy "$cli" _guard
+# Another desktop is checking readiness after admission.
+AGENT_DESKTOP_ID=healthy flock -s "$fixture/agent-desktops.lock" "$cli" _guard
 echo 'PASS active and ambiguous takeover state blocks worker input after a release'
 # Even with the token, lease and display of a running desktop, a caller
 # identifying a different thread must never pass its worker guard.

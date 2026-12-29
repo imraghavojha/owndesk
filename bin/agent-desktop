@@ -297,9 +297,9 @@ start_desktop() {
         unlock_desktops
         while :; do
             wait_runtime start
-            # Read readiness under the lock we need to publish the lease.
-            # A pending start releases it before the next wait.
-            lock_desktops
+            # Admission is complete. Readiness checks can share the lock
+            # with input guards while stop and eviction stay exclusive.
+            lock_desktops -s
             properties=$(pool_state) || die "$failure"
             case $'\n'$properties$'\n' in
                 *$'\nActiveState=active\n'*)
@@ -469,7 +469,7 @@ case $verb in
         exec -- "$@"
         ;;
     _guard)
-        lock_desktops -w 5 || die 'Could not lock desktop allocation.'
+        lock_desktops -s -w 5 || die 'Could not lock desktop allocation.'
         [[ ${AGENT_DESKTOP_EXPECTED_LEASE:-} ]] ||
             die 'The worker must supply the private desktop lease.'
         # We hold both input and allocation locks. Fetch both units in one
