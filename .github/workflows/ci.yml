@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent]
         default: server
         required: true
       verification:
@@ -637,5 +637,86 @@ jobs:
         if: always()
         with:
           name: quota-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
+
+  concurrent:
+    if: inputs.suite == 'concurrent'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [dependencies, vue]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SUITE: ${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: ${{ matrix.suite == 'vue' && 'vuejs/core' || 'pingdotgg/t3code' }}
+          ref: ${{ matrix.suite == 'vue' && '79fb253e7fc416c8d38f2473cec57aa9527a74df' || '5a750d1a8cbf7911424c0d3515eadaba4a784d44' }}
+          path: sample
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Warm the content store
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/deps"
+          mkdir -p "$d/home" "$d/store" reports
+          npm install --prefix "$d/tools" --no-save --no-audit --ignore-scripts "$(jq -r .packageManager sample/package.json)"
+          path="$d/tools/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
+          echo "$path" > "$d/path"
+          cd sample
+          projects=()
+          if [[ $SUITE == dependencies ]]; then projects=(--filter @t3tools/monorepo --filter @t3tools/shared...); fi
+          env -i HOME="$d/home" PATH="$path" LANG=C.UTF-8 USER="$(id -un)" \
+            pnpm "${projects[@]}" install --ignore-scripts \
+              --frozen-lockfile --store-dir "$d/store"
+      - name: Compare independent test runs and shared build queues
+        shell: bash
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/deps"
+          path=$(cat "$d/path")
+          {
+            git -C sample rev-parse HEAD
+            PATH="$path" node --version
+            PATH="$path" pnpm --version
+            uname -srmo
+            nproc
+            lscpu | grep 'Model name:'
+            grep -E '^(MemTotal|SwapTotal)' /proc/meminfo
+          } | tee reports/host.txt
+          service=(sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)"
+              --working-directory="$PWD" -p PrivateNetwork=yes)
+          cmd=(/usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path"
+              python3 -B dependencies/suites.py sample "$d/store" "$SUITE" concurrent)
+          "${service[@]}" -- "${cmd[@]}" prepare </dev/null | tee reports/reference.jsonl
+          "${cmd[@]}" schedule > "$d/plan"
+          while read -r mode trial quota limit; do
+            rc=0
+            "${service[@]}" -p CPUQuota="$quota%" -p "MemoryMax=${limit}M" -- \
+              "${cmd[@]}" "$mode" "$trial" "$quota" "$limit" </dev/null > "$d/batch" || rc=$?
+            if ((rc)); then
+              jq -cn --arg mode "$mode" --argjson r "$trial" --argjson cpu "$quota" --argjson mem "$limit" \
+                --argjson rc "$rc" --arg project "$SUITE" \
+                '{mode:$mode,trial:$r,quota:$cpu,limit_mib:$mem,project:$project,exit:$rc,verified:false}' > "$d/batch"
+            fi
+            jq -ce . "$d/batch"
+          done < "$d/plan" | tee reports/suites.jsonl
+          jq -se --slurpfile ref reports/reference.jsonl '
+            ($ref | length)==4 and ([$ref[].reference] | unique | length)==1 and
+            length==32 and all(.verified and (.clients|length)==4) and
+            ([.[].clients[]|[.passed,.digest]] | unique) == [$ref[0].reference]' reports/suites.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: checks-${{ matrix.suite }}
           path: reports/
           retention-days: 14

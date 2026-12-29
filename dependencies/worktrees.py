@@ -52,11 +52,13 @@ def install(path, mode):
     return module
 
 
-def verify(path):
+def verify(path, workers=1, lock=None):
     root = path / ROOT
     result = path / "report.json"
+    prefix = ["flock", lock] if lock is not None else []
+    options = [f"--maxWorkers={workers}"] if workers else []
     try:
-        invoke(root, *COMMAND, "--maxWorkers=1", "--reporter=json", "--outputFile=" + str(result), *TESTS)
+        invoke(root, *prefix, *COMMAND, *options, "--reporter=json", "--outputFile=" + str(result), *TESTS)
     except RuntimeError:
         if result.is_file():
             data = json.loads(result.read_text())
