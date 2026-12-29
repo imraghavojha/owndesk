@@ -81,18 +81,17 @@ class StartupTests(unittest.TestCase):
             worker.type_text("example")
         send.assert_not_called()
 
-    def test_repeated_keys_in_editors_and_calculators(self):
-        with patch.object(worker, "fast_session", True), patch.object(worker, "desktop_x11") as display, \
+    def test_only_animated_buttons_require_extra_key_pacing(self):
+        with patch.object(worker, "desktop_x11") as display, \
                 patch.object(worker, "desktop_clients", return_value=(None, None, 42)), \
                 patch.object(worker.time, "sleep") as sleep, patch.dict(worker.button_times, clear=True):
             window = display.return_value.create_resource_object.return_value
-            for name in ("mousepad", "org.xfce.mousepad"):
-                window.get_wm_class.return_value = (name, name.title())
+            for names in (("new-notes", "NewNotes"), None):
+                window.get_wm_class.return_value = names
                 writer = Mock()
                 worker.steady_typing(writer)("coffee")
                 self.assertEqual([c.args[0] for c in writer.typewrite.call_args_list], [(c,) for c in "coffee"])
-                self.assertEqual([c.args for c in sleep.call_args_list], [(.005,), (.005,)])
-                sleep.reset_mock()
+                sleep.assert_not_called()
             window.get_wm_class.return_value = ("galculator", "Galculator")
             with patch.object(worker.time, "monotonic", return_value=10) as clock:
                 worker.steady_typing(Mock())("101")

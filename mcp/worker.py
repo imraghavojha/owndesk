@@ -827,42 +827,33 @@ def pixel(x, y):
     return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
 
-def typing_mode():
+def animated_buttons():
     try:
         client = desktop_x11()
-        _, _, active = desktop_clients(client)
+        active = desktop_clients(client)[2]
         if active:
             window = client.create_resource_object("window", active)
-            names = {name.lower() for name in window.get_wm_class() or ()}
-            if "galculator" in names:
-                return "buttons"
-            if fast_session and names.intersection({
-                    "mousepad", "org.xfce.mousepad", "gedit", "code",
-                    "google-chrome", "chromium", "chromium-browser", "firefox"}):
-                return "text"
+            return any(name.lower() == "galculator" for name in window.get_wm_class() or ())
     except Exception:
-        pass  # A closing window must not disable conservative pacing.
-    return "default"
+        pass
+    return False
 
 
 button_times = {}
 
 
-def paced_keys(keys, interval=0):
-    mode = typing_mode()
-    previous = None
+def paced_keys(keys):
+    if not animated_buttons():
+        yield from keys
+        return
     for key in keys:
-        if mode == "buttons":
-            # Galculator animates each button independently. It can drop the
-            # second 1 in 101, or the second 7 in 7 * 7 across two calls.
-            wait = button_times.get(key, 0) + .15 - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            button_times[key] = time.monotonic()
-        elif key == previous:
-            time.sleep(max(0, (.005 if mode == "text" else .15) - interval))
+        # Galculator animates each button independently. It can drop the
+        # second 1 in 101, or the second 7 in 7 * 7 across two calls.
+        wait = button_times.get(key, 0) + .15 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        button_times[key] = time.monotonic()
         yield key
-        previous = key
 
 
 def settle_paste(names, paused):
@@ -1017,7 +1008,7 @@ def steady_typing(module):
         if message:
             settle_launch(False)
         chords = ((key,) for key in message)
-        for chord in paced_keys(chords, interval):
+        for chord in paced_keys(chords):
             typewrite(chord, interval=interval, _pause=False)
         module._handlePause(_pause)
 

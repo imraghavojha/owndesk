@@ -11,15 +11,18 @@
 Each thread gets one MCP tool, `python`. It reads apps and pages as text and takes a screenshot only when asked. Variables persist between calls:
 
 ```python
-log(launch("galculator"))   # any installed app
-pyautogui.write("12", interval=0.15)
-pyautogui.press("*")
-pyautogui.write("34", interval=0.15)
-pyautogui.press("enter")
-log(ui())                   # the app's controls as text
-page = browser()            # Playwright page in this desktop's Chrome
+log(launch("mousepad"))     # replace with any installed editor
+log(windows())              # check which window has focus
+log(ui())                   # inspect the controls before typing
+
+# In the next call, once the blank document has focus
+type_text("Follow up on the delivery by noon.")
+key("ctrl", "s")
+log(ui())                   # inspect the save dialog
 view()                      # a screenshot, when text is not enough
 display(screenshot(region=(20, 40, 240, 80)))  # left, top, width, height
+
+page = browser()            # Playwright page in this desktop's Chrome
 ```
 
 ```text
