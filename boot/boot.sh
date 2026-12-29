@@ -63,7 +63,7 @@ for profile in "${profiles[@]}"; do
     case ${EXPERIMENT:-} in
         limits) [[ $profile != t3base ]] || continue ;;
         clients|coverage|provision) [[ $profile != base ]] || continue ;;
-        logout|ready|memory|named|discovery|confirm|waiting|packages) [[ $profile == own ]] || continue ;;
+        project|logout|ready|memory|named|discovery|confirm|waiting|packages) [[ $profile == own ]] || continue ;;
     esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
@@ -192,6 +192,10 @@ for profile in "${profiles[@]}"; do
                 sleep 31
                 "${remote[@]}" "bash -s -- check $mode" < "$repo/boot/$script.sh"
             done
+        fi
+        if [[ ${EXPERIMENT:-} == project ]]; then
+            tar -C "$repo" -cf - runner | "${remote[@]}" 'tar -xf -'
+            "${remote[@]}" 'bash -s' < "$repo/boot/project.sh"
         fi
         if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == discovery || ${EXPERIMENT:-} == confirm ]]; then
             tar -C "$repo" -cf - runner | "${remote[@]}" 'tar -xf -'

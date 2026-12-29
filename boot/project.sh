@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Fresh instance, no login or agent credentials. Test the client's own sandbox in the workspace.
+set -euo pipefail
+cd "$HOME"
+test ! -e .codex
+test "$(id -u)" != 0
+CODEX_NON_INTERACTIVE=1 CODEX_RELEASE=0.180.0 sh runner/install.sh </dev/null
+export PATH="$HOME/.local/bin:$PATH"
+codex --version | grep -F 0.180.0
+bwrap --version
+cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
+cd source
+# shellcheck disable=SC2016 # Arguments belong to the child shell.
+check=(codex sandbox -c 'sandbox_mode="workspace-write"' -- bash -ec '
+    test ! -w .git
+    (echo outside > ../outside) 2>/dev/null && exit 7
+    echo "$1" > entry
+    test "$(cat entry)" = "$1"
+    agent-check "test -s zlib.h" "git fsck --no-progress"' --)
+"${check[@]}" base
+test ! -e ../outside
+if owndesk ../worker bash -ec 'cat /proc/self/attr/current; echo worker > entry'; then
+    echo workspace_started
+    owndesk ../worker cat entry | grep -Fx worker
+    if owndesk ../worker "${check[@]}" private; then
+        owndesk ../worker cat entry | grep -Fx private
+        echo nested_verified
+    else
+        echo nested_unavailable
+    fi
+else
+    echo workspace_unavailable
+fi
+grep -Fx base entry
+test ! -e ../outside
+echo untouched
