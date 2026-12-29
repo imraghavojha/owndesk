@@ -1,5 +1,5 @@
 """Nested parallelism in one batch of independent checks, inside a measured CPU quota."""
-import hashlib, json, os, shlex, shutil, subprocess, sys, time, warnings
+import hashlib, itertools, json, os, shlex, shutil, subprocess, sys, time, warnings
 from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
@@ -74,6 +74,8 @@ def measure(kind, quota, variant, trial, record=False):
         env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
     if variant == "blas":
         env.update(OPENBLAS_NUM_THREADS="1")
+    if variant in ("sleep","brief"):
+        env.update(OPENBLAS_THREAD_TIMEOUT="4" if variant=="sleep" else "12")
     checks = []
     for i, task in enumerate(cases[kind]):
         path = f"out{i}"
@@ -100,6 +102,9 @@ def measure(kind, quota, variant, trial, record=False):
         if not ref.exists():
             shutil.copyfile(path,ref)
         row=dict(task=task,sha256=hashlib.sha256(data).hexdigest())
+        if record == "idle":
+            row["exact"] = data==ref.read_bytes()
+            passed &= row["exact"]
         if task=="fit" and record:
             import numpy as np
             x,y = np.load(ref),np.load(path)
@@ -126,6 +131,12 @@ if sys.argv[1]=="fit":
     fit(int(sys.argv[2]), sys.argv[3])
 elif sys.argv[1]=="solve":
     solve(int(sys.argv[2]), sys.argv[3])
+elif sys.argv[1]=="idle":
+    for trip,order in enumerate(itertools.permutations(["default","sleep","brief"])):
+        for q in ([100,200,400] if trip%2==0 else [400,200,100]):
+            for name in ["model","mixed","systems","solo"]:
+                for mode in order:
+                    print(name,q,mode,trip)
 elif sys.argv[1] in ("plan","blas","accuracy"):
     second=sys.argv[1]!="plan"
     tasks=["mixed","model","systems","solo"] if second else ["model","images","code","mixed","uneven"]
@@ -139,4 +150,5 @@ elif sys.argv[1] in ("plan","blas","accuracy"):
                 for v in (["default",option] if (i+j)%2==0 else [option,"default"]):
                     print(name,q,v,i)
 else:
-    measure(*sys.argv[1:5],record="accuracy" in sys.argv[5:])
+    mode=sys.argv[5] if len(sys.argv)>5 else None
+    measure(*sys.argv[1:5],record=mode if mode in ("accuracy","idle") else None)
