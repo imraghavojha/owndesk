@@ -14,6 +14,18 @@ Run the project's normal checks. Dependencies are shared writable files, and som
 
 Group related reads in the regular shell. [Matched replays](https://github.com/imraghavojha/owndesk/tree/fb684319c13e589183dd2144c4ba000a21d1a950/shared) found most of the improvement came from fewer requests. [Four test suites](https://github.com/imraghavojha/owndesk/tree/34cda4bd5ffe72eee031b09c03691ab4c3f35e8b/checks) already ran concurrently through native Codex calls. Use `agent-check` when you want less output or a lower worker limit.
 
+### Queue large builds when memory is tight
+
+Several agents can each follow a two-worker limit and still run eight compilers at once. On Linux, prefix each competing build with the same advisory lock. This example shares one lock across linked worktrees of one repository.
+
+```sh
+flock "$(git rev-parse --git-common-dir)" cmake --build build -j 2
+```
+
+Only callers using the lock wait. Git, searches and ordinary commands keep running. For separate projects on one account, use a shared path such as `"$XDG_RUNTIME_DIR/build.lock"` in a systemd login session.
+
+With four [memory-constrained builds](https://github.com/imraghavojha/owndesk/blob/0c1e3876f48755ee9d09f040f2da06c269e2f2ea/scheduling/memory.md), the queue avoided swapping and cut total time by 39–50%. When memory is plentiful, queuing [short tests](https://github.com/imraghavojha/owndesk/blob/0c1e3876f48755ee9d09f040f2da06c269e2f2ea/dependencies/suites.md) can make the batch take longer.
+
 ### Reuse dependencies across trusted checkouts
 
 For a Python project that runs from `src` with a pinned test requirements file, [a cached test environment](https://github.com/imraghavojha/owndesk/tree/f695f54d706b992c1d4d996d94545e527598fbbd/dependencies#python-test-environments) can skip creating and syncing a virtualenv per checkout. Use the project's usual setup when it requires an editable install or a managed environment.
