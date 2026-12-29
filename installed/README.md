@@ -18,6 +18,23 @@ The newer build ran first. The initial 11.11-second startup included 11.09 secon
 
 The [original workflow artifact](endurance-52478025151.jsonl) preserves all timings and checkpoints. At [f3bfa69](https://github.com/imraghavojha/owndesk/tree/f3bfa695a9f2cdaeeb4fb55a71bc8227ce0258a1), pass the path to that file to `python3 -B tests/verify/browser_report.py` to validate the traces and reproduce the statistics. Chrome was 158.0.8127.88.
 
+## Fresh and returning browser profiles
+
+The [first run](https://github.com/imraghavojha/owndesk/actions/runs/52490051016) and [second run](https://github.com/imraghavojha/owndesk/actions/runs/52490057203) used opposite starting orders on fresh runners. Both builds completed 224 of 224 local orders and 56 browser starts. Each start includes three tabs and a download. Each row pools sessions over two runners. Sessions in a concurrent batch share their host.
+
+| Desktops | Profile | Starts per build | Median start, 3850c0f | Median start, a14b7a0 | 95th percentile, 3850c0f | 95th percentile, a14b7a0 |
+|---:|---|---:|---:|---:|---:|---:|
+| 1 | fresh | 4 | 3.43 s | 2.38 s | 4.20 s | 7.85 s |
+| 1 | returning | 4 | 3.32 s | 2.15 s | 3.38 s | 2.23 s |
+| 2 | fresh | 8 | 3.43 s | 2.49 s | 3.54 s | 2.65 s |
+| 2 | returning | 8 | 3.34 s | 2.19 s | 3.61 s | 2.29 s |
+| 4 | fresh | 16 | 3.36 s | 2.64 s | 4.25 s | 2.88 s |
+| 4 | returning | 16 | 3.34 s | 2.16 s | 3.37 s | 2.24 s |
+
+The single fresh desktop has only four observations per build. The reported 95th percentile is the maximum. In the candidate-first run the first start took 7.85 s, including 7.83 s inside the combined call to open the tabs. The other three fresh single starts on that build took 2.23–2.50 s. Total CPU through cleanup across the two VMs was 409.70 s on the earlier build and 398.16 s on the newer one. The slow first launch also occurred during the endurance run above. There is too little evidence to attribute it to a specific component.
+
+At [a14b7a0](https://github.com/imraghavojha/owndesk/tree/a14b7a04f036626041e319fdbaa89fc7a5bebde4), give both [original-first](web-52490051016.jsonl) and [candidate-first](web-52490057203.jsonl) files to `python3 -B tests/verify/browser_report.py`. The test validates complete workloads, downloads, foreground interactions, browser and renderer counts, memory, CPU and teardown.
+
 ## Saving a browser receipt
 
 We copied a generated receipt in Chrome, opened an empty file in Mousepad and sent paste followed immediately by save in a single MCP call. A successful trial required the exact receipt on disk. We checked the trusted copy event and the clipboard before switching applications. The browser page had painted and reported focus before input.
