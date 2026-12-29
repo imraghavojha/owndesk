@@ -24,3 +24,9 @@ The [probe](metadata.py) checked the sorted package list, lookup output and simu
 [Run 52611471393](https://github.com/imraghavojha/owndesk/actions/runs/52611471393) used [apt-get clean](packages.patch) at the end of setup. This also removed the generated caches. The next package listing took [1,348 ms](../52611471393/24.04/after/own-metadata.jsonl) and [753 ms](../52611471393/26.04/after/own-metadata.jsonl). The caches subsequently grew back, so the initial smaller numbers overstated the lasting savings.
 
 Reproduce with the [workflow](../.github/workflows/ci.yml) using `metadata`, `packages` and `narrow` respectively. The guest script uses [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) and verifies its signed checksums. Archive contents and available updates change over time.
+
+## Verification of the shipped image
+
+[Run 52613912721](https://github.com/imraghavojha/owndesk/actions/runs/52613912721) used the merged profile without a patch. The generated cloud-init files from [the focused branch](https://github.com/imraghavojha/owndesk/actions/runs/52613280153) and [the full branch](https://github.com/imraghavojha/owndesk/actions/runs/52613778362) both had SHA-256 `2020aadfc9ac2c9038fea2bb528b4317b4b823bd32cf2c1aa99ddb80d82fc7fc`. Every installed file matched.
+
+[Ubuntu 24.04](../52613912721/24.04/minimal) used 1,108 MB with 385 packages. [Ubuntu 26.04](../52613912721/26.04/minimal) used 1,330 MB with 410 packages. Each guest ran 1,344 verified sandboxed operations and observed an edit on each of 12 concurrent watchers, with 6,026 watches per process. A successful and a failed service both retained the correct status after logout with lingering enabled. The distro namespace restriction remained enabled and the [client](client.sh) passed its sandbox probe. See the [earlier image](parity.md#shipped-cloud-profile) for the same checks before the storage change.

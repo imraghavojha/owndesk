@@ -81,9 +81,8 @@ def main(tmp):
             plan.extend((n,r,modes[int(k)]) for k in order)
     with ThreadPoolExecutor(4) as pool:
         for n,r,mode in plan:
-            slots=[tmp/f"agent{i}" for i in range(n)]
-            for path in slots:
-                path.mkdir()
+            dirs=[tempfile.TemporaryDirectory(dir=tmp) for _ in range(n)]
+            slots=[Path(d.name) for d in dirs]
             print(mode,n,r,file=sys.stderr,flush=True)
             before=wt.size(wt.STORE,source/".git")
             start_cpu=wt.cpu()
@@ -91,7 +90,9 @@ def main(tmp):
             results=list(pool.map(lambda i:run(mode,slots[i],seed,i,r<0), range(n)))
             wall=time.monotonic()-start
             cpu=wt.cpu()-start_cpu
-            views=[p/{"linked":"worktree","overlay":"upper","temporary":"output"}[mode] for p in slots]
+            views=[p/"output" for p in slots]
+            if mode!="temporary":
+                views.extend(p/("worktree" if mode=="linked" else "upper") for p in slots)
             extra=wt.size(wt.STORE,source/".git",*views)-before
             assert len({v["tree"] for v in results})==n
             for i,v in enumerate(results):
@@ -100,10 +101,10 @@ def main(tmp):
             assert not git(seed,"status","--porcelain") and git(seed,"rev-parse","HEAD")==head
             assert not git(source,"status","--porcelain") and git(source,"rev-parse","HEAD")==head
             start=time.monotonic()
-            for slot in slots:
+            for d,slot in zip(dirs,slots):
                 if mode=="linked":
                     git(source,"worktree","remove","--force",slot/"worktree")
-                shutil.rmtree(slot)
+                d.cleanup()
             print(json.dumps(dict(mode=mode,agents=n,trial=r,wall_s=round(wall,4),cpu_s=round(cpu,4),
                                   cleanup_s=round(time.monotonic()-start,4),view_bytes=extra,results=results)),flush=True)
 

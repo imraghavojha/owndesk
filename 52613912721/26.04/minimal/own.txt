@@ -1,0 +1,36 @@
+ssh_ready_s 12
+initialized_s 29
+os ubuntu 26.04
+root_used_bytes 1330499584
+packages 410
+installed_kib 1007465
+active_services 13
+configure_build_test_s 2.43 cpu_user 4.20 cpu_system 0.35 max_rss_kib 49808
+verified
+Linger=no
+Result=success
+ExecMainStatus=0
+Result=success
+ExecMainStatus=0
+missing_rejected stock
+cleaned stock
+Linger=yes
+Result=success
+ExecMainStatus=0
+Result=success
+ExecMainStatus=0
+Result=success
+ExecMainStatus=0
+ExecMainStatus=0
+verified linger-build
+Result=exit-code
+ExecMainStatus=7
+ExecMainStatus=7
+failure linger-fail
+jobs_verified linger
+cleaned linger
+client_install_s 3
+client_bytes 516239262
+namespace_policy 1
+stock_sandbox pass
+client_verified
