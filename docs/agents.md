@@ -32,3 +32,28 @@ For repeated C++ builds with the same directory layout, try [ccache with a works
 ```
 
 This can change paths embedded in the binary, including `__FILE__`. Check the results before adopting it. The first build of a new revision may see little benefit.
+
+## Keep a job running after SSH logout
+
+On a dedicated Ubuntu VM, enable lingering once for the account running the jobs. This starts its user manager at boot and keeps it running after logout. Skip this on accounts where services should end at logout.
+
+```sh
+sudo loginctl enable-linger "$USER"
+```
+
+From your project, give each job a unique unit name and log. This example runs `make test` in the current directory with your PATH.
+
+```sh
+systemd-run --user -d -E PATH --expand-environment=no --unit=project-test \
+  --service-type=exec --remain-after-exit \
+  -p "StandardOutput=append:$PWD/test.log" -p StandardError=inherit -- make test
+```
+
+After reconnecting, return to the project directory and read the result and log.
+
+```sh
+systemctl --user show project-test.service -p LoadState,SubState,Result,ExecMainStatus
+tail -n 30 test.log
+```
+
+Only count success when the unit is loaded, the substate is `exited`, the result is `success` and the exit status is zero. A missing unit can also show status zero. Release a finished unit with `systemctl --user stop project-test.service` or clear a failure with `systemctl --user reset-failed project-test.service`. To turn off lingering later, use `sudo loginctl disable-linger "$USER"`.

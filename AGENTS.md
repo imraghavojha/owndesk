@@ -1,6 +1,6 @@
 # Shell and code
 
-Group related reads and searches in one shell call. Keep output focused. When practical, run the relevant check immediately after editing.
+Group related reads in one shell call. For all lines matching any of several strings in the same files, use one search like `rg -nF -e first -e second src`. Keep output focused. When practical, run the relevant check immediately after editing.
 
 Before a large build, use `agent-capacity` when available to check CPU quotas, shared memory limits and disk space.
 

@@ -7,6 +7,7 @@ cat <<'YAML'
 #cloud-config
 package_update: true
 packages:
+  - bubblewrap
   - build-essential
   - curl
   - git
@@ -18,6 +19,16 @@ packages:
   - time
   - tmux
   - unzip
+# Ubuntu 24.04 ships Bubblewrap's AppArmor profile separately.
+runcmd:
+  - |
+    set -eu
+    profile=/etc/apparmor.d/bwrap-userns-restrict
+    if [ ! -e "$profile" ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends apparmor-profiles
+        install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
+        apparmor_parser -r "$profile"
+    fi
 write_files:
 YAML
 
