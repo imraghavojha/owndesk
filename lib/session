@@ -376,10 +376,14 @@ run_session() {
         _service-start)
             select_desktop "$2"
             require_profile_path
+            # Keep XFCE on existing hosts. An Openbox-only install needs no override.
+            if [[ -z ${OWNDESK_SESSION:-} ]] && ! command -v xfce4-session >/dev/null; then
+                OWNDESK_SESSION=openbox
+            fi
             case ${OWNDESK_SESSION:-xfce} in
                 xfce) ;;
                 openbox)
-                    command -v openbox >/dev/null || die 'Install openbox or remove the OWNDESK_SESSION override.'
+                    command -v openbox >/dev/null || die 'Install openbox or select an installed XFCE session.'
                     : > "$runtime/openbox"
                     start_manager
                     ;;

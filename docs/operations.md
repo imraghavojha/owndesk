@@ -15,6 +15,8 @@ sudo apt-get install --no-install-recommends \
   xauth xdotool wmctrl xclip x11-utils x11-xserver-utils scrot imagemagick iproute2 openssh-client
 ```
 
+For a smaller installation on a fresh host, replace the six packages from `xfce4-session` through `thunar` with `openbox`. OwnDesk selects Openbox when `xfce4-session` is absent. If both are installed, XFCE remains the default. See the [Openbox differences and override](xps.md#try-an-agent-desktop-with-openbox).
+
 Add Google Chrome Stable for browser jobs, `ffmpeg` for recording, or `novnc` and `websockify` for optional handoff. For jobs that must survive logout, check `loginctl show-user "$USER" -p Linger` and arrange lingering with the administrator.
 
 ## Install and select clients

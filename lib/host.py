@@ -182,9 +182,11 @@ def programs(report, name, commands, optional=False):
 
 def preflight(report, prefix, *, build=False, clients=(), runtime=RUNTIME, link=True):
     report.check("host.user", os.getuid() != 0, "Run as the unprivileged desktop owner.")
+    desktop = ("xfce4-session xfwm4 xfce4-panel xfdesktop xfsettingsd"
+               if shutil.which("xfce4-session") else "openbox")
     programs(report, "session", "bash flock systemctl systemd-run systemd-notify systemd-socket-activate "
              "dbus-run-session dbus-daemon dbus-update-activation-environment gdbus gsettings dconf gio "
-             "findmnt timeout mcookie xauth Xtigervnc xfce4-session xfwm4 xfce4-panel xfdesktop xfsettingsd")
+             f"findmnt timeout mcookie xauth Xtigervnc {desktop}")
     programs(report, "input", "wmctrl xdotool xdpyinfo xset xsetroot xprop xwininfo scrot xclip identify")
     programs(report, "record", "ffmpeg ffprobe", optional=True)
     report.check("deps.handoff", shutil.which("websockify") and shutil.which("ss") and
