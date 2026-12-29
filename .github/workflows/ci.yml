@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground]
         default: server
         required: true
       project:
@@ -124,7 +124,7 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
-    if: contains(fromJSON('["shared","groups"]'), inputs.suite)
+    if: contains(fromJSON('["shared","groups","foreground"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
     strategy:
@@ -148,6 +148,20 @@ jobs:
           ref: d40d76f0d684dceb67251a382da00bfffab57d78
           path: t3os
           persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'foreground'
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          path: zlib
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'foreground'
+        with:
+          ref: 57782b3ae606581810f892158fb124d71b2117ae
+          path: focused
+          persist-credentials: false
+          sparse-checkout: bin
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap ripgrep zstd
@@ -172,6 +186,18 @@ jobs:
             lscpu | grep 'Model name:'
           } | tee reports/host.txt
           git -C candidate apply "$PWD/shared/replay.patch"
+          if [[ $SUITE == foreground ]]; then
+            (cd candidate && python3 -B ../shared/foreground.py plan) > "$RUNNER_TEMP/plan"
+            while read -r quota mode trial; do
+              sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                --working-directory="$PWD/candidate" --setenv="PATH=$PATH" --setenv="T3=$PWD/t3os" \
+                -p PrivateNetwork=yes -p RuntimeMaxSec=200s -p CPUQuota="$((quota*100))%" -- \
+                python3 -B "$PWD/shared/foreground.py" "$quota" "$mode" "$trial" </dev/null
+            done < "$RUNNER_TEMP/plan" | tee reports/foreground.jsonl
+            jq -se 'length==48 and ([.[]|.sessions[]|.calls[]]|length)==2304 and
+                    ([.[]|.builds[]|.sha256]|unique|length)==1' reports/foreground.jsonl
+            exit
+          fi
           for mode in sandboxcold fullcold; do
             if [[ $SUITE == groups ]]; then
               seed=600

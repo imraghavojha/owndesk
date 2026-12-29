@@ -78,7 +78,7 @@ def group(steps, task):
     return [("/".join(names), source, tuple(str(x) for x in expected))]
 
 
-def cohort(folder,hook,args):
+def cohort(folder,hook,args,cpu=replay.cpu):
     env=dict(HOME=str(folder), CODEX_HOME=str(folder/'.codex'), USER=os.environ['USER'],
              SHELL='/bin/bash', PATH='/usr/local/bin:/usr/bin:/bin', LANG='C.UTF-8')
     (folder/'.codex').mkdir(exist_ok=True)
@@ -100,7 +100,7 @@ def cohort(folder,hook,args):
             stack.callback(thread.join)
             stack.callback(server.shutdown)
             cases.append((root,server,params))
-        base=replay.cpu()
+        base=cpu()
         schedules=[s.steps for _,s,_ in cases]
         start=clock()
         with subprocess.Popen(cmd,cwd=folder,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
@@ -139,7 +139,7 @@ def cohort(folder,hook,args):
             p.stdin.close()
             p.wait(timeout=15)
         stop=clock()
-        allcpu=replay.cpu()
+        allcpu=cpu()
         if args.task=='coding':
             for tree,_,_ in cases:workloads.verify(tree)
         return dict(arm=args.profile+("-group" if args.group else ""),task=args.task,agents=args.agents,mode=args.sandbox,seed=args.seed,
