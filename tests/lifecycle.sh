@@ -257,6 +257,15 @@ rm "$fixture/no-listener"
 # Another desktop is checking readiness after admission.
 AGENT_DESKTOP_ID=healthy flock -s "$fixture/agent-desktops.lock" "$cli" _guard
 echo 'PASS active and ambiguous takeover state blocks worker input after a release'
+# A reconnect can reuse a mapped token, but it cannot join a different
+# thread or choose a token for a new mapping.
+AGENT_DESKTOP_ID=healthy "$cli" _env "$healthy" >/dev/null
+AGENT_DESKTOP_ID=healthy "$cli" _env "$cold" >/dev/null
+[[ ! -e $fixture/state/$cold/thread-id ]]
+status=0
+AGENT_DESKTOP_ID=cold "$cli" _env "$healthy" >/dev/null 2>&1 || status=$?
+[[ $status == 1 ]]
+echo 'PASS a reconnect checks the full thread ID before returning the environment'
 # Even with the token, lease and display of a running desktop, a caller
 # identifying a different thread must never pass its worker guard.
 env -u AGENT_DESKTOP_ID AGENT_DESKTOP_TOKEN="$healthy" T3CODE_THREAD_ID=healthy "$cli" _guard

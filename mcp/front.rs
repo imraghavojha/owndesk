@@ -312,8 +312,9 @@ impl Server {
             }
             return;
         }
-        let cmd = Command::new(self.root.join("../bin/agent-desktop"))
+        let cmd = Command::new(self.root.with_file_name("bin").join("agent-desktop"))
             .arg("_env")
+            .arg(self.state.file_name().unwrap_or_default())
             .env_remove("AGENT_DESKTOP_ID")
             .process_group(0)
             .stdin(Stdio::null())
