@@ -919,7 +919,9 @@ def type_text(text):
         return
     settle_launch(False)
     controls = {"\t": "tab", "\n": "enter", "\r": "enter", "\b": "backspace"}
-    if not text.isascii() or not send_keys([(controls.get(char, char),) for char in text]):
+    # A Windows line ending should press Return just once.
+    keys = text.replace("\r\n", "\n")
+    if not text.isascii() or not send_keys([(controls.get(char, char),) for char in keys]):
         return namespace["paste_text"](text)
 
 

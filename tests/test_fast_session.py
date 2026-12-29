@@ -48,6 +48,11 @@ class StartupTests(unittest.TestCase):
             worker.key("ctrl", "s")
             self.assertEqual(sleep.call_count, 2)
 
+    def test_crlf_types_one_return_and_preserves_blank_lines(self):
+        with patch.object(worker, "send_keys") as send:
+            worker.type_text("a\r\nb\n\nc\r")
+        send.assert_called_once_with([("a",), ("enter",), ("b",), ("enter",), ("enter",), ("c",), ("enter",)])
+
     def test_unrelated_input_target(self):
         client = Mock()
         root = client.screen.return_value.root
