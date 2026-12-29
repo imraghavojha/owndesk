@@ -7,33 +7,30 @@ size() { du -B1 "$1" | cut -f1; }
 
 # Stage just the large package transaction. Every worker still runs the entire
 # original cloud-init profile, including refreshing the indexes on first use.
-python3 - "$repo/boot/owndesk.yaml" <<'PY' > prepare
-import sys,yaml
-from pathlib import Path
-cfg=yaml.safe_load(Path(sys.argv[1]).read_text())
-apt,=[f for f in cfg["write_files"] if f["path"]=="/etc/apt/apt.conf.d/90-owndesk"]
-Path("apt-options").write_text(apt["content"])
-line,=[s for s in cfg["runcmd"][0].replace(chr(92)+"\n","").splitlines() if s.startswith("apt-get ")]
-assert "build-essential" in line and "--no-install-recommends" in line
-print("#!/bin/sh\nset -eu\nexport DEBIAN_FRONTEND=noninteractive")
-print("grep -c '^nameserver' /etc/resolv.conf || true")
-print("apt-get update -qq -o APT::Update::Error-Mode=any")
-print(line)
-print("apt-get check -qq; test -z \"$(dpkg --audit)\"")
-print("truncate -s 0 /etc/machine-id")
-print("test ! -s /etc/machine-id && test ! -s /var/lib/dbus/machine-id")
-print("test -z \"$(find /root /home /etc/ssh -name 'ssh_host_*' -o -name authorized_keys)\"")
-print("test ! -e /var/lib/cloud/instance && test ! -s /var/lib/systemd/random-seed")
-PY
+"$repo/focused/tools/cloud-init.sh" --preinstall > prepare
+echo '859e58f10692a989f69cf58d10dc3ccf4fa716eb4daa7cfe1f76f6ccf5349764  prepare' | sha256sum -c -
+sh -n prepare
+cat > audit <<'SH'
+#!/bin/sh
+set -eu
+apt-get check -qq
+test -z "$(dpkg --audit)"
+test ! -s /etc/machine-id && test ! -s /var/lib/dbus/machine-id
+test -z "$(find /root /home /etc/ssh -name 'ssh_host_*' -o -name authorized_keys)"
+test ! -e /var/lib/cloud/instance && test ! -s /var/lib/systemd/random-seed
+SH
 start=$(tick)
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.
 chmod 0400 "$stock"
 sudo env LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$dir/stage.qcow2" \
-    --upload "$dir/apt-options:/etc/apt/apt.conf.d/90-owndesk" --chmod 0644:/etc/apt/apt.conf.d/90-owndesk \
-    --run "$dir/prepare" --no-logfile
+    --run "$dir/prepare" --truncate /etc/machine-id --run "$dir/audit" --no-logfile
 sudo chown "$(id -u):$(id -g)" stage.qcow2
 prepared=$(tick)
+if [[ $EXPERIMENT == sparsevm ]]; then
+    sudo env LIBGUESTFS_BACKEND=direct virt-sparsify --in-place --format qcow2 "$dir/stage.qcow2"
+    sudo chown "$(id -u):$(id -g)" stage.qcow2
+fi
 qemu-img check -f qcow2 stage.qcow2
 qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 ready.img
 chmod 0400 ready.img

@@ -53,7 +53,7 @@ trap stop_guest EXIT
 profiles=(base own t3base)
 key=$dir/client
 template=false
-if [[ ${EXPERIMENT:-} == template ]]; then
+if [[ ${EXPERIMENT:-} == template || ${EXPERIMENT:-} == sparsevm ]]; then
     template=true
     source "$repo/boot/template.sh"
 fi

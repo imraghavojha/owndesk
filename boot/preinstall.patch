@@ -1,0 +1,46 @@
+diff --git a/tools/cloud-init.sh b/tools/cloud-init.sh
+index 9b3e581..4bb9970 100755
+--- a/tools/cloud-init.sh
++++ b/tools/cloud-init.sh
+@@ -3,6 +3,27 @@
+ set -euo pipefail
+ cd -- "$(dirname -- "$0")/.."
+ 
++install_packages() {
++    cat <<'SH'
++export DEBIAN_FRONTEND=noninteractive
++apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends \
++  bubblewrap build-essential curl file git jq python-is-python3 \
++  python3-bs4 python3-pil python3-requests python3-venv ripgrep sqlite3 time tmux unzip
++SH
++}
++
++# Optional build step for a reusable VM image. Each clone still gets the
++# normal cloud-init profile and checks for updated packages on first boot.
++if [[ ${1:-} == --preinstall ]]; then
++    cat <<'SH'
++#!/bin/sh
++set -eu
++apt-get -o APT::Update::Error-Mode=any -o Acquire::IndexTargets::deb::Packages::KeepCompressed=true update
++SH
++    install_packages
++    exit
++fi
++
+ cat <<'YAML'
+ #cloud-config
+ package_update: true
+@@ -10,10 +31,9 @@ runcmd:
+   - |
+     set -eu
+     sysctl -p /etc/sysctl.d/90-owndesk.conf
+-    export DEBIAN_FRONTEND=noninteractive
+-    apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends \
+-      bubblewrap build-essential curl file git jq python-is-python3 \
+-      python3-bs4 python3-pil python3-requests python3-venv ripgrep sqlite3 time tmux unzip
++YAML
++install_packages | sed 's/^/    /'
++cat <<'YAML'
+     # Ubuntu 24.04 ships Bubblewrap's AppArmor profile separately.
+     profile=/etc/apparmor.d/bwrap-userns-restrict
+     if [ ! -e "$profile" ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
