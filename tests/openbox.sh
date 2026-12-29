@@ -2,16 +2,14 @@
 # Run only in a private Xvfb instance. Verify the foreground, never type into a decoy.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
-source lib/common.sh
-source lib/session
 runtime=$(mktemp -d)
 trap 'rm -r -- "$runtime"' EXIT
-openbox_config
 HOME=$runtime XDG_CONFIG_HOME=$runtime/config XDG_RUNTIME_DIR=$runtime \
     xvfb-run -a dbus-run-session -- mcp/.venv/bin/python -IB - "$runtime/openbox-rc.xml" <<'PY'
 from contextlib import ExitStack
 from pathlib import Path
 import os
+import runpy
 import shlex
 import subprocess
 import sys
@@ -42,6 +40,7 @@ def wait_for(argv, expected, seconds):
 gui.PAUSE = .005
 focus = ["xdotool", "getactivewindow", "getwindowname"]
 with ExitStack() as stack:
+    runpy.run_path("lib/session-setup.py")["openbox_config"](Path(sys.argv[1]).parent)
     # wmctrl can see Openbox before it starts handling map requests.
     ready = Path(sys.argv[1]).with_name("wm.ready")
     start("openbox", "--sm-disable", "--config-file", sys.argv[1],

@@ -87,8 +87,20 @@ def launchers(runtime, data, vendor=Path("/usr/share/applications")):
         migrate(data / "applications" / entry.name, contents, wrapper)
 
 
+def openbox_config(runtime):
+    # Commit on Tab. The interactive switcher can miss a rapid Alt release.
+    source = Path("/etc/xdg/openbox/rc.xml").read_bytes()
+    config, count = re.subn(rb'(<action name="(?:NextWindow|PreviousWindow)">)',
+                            rb'\1<interactive>no</interactive>', source)
+    if not count:
+        raise RuntimeError("Unsupported Openbox config. Remove the OWNDESK_SESSION override to use XFCE.")
+    (runtime / "openbox-rc.xml").write_bytes(config)
+
+
 def prepare(runtime):
     env = os.environ
+    if (runtime / "openbox").exists():
+        openbox_config(runtime)
     launchers(runtime, Path(env["XDG_DATA_HOME"]))
     (runtime / "config").symlink_to(CONFIG / "session-config")
     (runtime / "dconf-profile").symlink_to(CONFIG / "chooser-profile")
