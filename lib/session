@@ -143,20 +143,18 @@ start_session() {
     else
         # Unlike dbus-run-session, private_bus starts after DISPLAY and
         # XAUTHORITY are exported. Activation already has all three values.
-        # Openbox has no dependency on the AT-SPI activation below.
         # The WM name can appear before Openbox processes map requests.
         # The runtime path contains only our numeric UID and hex token.
         openbox --sm-disable --config-file "$runtime/openbox-rc.xml" \
             --startup "/usr/bin/touch $runtime/wm.ready" &
         session_pid=$!
     fi
-    gsettings set org.gnome.desktop.interface toolkit-accessibility true
     xsetroot -solid '#243947'
-    # Activate AT-SPI on this private bus before XFCE. Its legacy startup helper
-    # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
-    gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
-        --method org.a11y.Bus.GetAddress >/dev/null
     if [[ $session == xfce ]]; then
+        # Activate AT-SPI on this private bus before XFCE. Its legacy startup helper
+        # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
+        gdbus call --session --timeout 5 --dest org.a11y.Bus --object-path /org/a11y/bus \
+            --method org.a11y.Bus.GetAddress >/dev/null
         wait "$visuals_pid"
         GTK_MODULES=gail:atk-bridge xfce4-session &
         session_pid=$!

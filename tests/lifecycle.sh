@@ -460,9 +460,11 @@ rm "$fixture/missing-dep"
 first=$("${installer[@]}")
 [[ $first -ef $prefix/current && $(<"$fixture/timer") == enable ]]
 cmp "$fixture/config/dconf-profile" "$first/config/dconf-profile"
-chooser=$(XDG_CONFIG_HOME="$fixture/chooser" DCONF_PROFILE="$first/config/chooser-profile" \
-    dconf read /org/gtk/settings/file-chooser/window-size)
-[[ $chooser == '(960, 600)' ]]
+(
+    export XDG_CONFIG_HOME="$fixture/chooser" DCONF_PROFILE="$first/config/chooser-profile"
+    [[ $(dconf read /org/gtk/settings/file-chooser/window-size) == '(960, 600)' ]]
+    [[ $(dconf read /org/gnome/desktop/interface/toolkit-accessibility) == true ]]
+)
 "${installer[@]}" --verify >/dev/null
 [[ $("${installer[@]}") == "$first" && ! -L $prefix/rollback ]]
 "${commit[@]}" second --allow-empty
