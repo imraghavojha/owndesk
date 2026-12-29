@@ -970,6 +970,8 @@ jobs:
           # Run upstream assertions unmodified for both ISO builds.
           sed -i '/^echo "== status"/i box "python3 - booted" < "$GITHUB_WORKSPACE/boot/inventory.py" | tee "$GITHUB_WORKSPACE/reports/booted.jsonl"' t3os/tests/vm-install.sh
           if [[ $COMPARE == paired || $COMPARE == roots || $COMPARE == layouts ]]; then
+            # A runner can recreate the KVM device after a VM closes. Check it at actual launch.
+            sed -i '/^qemu-system-x86_64 /i stat -c "KVM device %i %a %U %G" /dev/kvm\nsudo setfacl -m "u:$USER:rw" /dev/kvm' t3os/tests/vm-install.sh
             git -C candidate apply ../shared/replay.patch
             echo 'source "$GITHUB_WORKSPACE/boot/paired.sh"' >> t3os/tests/vm-install.sh
           elif [[ $COMPARE == sizing ]]; then
