@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search]
         default: server
         required: true
       verification:
@@ -200,7 +200,7 @@ jobs:
           path: reports/
           retention-days: 14
   checkouts:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'checkouts'
+    if: inputs.suite == 'checkouts' || inputs.suite == 'search'
     strategy:
       fail-fast: false
       matrix:
@@ -228,10 +228,18 @@ jobs:
           ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
           path: t3code
           persist-credentials: false
-      - run: |
+      - name: Set up search
+        if: inputs.suite == 'search'
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ripgrep
+      - env:
+          EXPERIMENT: ${{ inputs.suite }}
+        run: |
           mkdir reports
           {
             for tree in owndesk django t3code; do git -C "$tree" rev-parse HEAD; done
+            if [[ $EXPERIMENT == search ]]; then /usr/bin/rg --version; fi
             python3 --version
             uname -srmo
             nproc
@@ -239,14 +247,19 @@ jobs:
           } | tee reports/host.txt
           for repo in owndesk django t3code; do
             echo "Measuring $repo"
-            python3 -B checkout/checkout.py "$repo" > "reports/$repo.jsonl"
-            jq -se 'length == 55 and all(.[1:][]; .verified == true)' "reports/$repo.jsonl"
+            if [[ $EXPERIMENT == search ]]; then
+              PATH=/usr/bin:/bin python3 -B checkout/search.py "$repo" > "reports/$repo.jsonl"
+              jq -se 'length==128 and all(.verified and .lines>0) and ([.[].sha256]|unique|length)==2' "reports/$repo.jsonl"
+            else
+              python3 -B checkout/checkout.py "$repo" > "reports/$repo.jsonl"
+              jq -se 'length == 55 and all(.[1:][]; .verified == true)' "reports/$repo.jsonl"
+            fi
           done
         shell: bash
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: checkouts-${{ matrix.os }}
+          name: ${{ inputs.suite }}-${{ matrix.os }}
           path: reports/
           retention-days: 14
   dependencies:
