@@ -63,6 +63,8 @@ The [clean installation comparison](footprint/) records the package plan with an
 
 The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP server for 36 attempts on three web tasks and three editor tasks. Its timings include model and network delays and use separate scores.
 
+The [32-minute endurance run](installed/) checks two concurrent OwnDesk desktops on XFCE against an earlier OwnDesk build.
+
 ## Replay a run
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
