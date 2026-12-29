@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release]
         default: server
         required: true
       verification:
@@ -725,5 +725,69 @@ jobs:
         if: always()
         with:
           name: checks-${{ matrix.suite }}
+          path: reports/
+          retention-days: 14
+  release:
+    if: inputs.suite == 'release'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 125
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3os
+          ref: d40d76f0d684dceb67251a382da00bfffab57d78
+          path: upstream
+          persist-credentials: false
+          sparse-checkout: tests
+      - uses: actions/checkout@v6
+        with:
+          ref: 0735d3a172f72aaf316d39c9f473f10f7613d4aa
+          path: focused
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          path: source
+          persist-credentials: false
+      - name: Prepare an ephemeral hosted VM
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools acl
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          df -h /
+          # Upstream budgets 40 GB for this release test. These are preinstalled SDKs
+          # on this job's disposable hosted image.
+          if (( $(df --output=avail -BG / | tail -1 | tr -dc 0-9) < 40 )); then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /usr/share/swift /usr/local/.ghcup
+          fi
+          df -h /
+          mkdir reports
+          curl -fsSL --retry 3 --max-time 90 https://github.com/pingdotgg/t3os/releases/download/v0.0.8/t3os.tar.gz -o release.tar.gz
+          echo '23b54e9360157f8713462e51f52bbd2d2f4029fc00197fd7b4194a470ff929e6  release.tar.gz' | sha256sum -c -
+          tar xzf release.tar.gz
+          grep -qx 'commit=d40d76f0d684dceb67251a382da00bfffab57d78' t3os/VERSION
+          cp -R upstream/tests t3os/
+          t3os/stick/build.sh fetch
+          (cd t3os/stick/.cache && sha256sum -c ../layer.sha256)
+      - name: Check the complete release and run the tools on the same guest
+        run: |
+          set -euo pipefail
+          # Only the VM test changes. The installer and its inputs stay as released.
+          sed -i '/^echo "== status"/i box "python3 - booted" < "$GITHUB_WORKSPACE/boot/inventory.py" | tee "$GITHUB_WORKSPACE/reports/booted.jsonl"' t3os/tests/vm-install.sh
+          echo 'source "$GITHUB_WORKSPACE/boot/overlay.sh"' >> t3os/tests/vm-install.sh
+          bash -n t3os/tests/vm-install.sh
+          t3os/tests/vm-install.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: release
           path: reports/
           retention-days: 14
