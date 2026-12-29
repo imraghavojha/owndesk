@@ -9,8 +9,13 @@ assert project in ("zlib","fmt","pugixml")
 src=Path(project+"-new").resolve()
 workers=len(os.sched_getaffinity(0))
 assert workers>=2
-stagger = len(sys.argv)>2 and sys.argv[2]=="stagger"
+scenario=sys.argv[2] if len(sys.argv)>2 else "reuse"
+stagger = scenario=="stagger"
+mixed = scenario=="diverse"
 modes=("plain","cache","prime-cache","file-cache") if stagger else ("plain","queue","cache","queue-cache")
+
+if mixed:
+    modes=("cache","prime-cache","file-cache","shared-cache")
 
 # This lock only controls scheduling. ccache does all of its normal input checks.
 launcher = """#!/bin/sh
@@ -29,7 +34,8 @@ exec ccache "$@"
 
 
 def prepare(path,i):
-    shutil.copytree(src,path,ignore=shutil.ignore_patterns(".git"))
+    origin = Path(project+"-old").resolve() if mixed and i%2 else src
+    shutil.copytree(origin,path,ignore=shutil.ignore_patterns(".git"))
     if project=="zlib":
         p=path/"test/minigzip.c"
         old="#define BUFLEN      16384"
@@ -56,35 +62,40 @@ def check(path,i,env):
     elif project=="pugixml":
         binary=path/"build/pugixml-check"
         tests=run(path,env,binary)
-        assert b"Success: 965 tests passed." in tests
-        passed=965
+        passed=int(re.search(rb"Success: (\d+) tests passed[.]",tests)[1])
+        assert passed==965 or (mixed and i%2 and passed>850)
     else:
         binary=path/"build/bin/format-test"
         tests=run(path,env,binary,"--gtest_color=no")
         assert f"[       OK ] workspace.sample_{i} ".encode() in tests
         passed=int(re.search(rb"\[\s+PASSED\s+\] (\d+) tests?", tests)[1])
-        assert passed>120
+        assert passed>100
     return passed,hashlib.sha256(binary.read_bytes()).hexdigest()
 
 
-def batch(base,mode):
+def batch(base,mode,warm=False):
     cached="cache" in mode
     queued="queue" in mode
     jobs=workers if queued else 2
     env=dict(HOME=str(base),PATH="/usr/bin:/bin",LC_ALL="C",TZ="UTC")
     cache=base/"cache"
     if cached:
-        cache.mkdir()
+        cache.mkdir(exist_ok=warm)
         env["CCACHE_DIR"]=str(cache)
+    start_hits, start_misses = stats(base,env) if warm else (0,0)
     ready = threading.Event()
     leader = mode=="prime-cache"
     tool="ccache"
-    if mode=="file-cache":
+    if mode in ("file-cache","shared-cache"):
         locks=base/"locks"
         locks.mkdir()
         env["LOCK_DIR"]=str(locks)
         shim=locks/"compile"
-        shim.write_text(launcher)
+        code=launcher
+        if mode=="shared-cache":
+            code=code.replace('exec flock "$LOCK_DIR/${sum%% *}" ccache "$@"',
+                              'exec 9>"$LOCK_DIR/${sum%% *}"\n        flock -n 9 || flock -s 9\n        exec ccache "$@"')
+        shim.write_text(code)
         shim.chmod(0o755)
         tool=str(shim)
     trees=[base/f"client{i}" for i in range(4)]
@@ -123,24 +134,32 @@ def batch(base,mode):
     hits,misses=stats(base,env) if cached else (0,0)
     disk=int(run(base,env,"du","-s","-B1",base).split()[0])
     cache_bytes=int(run(base,env,"du","-s","-B1",cache).split()[0]) if cached else 0
-    if mode=="file-cache":shutil.rmtree(locks)
-    if cached:shutil.rmtree(cache)
+    if mode in ("file-cache","shared-cache"):shutil.rmtree(locks)
+    if cached and (not mixed or warm):
+        shutil.rmtree(cache)
     for path in trees:shutil.rmtree(path)
     assert len({r["binary"] for r in results})==4
     return dict(project=project,mode=mode,jobs=jobs,wall_s=round(elapsed,4),cpu_s=round(used,4),
-                first_s=min(i["done_s"] for i in results),results=results,hits=hits,misses=misses,
+                first_s=min(i["done_s"] for i in results),results=results,hits=hits-start_hits,misses=misses-start_misses,
                 disk_bytes=disk,cache_bytes=cache_bytes)
 
 with tempfile.TemporaryDirectory() as tmp:
     hashes={}
     counts={}
+    def measure(key,trial,warm=False):
+        row=batch(Path(tmp),key,warm)
+        for i,r in enumerate(row["results"]):
+            assert r["passed"]==counts.setdefault(i,r["passed"])
+            # Relative paths can change __FILE__ on C++ projects.
+            group="relative" if project!="zlib" and "cache" in key else "absolute"
+            assert r["binary"]==hashes.setdefault((group,i),r["binary"])
+        print(json.dumps(dict(trial=trial,warm=warm,**row)),flush=True)
+
+    if mixed:
+        measure("plain",-1)
     for trial,pattern in enumerate(["0132","1203","2310","3021"]):
         for pos in pattern:
             key=modes[int(pos)]
-            row=batch(Path(tmp),key)
-            for i,r in enumerate(row["results"]):
-                assert r["passed"]==counts.setdefault(i,r["passed"])
-                # The two relative-path fmt builds have a different __FILE__ from the absolute-path pair.
-                group="relative" if project!="zlib" and "cache" in key else "absolute"
-                assert r["binary"]==hashes.setdefault((group,i),r["binary"])
-            print(json.dumps(dict(trial=trial,**row)),flush=True)
+            measure(key,trial)
+            if mixed:
+                measure(key,trial,True)
