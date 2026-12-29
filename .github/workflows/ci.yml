@@ -882,7 +882,7 @@ jobs:
             [[ $RUNNER_ENVIRONMENT == github-hosted ]]
             # Use QEMU user networking for the appliance, as for our guests.
             # On these ephemeral images passt exits before starting the appliance.
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends guestfs-tools passt-
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends guestfs-tools isc-dhcp-client passt-
             virt-customize --version
           fi
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi

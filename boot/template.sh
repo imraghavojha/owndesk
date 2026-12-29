@@ -16,9 +16,11 @@ Path("apt-options").write_text(apt["content"])
 line,=[s for s in cfg["runcmd"][0].replace(chr(92)+"\n","").splitlines() if s.startswith("apt-get ")]
 assert "build-essential" in line and "--no-install-recommends" in line
 print("#!/bin/sh\nset -eu\nexport DEBIAN_FRONTEND=noninteractive")
+print("grep -c '^nameserver' /etc/resolv.conf || true")
 print("apt-get update -qq -o APT::Update::Error-Mode=any")
 print(line)
 print("apt-get check -qq; test -z \"$(dpkg --audit)\"")
+print("cloud-init clean --machine-id")
 print("test ! -s /etc/machine-id || grep -qx uninitialized /etc/machine-id")
 print("test -z \"$(find /etc/ssh -name 'ssh_host_*_key' -print -quit)\"")
 PY
@@ -26,13 +28,10 @@ start=$(tick)
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.
 chmod 0400 "$stock"
-# An unprivileged libguestfs appliance needs to read the hosted runner's kernel.
-sudo setfacl -m "u:$USER:rw" /dev/kvm
-sudo setfacl -m "u:$USER:r" "/boot/vmlinuz-$(uname -r)"
-LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$dir/stage.qcow2" \
+sudo env LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$dir/stage.qcow2" \
     --upload "$dir/apt-options:/etc/apt/apt.conf.d/90-owndesk" --chmod 0644:/etc/apt/apt.conf.d/90-owndesk \
     --run "$dir/prepare" --no-logfile
-sudo setfacl -x "u:$USER" "/boot/vmlinuz-$(uname -r)"
+sudo chown "$(id -u):$(id -g)" stage.qcow2
 prepared=$(tick)
 qemu-img check -f qcow2 stage.qcow2
 qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 ready.img
