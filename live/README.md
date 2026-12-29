@@ -67,3 +67,30 @@ The separate grader used Python 3.11.14 and a clean checkout per attempt with on
 | OwnDesk | 29/34 | 1,614/1,614 | 223.29 | 183.3 | 182 | 183.81 | 368,807 | 50,561 |
 
 OwnDesk used 7.9% less time overall. It was faster in 9/16 pairs and 6/10 where both solved the issue. Including unsuccessful attempts, time per accepted repair was 172.26 s for T3 OS and 144.28 s for OwnDesk. Only one pair differed in success. Both profiles failed both attempts on pytest and Sphinx. The sum of outer tool durations was about 11–12% of wall time. The remainder includes inference, transport, approvals outside the measured actions and client overhead. These observations do not isolate a causal effect of the shell or show a dependable accuracy improvement.
+
+## Live C++ and TypeScript repairs
+
+[The 48 attempts](multilingual.jsonl) used GPT-6.3 Astra High with Codex 0.180.0 on one Linux host. Each of eight issues had two attempts per profile. The second pass reversed the issue sequence. No model saw another attempt, the test patch or the reference solution. This is a local port of [SWE-bench Multilingual](https://huggingface.co/datasets/SWE-bench/SWE-bench_Multilingual/tree/846e647b9f33c0b51b739d005d13d85493c9af09). These are earlier shell profiles. They do not compare two installed operating systems.
+
+| Profile | Solved | C++ s | TypeScript s | Total s | CPU s | Tool calls | Uncached input | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| T3 OS shell | 12/16 | 1,103.91 | 438.36 | 1,542.26 | 1,179.51 | 172 | 278,673 | 31,044 |
+| OwnDesk shell | 12/16 | 1,396.75 | 481.17 | 1,877.92 | 1,594.97 | 190 | 280,740 | 35,619 |
+| OwnDesk with reproduction guidance | 12/16 | 1,171.44 | 495.73 | 1,667.17 | 1,387.85 | 177 | 276,561 | 33,553 |
+
+Each profile passed 50 of 54 target checks and all 1,260 prior checks. The two OwnDesk profiles were faster in only four pairs each. One unsuccessful C++ attempt on fmt 3863 accounted for 221.24 s of the 335.66 s gap between the first two profiles. Among the same 12 successful attempts, the totals were 1,117.24 s, 1,161.87 s and 1,193.43 s. The sample is small and the model chose different actions each time.
+
+### Method
+
+- For each of fmt and Vue, take cases from 2022 onward with a nonempty failing test list and at least ten prior checks. Sort by SHA-256 of the UTF-8 string `owndesk-multi-1:` followed by the instance ID. Take the first four. The selected fmt issues were 3863, 3272, 3750 and 3901. The Vue issues were 11915, 11739, 11589 and 11899.
+- Use clean repositories at the dataset's base commits. Before agent runs, apply the dataset test patch, run the affected test file and freeze every observed passing and failing test name. This included one whitespace difference in a Vue test name and additional Vue assertions that the dataset list omitted. For 11915 we also verified that the unpatched file was green. Each pass required all 27 initially failing and 630 initially passing checks across the eight cases.
+- Run each agent in a separate writable workspace, using automatic approval review, no web search, memory or subagents and a fresh systemd scope. Each got the original issue, an instruction to fix and verify it with focused tests and the same command forms. The T3 profile used the [upstream Bash hook](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/lib/t3os/agent-shell.sh), shell snapshots off and the headless and resource advice from its guide. The OwnDesk profiles had a short shell guide, grouping and checking advice and the capacity and check tools on PATH. The third added a request to reproduce the bug with a small test and then run it with the surrounding suite. Project notes varied by profile. Host instructions were common.
+- Grade a fresh checkout with only the resulting production source directories copied across. Apply the held-out test patch, rebuild with CMake 3.31.6, Ninja 1.11.1 and GCC 13.3.0 or use offline pnpm 9.10.0, Node 22.23.5 and the project's Vitest. Grading runs inside Bubblewrap. Require a tracked change, successful client and runner exits, all named outcomes and no additional failures. Setup and external grading are recorded separately from live session wall and CPU time.
+- For the last 45 trials we recorded relative event timestamps and merged overlapping tool intervals. Total occupied tool time over those 15 cases per profile was 448.13 s, 661.76 s and 556.59 s in table order. Commands matching compiler, CMake build, Make or Ninja invocation patterns occupied 341.91 s, 528.90 s and 423.04 s within those intervals. A compound command can also include other work. These durations are estimates of time occupied by commands, not standalone compiler profiles. The first triplet has only sums of individual calls.
+
+### Two misses shared by all profiles
+
+- For fmt 3863 the grader expected quotes in a plain range-string rendering. A separate C++ check for the plain and debug forms with an embedded tab failed on the original and passed both assertions for all six attempts. See [range formatter wording](https://eel.is/c++draft/format.range.formatter).
+- For Vue 11899 the exact output check disagreed on the position of a comment. We separately tested scoped background declarations in a nested media rule and a second example containing a comment and sibling selectors. Both probes failed on the original and passed for all six attempts. This did not test every aspect of the generated CSS.
+
+These secondary checks came after inspection of the misses. They have no effect on the strict scores. Rows include counts and timings only. No private prompts, tool outputs or model patches are included.

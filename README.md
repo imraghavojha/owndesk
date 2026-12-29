@@ -1,12 +1,12 @@
 # Headless agent measurements
 
-Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
+Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). The experiments cover fresh operating system installations, shared development hosts and live model tasks. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
 
-[The focused branch](https://github.com/imraghavojha/owndesk/tree/0735d3a172f72aaf316d39c9f473f10f7613d4aa) ships three small tools. [Named jobs](boot/README.md#named-jobs-on-the-three-tool-profile) check process exit, logs and cleanup across SSH sessions. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
+[The focused branch](https://github.com/imraghavojha/owndesk/tree/6ea1e7e18d40a7f161b412e570e4f73c1c9144fd) ships three small tools. [Named jobs](boot/README.md#named-jobs-on-the-three-tool-profile) check process exit, logs and cleanup across SSH sessions. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. [C++ and TypeScript repairs](live/README.md#live-c-and-typescript-repairs) exposed a slowdown across 48 attempts. These repairs compare earlier shell profiles and guidance.
 
 ## Running on T3 OS
 
-[The complete installer test](boot/parity.md) boots the published T3 OS release and runs the focused OwnDesk tools inside the resulting VM. A separate test measures how the T3 OS file-watcher settings affect 12 simultaneous worktrees on Ubuntu Minimal.
+[The complete installer test](boot/parity.md) boots the published T3 OS release and runs the focused OwnDesk tools inside the resulting VM. A separate test measures how the T3 OS file-watcher settings affect 12 simultaneous worktrees on Ubuntu Minimal. [Final profile checks](boot/parity.md#shipped-cloud-profile) repeat those watches, logout tests and 2,688 sandboxed calls using the committed configuration.
 
 ## Starting a coding VM
 

@@ -20,3 +20,16 @@ The reference is the [v0.0.8 release](https://github.com/pingdotgg/t3os/releases
 | 26.04 | 23,289 | [3/12](../52597015963/26.04/minimal/base-watches.jsonl) | [12/12](../52597015963/26.04/minimal/own-watches.jsonl) | 1,024 → 65,536 |
 
 All 18 failures reported exhaustion of the inotify watch limit. Raising it to 524,288 fixed this workload. The test does not establish a need for higher file descriptor or instance limits. The latter two match the reference for user processes. Both guests already allowed 1,048,576 memory maps. Both kept the distribution's unprivileged namespace policy. The control skips the C smoke test before the inventory, so these disk totals are unsuited to measuring the cost of the limit files. See [matched package inventories](coverage.md) for that comparison.
+
+## Shipped cloud profile
+
+[Run 52599636840](https://github.com/imraghavojha/owndesk/actions/runs/52599636840) booted the [committed configuration](https://github.com/imraghavojha/owndesk/blob/6ea1e7e18d40a7f161b412e570e4f73c1c9144fd/tools/cloud-init.sh) without trial patches. SHA-256 of the cloud-init input before adding the disposable SSH key was `eb32ccdefe5a390b7efd9ce1e079a7a188f58252436b0956a7cd8d2fc406d77c`. The driver checked each installed file against the generated data. This profile keeps the existing map limit. For both guests the user service soft file limit was 65,536 and the host retained its namespace restriction.
+
+| Ubuntu Minimal | Initial root GB | Packages | Watches observed | T3 OS shell s | OwnDesk shell s | Verified calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [24.04](../52599636840/24.04/minimal) | 1.304 | 385 | 12/12 | 39.229 | 39.090 | 1,344 |
+| [26.04](../52599636840/26.04/minimal) | 1.513 | 410 | 12/12 | 41.842 | 41.793 | 1,344 |
+
+The first measurement includes the zlib source checkout, before its build, watcher fixtures or client installation. Both guests then passed the zlib checks, 12 listeners, and the two SSH job cases. In the first case logout removed the units and the status command correctly rejected missing work. After enabling lingering, the returning user observed one completed build and one deliberate exit 7. Both guests ran Codex's own sandbox check without further AppArmor changes. A write to the workspace succeeded and a write outside it was denied.
+
+The final two timing columns sum 24 matched [cohorts](client.py) per shell configuration on each guest. An actual Codex CLI replayed fixed requests against a loopback provider with one, two and four fresh sessions. The release hook with snapshots off and the regular shell were within 0.4% on both guests. This test holds the commands fixed. It does not test whether model guidance causes agents to choose better commands. Use the `confirm` suite in [the workflow at bd605dd](https://github.com/imraghavojha/owndesk/blob/bd605dd7224e8a1bd89282df56583b979a3929f8/.github/workflows/ci.yml).
