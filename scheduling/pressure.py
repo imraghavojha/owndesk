@@ -113,6 +113,7 @@ def trial(out, name):
     if fixed:
         done=re.findall(r"VERIFIED (\d+) (\d+) ([.\d]+)",log.read_text())
         assert [p[:2] for p in done]==[("5","20"),("20","80")],done
+        result["duplicate_offers"]=log.read_text().count("MULTIPLE bench-run-")
         result.update(edit_ms=[float(p[2]) for p in done],edits=100,
             batch_s=round(batch,3),server_s=round(server_wall,3),
             cpu_s=round(total_cpu,3),sampled_app_peak=peak)

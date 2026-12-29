@@ -6,38 +6,50 @@
 +import { readFileSync } from "node:fs";
  import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
  import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
-@@ -197,4 +198,5 @@
+@@ -197,4 +198,7 @@
  
  /** Streams a canned reply to every Messages request; a prompt holding SLOW_MARKER streams slowly. */
-+const expected = new Map<string, { file: string; text: string }>();
++const writes = new Map<string, { file: string; text: string; marker: string }>();
++const acknowledged = new Map<string, string>();
++const offered = new Map<string, number>();
  const serveFakeAnthropic = Effect.fn("serverMetrics.serveFakeAnthropic")(function* () {
    const requests: ApiRequest[] = [];
-@@ -246,4 +248,10 @@
+@@ -246,4 +250,20 @@
      const cwd = /Primary working directory: ([^\\"\n]+)/.exec(raw)?.[1]?.trim();
      const edit = entry.agent && raw.includes(EDIT_MARKER) && !toolResult && cwd !== undefined;
 +    if (edit && entry.marker) {
-+      expected.set(entry.marker, {
++      offered.set(entry.marker, (offered.get(entry.marker) ?? 0) + 1);
++      writes.set(`toolu_bench_${requests.length}`, {
++        marker: entry.marker,
 +        file: `${cwd}/bench/${entry.marker}.md`,
 +        text: Array.from({ length: 40 }, (_, i) => `line ${i} of ${id}`).join("\n"),
 +      });
 +    }
++    const blocks = body.messages?.at(-1)?.content;
++    if (toolResult && Array.isArray(blocks)) {
++      for (const block of blocks) {
++        if (block?.type !== "tool_result" || block.is_error) continue;
++        const sent = writes.get(block.tool_use_id);
++        if (sent && sent.marker === entry.marker) acknowledged.set(sent.marker, block.tool_use_id);
++      }
++    }
      const words = slow ? 2_000 : edit ? 150 : 40;
      const deltas = Stream.range(0, words - 1).pipe(
-@@ -944,5 +952,5 @@
+@@ -944,5 +964,5 @@
    // Spawning PowerShell for each sample costs a few hundred ms of the machine's CPU.
    const sampleEvery = Duration.millis(platform === "win32" ? 5_000 : 1_000);
 -  const measure = Effect.fn("serverMetrics.measure")(function* (seconds: number) {
 +  const measure = Effect.fn("serverMetrics.measure")(function* (seconds: number, finished?: () => boolean) {
      // Each counter is divided by the time between its own two reads; a CIM probe can take seconds.
      // Windows reports no context switches through getrusage, so wakeups are unknown there.
-@@ -962,5 +970,5 @@
+@@ -962,5 +982,5 @@
      const start = firstSample.at;
      let rssPeak = first.rss;
 -    while ((yield* nowMs) - start < seconds * 1_000) {
 +    while (finished ? !finished() : (yield* nowMs) - start < seconds * 1_000) {
        yield* Effect.sleep(sampleEvery);
        rssPeak = Math.max(rssPeak, (yield* sample(pid)).rss);
-@@ -1522,8 +1530,8 @@
+@@ -1522,8 +1542,8 @@
    });
    const turns: Array<{ endedAt: number; toRequest: number; turnEnd: number; turnMs: number }> = [];
 -  let stopping = false;
@@ -48,26 +60,26 @@
 +    for (let turn = 0; turn < perThread; turn++) {
        const marker = `bench-run-${firstMarker + sequence++}`;
        const messageId = `bench-message-${marker}`;
-@@ -1552,4 +1560,12 @@
+@@ -1552,4 +1572,12 @@
          });
        }
-+      const check = expected.get(marker);
-+      if (!check) return yield* new MetricsError({ message: `no write request for ${marker}` });
++      const check = writes.get(acknowledged.get(marker) ?? "");
++      if (!check) return yield* new MetricsError({ message: `no acknowledged write for ${marker} in ${offered.get(marker)} offers` });
 +      const actual = readFileSync(check.file, "utf8");
 +      if (actual !== check.text) {
 +        const i = Array.from(actual).findIndex((c, i) => c !== check.text[i]);
 +        return yield* new MetricsError({ message: `turn ${marker} differs at ${i} expectedLength ${check.text.length} actualLength ${actual.length} expectedChar ${check.text.charCodeAt(i)} actualChar ${actual.charCodeAt(i)}` });
 +      }
-+      expected.delete(marker);
++      if ((offered.get(marker) ?? 0) > 1) yield* Console.log(`MULTIPLE ${marker} ${offered.get(marker)}`);
        turns.push({
          endedAt,
-@@ -1560,4 +1576,5 @@
+@@ -1560,4 +1588,5 @@
      }
    });
 +  const from = yield* nowMs;
    const workers = yield* Effect.forEach(threadIds, (threadId) => Effect.forkScoped(work(threadId)));
    // A failed turn ends the window at once instead of thinning it.
-@@ -1568,16 +1585,11 @@
+@@ -1568,16 +1597,11 @@
    return yield* Effect.raceFirst(
      Effect.gen(function* () {
 -      yield* Effect.sleep(Duration.seconds(timing.warmupSeconds));
