@@ -45,7 +45,7 @@ jobs:
         run: |
           sed '/^# Private desktop/,$d' AGENTS.md > shell.md
           git archive --format=tar.gz --prefix=owndesk/ --add-file=shell.md -o owndesk-headless.tar.gz HEAD -- \
-            LICENSE bin/agent-capacity bin/agent-check bin/owndesk-job
+            LICENSE bin/agent-capacity bin/agent-check bin/owndesk bin/owndesk-job
           sha256sum owndesk-headless.tar.gz > owndesk-headless.tar.gz.sha256
           tools/cloud-init.sh > owndesk-headless.yaml
           cloud-init schema -c owndesk-headless.yaml
@@ -55,6 +55,18 @@ jobs:
           name: owndesk-headless
           path: owndesk-headless.*
           retention-days: 14
+  workspace:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y bubblewrap
+          tests/owndesk.sh
   installed:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     strategy:

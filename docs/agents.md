@@ -1,5 +1,33 @@
 # Working with agents
 
+## Work from a prepared clone
+
+Start with a standalone clone. Install the dependencies and run the usual build there. Keep it at that path and leave it alone. For a new revision, prepare another clone. Use normal Git worktrees instead if you need to keep editing the original.
+
+`owndesk DIR COMMAND [ARG ...]` runs a command in a [writable layer](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html) on top of the current repository. Choose a new directory outside the clone on a local filesystem such as ext4 or XFS. Keep it for as long as you need the changes. Reuse it from the same clone for one command at a time. To run several commands together, start a shell or use `agent-check` inside the workspace.
+
+```sh
+owndesk ../fix bash
+owndesk ../fix git status --short
+owndesk ../fix agent-check 'git diff --check' 'python -m pytest -q'
+```
+
+If `git mv` reports a cross-device error for a directory inherited from the clone, use `mv src lib && git add -A -- src lib` with the appropriate paths.
+
+The workspace includes the clone's Git index, ignored files and installed dependencies. Changing any of them inside the view leaves the original intact. The mount disappears when the command exits. To hand a patch to another checkout, inspect the status, stage the changes you want to include and export the diff against the **original** commit. This includes changes the agent already committed and leaves out unstaged files from the build.
+
+```sh
+owndesk ../fix git diff --cached --binary "$(git rev-parse HEAD)" > ../fix.patch
+git -C ../review-copy apply --check ../fix.patch &&
+  git -C ../review-copy apply ../fix.patch
+```
+
+Review the patch and run the checks in the receiving checkout. Remove the work directory only after saving the work. The files in that directory store only the [OverlayFS changes](https://docs.kernel.org/filesystems/overlayfs.html). Deleting them discards changes, commits and untracked files made inside the view.
+
+The clone's path and starting commit are checked on resume. This cannot detect changes to the clone's files, installed packages or other Git state. Avoid automatic updates in the clone. The command needs unprivileged user namespaces and Bubblewrap overlay support. Ubuntu 24.04's stock Bubblewrap lacks that support.
+
+A view separates project changes between cooperating agents. Processes still share the account and can write to paths outside the repo. Keep client sandboxing enabled. External services such as a systemd user manager see the original checkout. For a [named job](#keep-a-job-running-after-ssh-logout), launch the whole workspace from the host with `owndesk-job start build -- owndesk ../build make`. Wait for it to finish before reopening the same workspace.
+
 ## Parallel worktrees
 
 Keep worktrees and package caches on the same filesystem so package managers can link files. Give each agent its own writable checkout. Leave Git's worker count unset unless you measure a benefit for your workload. In [756 verified checkouts](https://github.com/imraghavojha/owndesk/tree/efb49f2bb55ce65401e315f23ca45f15d58d45fe/checkout), automatic workers helped a single checkout and slowed four simultaneous checkouts on both four-CPU hosts.
@@ -115,3 +143,17 @@ qemu-img create -f qcow2 -F qcow2 -b "$PWD/base.qcow2" worker-1.qcow2 15G
 ```
 
 Boot the overlay with its own instance ID and SSH key. Supply `owndesk.yaml` as cloud-init user data. Keep the base in place while any worker depends on it. Each worker still needs mirror access. Build replacement bases from fresh Ubuntu images to pick up system updates.
+
+## Build on the full T3 OS installer
+
+For a dedicated PC, use the [T3 OS 0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8) with OwnDesk’s shell tools. From the OwnDesk checkout, choose a new directory outside the project.
+
+```sh
+tools/t3os.sh ~/t3os
+```
+
+This downloads the pinned release, verifies its SHA-256 and prepares a local installer tree. It adds the tools to `/usr/local/bin` in the image and appends the shell guide to the instructions that T3 OS gives Codex and Claude. The upstream installer handles storage, agents, development tools, networking and the T3 OS desktop. OwnDesk’s own desktop stays optional.
+
+**Use a spare machine.** The script only prepares files. The T3 OS installer can erase a disk and grants the agent account passwordless sudo. Review [T3 OS security](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/security.md) and keep the built image private because it contains host keys.
+
+Follow the [setup guide](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/setup-by-hand.md) in `~/t3os`. In step 1, install the prerequisites, skip the download and extraction, then run `cd ~/t3os` and check your SSH key. Set `T3OS_INSTALL_PING=0` in the build settings to turn off the upstream installation ping.

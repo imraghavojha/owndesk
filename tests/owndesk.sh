@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -euo pipefail
+desk=$(realpath "$(dirname "$0")/../bin/owndesk")
+d=$(mktemp -d)
+trap 'rm -rf -- "$d"' EXIT
+cd "$d"
+git init -q "prepared repo"
+cd "prepared repo"
+printf 'blue\n' > colour
+echo old > remove
+printf 'before\n' > generated
+echo cache/ > .gitignore
+git add -A
+git -c user.name=test -c user.email=test@localhost commit -qm initial
+printf 'built\n' > generated
+original=$(git rev-parse HEAD)
+mkdir cache
+ln -s "$PWD/colour" cache/absolute
+echo prepared > cache/deps
+
+edit() {
+    # shellcheck disable=SC2016 # $1 belongs to the child shell.
+    "$desk" "../$1" bash -euc '
+        test "$(cat cache/deps)" = prepared
+        echo "$1" > colour
+        test "$(cat cache/absolute)" = "$1"
+        echo "$1" > cache/deps
+        rm remove
+        printf "hello\0%s" "$1" > new
+        git add -- colour new remove
+        git diff --cached --binary
+        git -c user.name=test -c user.email=test@localhost commit -qm "$1"
+    ' -- "$1" > "../$1.patch"
+}
+edit red &
+a=$!
+edit green &
+b=$!
+wait "$a"
+wait "$b"
+
+for colour in red green; do
+    [[ $("$desk" "../$colour" cat cache/deps) == "$colour" ]]
+    [[ $("$desk" "../$colour" cat colour) == "$colour" ]]
+    git apply --check "../$colour.patch"
+    cmp "../$colour.patch" <("$desk" "../$colour" git diff --cached --binary "$original")
+done
+[[ -e remove && ! -e new && $(cat colour) == blue && $(cat cache/deps) == prepared ]]
+[[ $(git diff --name-only HEAD) == generated && $(cat generated) == built ]]
+if "$desk" ../red bash -c 'exit 7'; then exit 1; else [[ $? == 7 ]]; fi
+if flock ../red "$desk" ../red true; then exit 1; fi
+if "$desk" unsafe true || "$desk" .. true; then exit 1; fi
+# A user service launched inside the view would run outside it.
+if "$desk" ../red owndesk-job start nested -- true; then exit 1; fi
+git -c user.name=test -c user.email=test@localhost commit --allow-empty -qm moved
+if "$desk" ../red true; then exit 1; fi
+echo "PASS separate edits, absolute paths, reuse, binary patches, exit status and base checks"

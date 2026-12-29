@@ -17,6 +17,10 @@ dir="${XDG_STATE_HOME:-$HOME/.local/state}/owndesk/jobs"
 log="$dir/$name.log"
 case $verb in
     start)
+        if [[ -n ${OWNDESK_VIEW:-} ]]; then
+            echo "Start the job from the host with owndesk as its command. A user service cannot see this view." >&2
+            exit 1
+        fi
         [[ ${1:-} == -- && $# -ge 2 ]] || { usage >&2; exit 2; }
         shift
         umask 077

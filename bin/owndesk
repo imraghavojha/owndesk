@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Give one agent a writable view of a prepared checkout at its original path.
+set -euo pipefail
+
+if [[ ${1:-} == --help || $# -lt 2 ]]; then
+    echo "Usage: owndesk WORK_DIRECTORY COMMAND [ARG ...]"
+    echo "From a prepared Git repository, use a new directory outside it for each agent."
+    echo "Keep the source unchanged. Reuse a directory to resume. Files outside the repo are shared."
+    [[ ${1:-} == --help ]] && exit 0
+    exit 2
+fi
+if [[ ! -d .git || -L .git ]]; then
+    echo "Run from the root of a standalone Git clone." >&2
+    exit 1
+fi
+if [[ $(bwrap --help) != *--overlay-src* ]]; then
+    echo "Install Bubblewrap with overlay support (Ubuntu 26.04 or newer)." >&2
+    exit 1
+fi
+
+root=$(pwd -P)
+state=$(realpath -m -- "$1")
+shift
+if [[ $state/ == "$root/"* ]]; then
+    echo "Choose a work directory outside $root." >&2
+    exit 1
+fi
+
+# Reopening the same edits over a different base could silently change the result.
+head=$(git rev-parse --verify HEAD)
+if [[ ! -e $state ]]; then
+    mkdir -m 700 -- "$state"
+    mkdir "$state/upper" "$state/work"
+    printf '%s\n' "$root" "$head" > "$state/base"
+elif [[ ! -f $state/base || $(<"$state/base") != "$root"$'\n'"$head" ]]; then
+    echo "Choose a new directory or resume from the original checkout and revision." >&2
+    exit 1
+fi
+
+# Keep absolute paths in virtualenvs and build caches valid. The mount and its
+# child processes disappear together. Only the writes survive between calls.
+PATH="$(realpath -- "${0%/*}"):$PATH"
+exec 9< "$state"
+flock -n 9 || { echo "Workspace busy: $state" >&2; exit 1; }
+# OverlayFS can leave an unreadable scratch directory after a deletion.
+trap 'chmod -R u+rwX "$state/work"' EXIT
+bwrap --die-with-parent --unshare-pid \
+    --bind / / --dev-bind /dev /dev --proc /proc \
+    --overlay-src "$root" --overlay "$state/upper" "$state/work" "$root" \
+    --setenv OWNDESK_VIEW "$state" --chdir "$root" -- "$@"

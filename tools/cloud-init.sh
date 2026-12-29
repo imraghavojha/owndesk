@@ -69,7 +69,7 @@ write_file() {
     sed 's/^/      /'
 }
 
-for tool in bin/agent-capacity bin/agent-check bin/owndesk-job; do
+for tool in bin/agent-capacity bin/agent-check bin/owndesk bin/owndesk-job; do
     write_file "/usr/local/$tool" 0755 < "$tool"
 done
 write_file /usr/local/share/owndesk/LICENSE 0644 < LICENSE
