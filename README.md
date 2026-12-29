@@ -25,7 +25,7 @@ view()                      # a screenshot, when text is not enough
 agent thread → python tool → private desktop → verified app or file result
 ```
 
-For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `pyautogui` for custom timing or mouse actions. Openbox uses a shorter pause and keeps extra time for clipboard transfers and animated controls. If the first shortcut or browser text entry after launch reports a focus change, inspect the new window before trying again.
+For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `drag(x1, y1, x2, y2)` to drop an item, and check where it landed. Use `pyautogui` for clicks and custom timing. Openbox uses a shorter pause and keeps extra time for clipboard transfers and animated controls. If the first shortcut or browser text entry after launch reports a focus change, inspect the new window before trying again.
 
 Reuse the same page and desktop for related work. See [cold and repeat timings](docs/desktop-manager.md#two-ways-to-avoid-paying-startup-costs-repeatedly). Use `browser()` for the regular Chrome profile. For a disposable task, `browser(temporary=True)` or `launch("chrome-temp", url, wait=0)` starts a separate blank profile in the desktop runtime directory. It skips saved sign-ins, persists across calls on that desktop, and disappears when the desktop stops. Downloaded files remain in the desktop’s downloads folder. See the [storage limits](docs/operations.md#temporary-browser-profiles).
 

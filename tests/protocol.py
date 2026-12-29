@@ -163,7 +163,8 @@ esac
         text, block = await call(session, "import os; value = 42; log('shown'); display(screenshot())")
         assert text.text == "shown\n" and text.type == "text"
         png(block)
-        for helper in ("windows()", "ui()", "screenshot()", "view(0)", "pyautogui.pixel(1, 1)", "paste_text('test')"):
+        for helper in ("windows()", "ui()", "screenshot()", "view(0)", "drag(10, 10, 20, 20)",
+                       "pyautogui.pixel(1, 1)", "paste_text('test')"):
             block, = await call(session, "os.environ['XAUTHORITY'] = '/unassigned'\n" + helper, error=True)
             assert "private desktop display is unavailable" in block.text
         # Screenshots come straight from X, so none passes through a file in the working directory.
@@ -277,6 +278,9 @@ log('sampled')""")
         assert held() == (True, True), "stale cleanup changed new desktop input"
         await call(session, "pyautogui.mouseUp(); pyautogui.keyUp('shift')")
         assert held() == (False, False)
+        await call(session, "drag(680, 100, 250, 400)")
+        pointer = observer.screen().root.query_pointer()
+        assert (pointer.root_x, pointer.root_y) == (250, 400) and held() == (False, False)
 
         # Worker death between two batches must not shift the next input
         # or leave a button held on the live desktop.

@@ -867,6 +867,22 @@ def settle_launch(shortcut):
     first_launch_input = False
 
 
+def drag(x1, y1, x2, y2):
+    """Drag between screen coordinates, slowing down over the drop target."""
+    check_display()
+    mouse = namespace["pyautogui"]
+    mouse.mouseDown(x1, y1)
+    try:
+        # A short dragTo jumps straight to release. Give the app motion
+        # events over the target so it can accept the drop first.
+        for step in range(1, 6):
+            progress = mouse.easeOutQuart(step / 5)
+            mouse.moveTo(*mouse.getPointOnLine(x1, y1, x2, y2, progress), _pause=False)
+            time.sleep(.012)
+    finally:
+        mouse.mouseUp()
+
+
 def key(*names):
     """Tap a shortcut, for example key("ctrl", "s"). No held modifiers."""
     if not names or not all(isinstance(name, str) and name for name in names):
@@ -1047,7 +1063,7 @@ def initialize_namespace():
         namespace.update(
             __name__="__main__", pyautogui=pyautogui, time=time, subprocess=subprocess,
             log=print, screenshot=grab, display=display,
-            launch=launch, view=view, paste_text=paste_text, key=key, type_text=type_text,
+            launch=launch, view=view, paste_text=paste_text, key=key, type_text=type_text, drag=drag,
             browser=browser, windows=windows, ui=ui, downloads=downloads,
         )
         initialized = True
