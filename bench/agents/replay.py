@@ -19,7 +19,7 @@ import time
 import workloads
 
 CODEX = shutil.which("codex")
-PYTHON_TOOL = Path(__file__).resolve().parents[2] / "bin/agent-python"
+WORK_TOOL = Path(__file__).resolve().parents[2] / "bin/agent-work"
 HOOK_SHA256 = "c35fb8f76ca2529f488f0c5b0b31ff2fa9b2f818a39b0c5d84ca1183a1fad9d2"
 clock = time.perf_counter
 
@@ -29,8 +29,9 @@ def ms(seconds):
 
 
 def request_item(index, code, profile, task):
-    if profile == "python":
-        tool = dict(namespace="mcp__work", name="python", arguments=json.dumps(dict(code=code)))
+    if profile == "work":
+        name = "python" if task == "analysis" else "shell"
+        tool = dict(namespace="mcp__work", name=name, arguments=json.dumps(dict(code=code)))
     else:
         if task == "analysis":
             code = f"python3 - <<'PY'\n{code}\nPY"
@@ -38,13 +39,16 @@ def request_item(index, code, profile, task):
     return dict(type="function_call", call_id=f"call_{index}", **tool)
 
 
-def grade(output, expected):
+def grade(output, expected, shell=False):
     if isinstance(output, str):
         head, _, result = output.partition("Output:\n")
         ok = "Process exited with code 0\n" in head
     else:
         result = "".join(part.get("text", "") for part in output[1:])
         ok = len(output) >= 2
+        if shell:
+            status, _, result = result.partition("\n")
+            ok = ok and status == "exit 0"
     return ok and result.strip() == str(expected), len(result.encode())
 
 
@@ -68,7 +72,8 @@ class Replay(BaseHTTPRequestHandler):
             reply = next(x for x in reversed(request["input"]) if x["type"] == "function_call_output")
             if reply["call_id"] != f"call_{i - 1}":
                 raise ValueError("unexpected call ID")
-            ok, size = grade(reply["output"], expected)
+            shell = run.profile == "work" and run.task == "coding"
+            ok, size = grade(reply["output"], expected, shell)
             if not ok:
                 print(f"{run.profile}/{name}: {str(reply['output'])[:500]}", file=sys.stderr)
             run.calls.append(dict(name=name, ms=ms(arrived - run.sent), ok=ok, bytes=size))
@@ -101,10 +106,10 @@ def client(server, hook):
             f'base_url="http://127.0.0.1:{server.server_port}/v1",request_max_retries=0,stream_max_retries=0}}']
     for feature in ("apps", "plugins", "browser_use", "image_generation", "mcp_connection_sharing"):
         args.extend(["--disable", feature])
-    if server.profile == "python":
-        command = ["sandbox", "-c", 'sandbox_mode="read-only"', "--", str(PYTHON_TOOL)]
+    if server.profile == "work":
+        command = ["sandbox", "-c", f'sandbox_mode="{sandbox}"', "--", str(WORK_TOOL)]
         args.extend(["-c", f'mcp_servers.work={{command={json.dumps(CODEX)},args={json.dumps(command)},'
-                     'tools.python.approval_mode="approve",required=true,startup_timeout_sec=30}'])
+                     'default_tools_approval_mode="approve",required=true,startup_timeout_sec=30}'])
     if server.profile == "t3os":
         args.extend(["-c", "features.shell_snapshot=false", "-c",
                      f'shell_environment_policy.set={{BASH_ENV={json.dumps(str(hook))},T3OS_AGENT="codex"}}'])
@@ -183,9 +188,7 @@ def main():
     hook = args.t3os.resolve() / "stick/root/usr/local/lib/t3os/agent-shell.sh"
     if not CODEX or args.rounds < 1 or hashlib.sha256(hook.read_bytes()).hexdigest() != HOOK_SHA256:
         parser.error("need Codex, at least one round and the pinned T3 OS hook")
-    profiles = ["t3os", "shell"]
-    if args.task == "analysis":
-        profiles.append("python")
+    profiles = ["t3os", "shell", "work"]
     orders = itertools.cycle(itertools.permutations(profiles))
     passed = True
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:

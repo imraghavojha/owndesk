@@ -24,7 +24,7 @@ Choose 1, 2 or 4 clients. Six rounds balance order across all permutations. Use 
 
 Each client gets an isolated home, a clean environment and its own working directory. No API key, user configuration or desktop is required. The server sends only the code from [workloads.py](workloads.py). The local MCP approval setting is for this fixed test alone.
 
-The `t3os` arm uses the [v0.0.8 Codex shell settings](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-desktop-setup#L49-L52) and upstream Bash hook. The `shell` arm uses Codex defaults, which OwnDesk leaves in place. The `python` arm adds a sandboxed [agent-python](../../bin/agent-python) interpreter for analysis. Neither shell arm starts a desktop.
+The `t3os` arm uses the [v0.0.8 Codex shell settings](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-desktop-setup#L49-L52) and upstream Bash hook. The `shell` arm uses Codex defaults, which OwnDesk leaves in place. The `work` arm uses one [agent-work](../../bin/agent-work) sandbox per session with the same access mode, fresh Bash processes for coding and a persistent Python interpreter for analysis. All three run headless.
 
 ## Reading the output
 

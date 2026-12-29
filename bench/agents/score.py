@@ -30,7 +30,7 @@ def score(rows):
         raise ValueError("no measurements")
 
     for task, fresh, agents in sorted({k[:3] for k in groups}):
-        profiles = ["t3os", "shell"] + (["python"] if task == "analysis" else [])
+        profiles = ["t3os", "shell", "work"]
         base = groups[task, fresh, agents, "t3os"]
         for profile in profiles:
             runs = groups[task, fresh, agents, profile]

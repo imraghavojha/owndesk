@@ -1,4 +1,4 @@
-"""Exercise the optional headless interpreter with the independent MCP client."""
+"""Exercise the headless tools with the independent MCP client."""
 import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,13 +13,13 @@ from mcp.client.stdio import stdio_client
 
 @asynccontextmanager
 async def session(path):
-    params = StdioServerParameters(command=str(TESTS.parent / "bin/agent-python"), cwd=path)
+    params = StdioServerParameters(command=str(TESTS.parent / "bin/agent-work"), cwd=path)
     async with stdio_client(params) as pipes, ClientSession(*pipes) as client:
         await client.initialize()
-        assert [t.name for t in (await client.list_tools()).tools] == ["python"]
+        assert [t.name for t in (await client.list_tools()).tools] == ["python", "shell"]
 
-        async def run(code, *, failed=False):
-            result = await client.call_tool("python", {"code": code})
+        async def run(code, *, tool="python", failed=False):
+            result = await client.call_tool(tool, {"code": code})
             assert result.isError == failed, result.content
             return result.content[0].text
 
@@ -40,7 +40,14 @@ async def check(path):
         assert text.startswith("begin") and text.endswith("end\n") and "truncated" in text and len(text) < 33000
         assert await first("print('ready')") == "ready\n"
 
+        await first("os.chdir('/'); os.environ['OW_TEST_PY'] = 'changed'")
+        assert await first('pwd; test -z "$OW_TEST_PY" && cd /', tool="shell") == f"exit 0\n{path}\n"
+        assert await first("echo bad >&2; exit 7", tool="shell", failed=True) == "exit 7\nbad\n"
+        assert await first("pwd; printf hi > note", tool="shell") == f"exit 0\n{path}\n"
+        assert await first("print(os.getcwd(), answer)") == "/ 42\n"
+        assert await second("cat note", tool="shell") == "exit 0\nhi"
+
 
 with TemporaryDirectory() as directory:
     asyncio.run(asyncio.wait_for(check(directory), timeout=30))
-print("PASS headless Python state, separate sessions, native output, errors and timeout recovery")
+print("PASS headless shell, Python state, separate sessions, native output, errors and timeout recovery")

@@ -16,19 +16,19 @@ bin/agent-check -j 2 'git diff --check' 'shellcheck bin/agent-check' 'tests/agen
 
 Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check returns its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
 
-## Reuse Python without a desktop
+## Keep one sandbox open for short calls
 
-For repeated data analysis, `bin/agent-python` provides a single MCP tool named `python`. Each connection keeps its interpreter, imports and variables. It requires only Python 3 on Linux. Use a fresh process for tests after changing a module.
+`bin/agent-work` serves two MCP tools over stdio. `shell` starts a fresh noninteractive Bash for each call and returns the exit code and combined output. `python` keeps imports and variables for repeated analysis. Use a fresh process when testing a module you just changed.
 
-To try it in one Codex session, put this checkout's `bin` on your PATH, then start Codex in the project. This example gives the interpreter a read-only Codex sandbox and keeps sessions separate.
+To try it in one Codex session, put this checkout's `bin` on your PATH and launch Codex from the working directory. This example runs the tools in a separate read-only sandbox for that session.
 
 ```sh
 export PATH="$PWD/bin:$PATH"
 codex --disable mcp_connection_sharing \
-  -c 'mcp_servers.work={command="codex",args=["sandbox","-c","sandbox_mode=\"read-only\"","--","agent-python"]}'
+  -c 'mcp_servers.work={command="codex",args=["sandbox","-c","sandbox_mode=\"read-only\"","--","agent-work"]}'
 ```
 
-The server runs code with the permissions it starts with. Use one sandboxed process per workspace and agent. It reads no stdin from snippets, returns up to 32 KiB of output and interrupts long Python calls after 60 seconds. Use the shell for long-running programs. Disconnecting discards the session.
+For edits in a trusted working directory, replace `read-only` with `workspace-write`. The server runs with its own launch permissions throughout the session. Use one process per agent and workspace. It requires Linux, Python 3 and Bash. Both tools have no interactive stdin, cap output at about 32 KiB and time out after 60 seconds. Use the regular terminal for long jobs, full logs or interactive programs. Disconnecting discards interpreter state.
 
 ## Use a private desktop
 

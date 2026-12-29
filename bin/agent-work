@@ -1,29 +1,36 @@
 #!/usr/bin/env -S python3 -Iu
-"""One headless Python session per stdio connection. Run inside the client's sandbox."""
+"""One headless workspace per stdio connection. Run inside the client's sandbox."""
 import fcntl
 import json
 import os
 import select
 import signal
+import subprocess
 import sys
 import threading
 import traceback
 from types import ModuleType
 
-TOOL = {
-    "name": "python",
-    "description": (
+CODE = {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}
+TOOLS = [
+    {"name": "python", "inputSchema": CODE, "description": (
         "Run short Python snippets in the workspace. Variables and imports persist on this "
         "connection. Print results. Use a fresh shell process for tests or changed modules."
-    ),
-    "inputSchema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]},
-}
+    )},
+    {"name": "shell", "inputSchema": CODE, "description": (
+        "Run a short command in a fresh non-interactive Bash in the workspace. Returns exit "
+        "status and up to 32 KiB of output. Use the regular terminal for long jobs or stdin."
+    )},
+]
 PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 LIMIT = 32_768
+# A Python snippet may change its own working directory or environment.
+SHELL_CWD = os.getcwd()
+SHELL_ENV = os.environ.copy()
 
 
 def timeout(*_):
-    raise TimeoutError("Python call exceeded 60 seconds. Use the shell for long jobs.")
+    raise TimeoutError("Call exceeded 60 seconds. Use the terminal for long jobs.")
 
 
 def drain(reader, writer, text):
@@ -44,8 +51,20 @@ def drain(reader, writer, text):
             return
 
 
-def execute(code, state, errors):
-    failed = False
+def shell(code):
+    process = subprocess.Popen(["/bin/bash", "-c", "--", code], cwd=SHELL_CWD, env=SHELL_ENV,
+                               start_new_session=True)
+    try:
+        return process.wait()
+    except BaseException:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.wait()
+        raise
+
+
+def execute(tool, code, state, errors):
+    status = 0
+    prefix = ""
     text = bytearray()
     read_fd, write_fd = os.pipe()
     with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
@@ -55,9 +74,13 @@ def execute(code, state, errors):
         os.dup2(writer.fileno(), 2)
         signal.alarm(60)
         try:
-            exec(compile(code, "<workspace>", "exec"), state)
+            if tool == "shell":
+                status = shell(code)
+                prefix = f"exit {status}\n"
+            else:
+                exec(compile(code, "<workspace>", "exec"), state)
         except BaseException:
-            failed = True
+            status = 1
             traceback.print_exc()
         finally:
             signal.alarm(0)
@@ -67,7 +90,7 @@ def execute(code, state, errors):
             os.dup2(errors, 2)
             writer.close()
             capture.join()
-    return {"isError": failed, "content": [{"type": "text", "text": text.decode(errors="replace")}]}
+    return {"isError": status != 0, "content": [{"type": "text", "text": prefix + text.decode(errors="replace")}]}
 
 
 def serve():
@@ -94,19 +117,20 @@ def serve():
             version = params.get("protocolVersion")
             reply["result"] = {
                 "protocolVersion": version if version in PROTOCOLS else PROTOCOLS[-1],
-                "serverInfo": {"name": "agent-python", "version": "1"},
+                "serverInfo": {"name": "agent-work", "version": "1"},
                 "capabilities": {"tools": {}},
             }
         elif method == "ping":
             reply["result"] = {}
         elif method == "tools/list":
-            reply["result"] = {"tools": [TOOL]}
+            reply["result"] = {"tools": TOOLS}
         elif method == "tools/call":
             code = params.get("arguments", {}).get("code")
-            if params.get("name") != "python" or not isinstance(code, str):
-                reply["error"] = {"code": -32602, "message": "Expected python with a code string."}
+            tool = params.get("name")
+            if tool not in ("python", "shell") or not isinstance(code, str):
+                reply["error"] = {"code": -32602, "message": "Expected python or shell with a code string."}
             else:
-                reply["result"] = execute(code, state, errors)
+                reply["result"] = execute(tool, code, state, errors)
         else:
             reply["error"] = {"code": -32601, "message": "Unknown method."}
         replies.write(json.dumps(reply).encode() + b"\n")
