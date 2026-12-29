@@ -21,3 +21,16 @@ The OwnDesk installations used `--no-install-recommends` for all additions after
 At the final stage our 26.04 guest used **325 MB less disk (11.1%)** while retaining every detected command and Python module on the comparison guest. It also had ShellCheck, Beautiful Soup and the three OwnDesk tools. This is a comparison of package choices. Each OS can request packages without recommendations. Optional functionality in omitted packages can still matter. The 1.505 GB starting point has fewer tools, including no Go or FFmpeg. Neither base guest includes the Node, uv and additional user tools installed in [later T3 OS steps](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-firstboot#L185-L192).
 
 Run `coverage` in the [manual workflow](../.github/workflows/ci.yml) to repeat the inventory and checks.
+
+## Moving common Python work into first boot
+
+[Run 52594793259](https://github.com/imraghavojha/owndesk/actions/runs/52594793259) tested [a small change](compact.patch) to the three-tool profile. Install the requested packages without optional recommendations and include `file`, Beautiful Soup, Pillow and Requests from the Ubuntu archive. We used the same [checks](tools.sh) before adding any missing tools. A second stage added the developer CLI tools. A third requested all T3 OS base packages.
+
+| Installation | [24.04 GB](../52594793259/24.04/minimal/own-tools.jsonl) | Packages | [26.04 GB](../52594793259/26.04/minimal/own-tools.jsonl) | Packages |
+| --- | ---: | ---: | ---: | ---: |
+| New first boot | 1.304 | 385 | 1.513 | 410 |
+| Add developer CLI tools | 1.401 | 389 | 1.608 | 415 |
+| Request all base packages | 2.341 | 602 | 2.592 | 625 |
+| [Separate T3 OS base package guest](../52594793259/26.04/minimal/t3base-tools.jsonl) | — | — | 2.931 | 715 |
+
+The 26.04 first boot cost about 8 MB more than the earlier guest. The 24.04 one used about 13 MB less. The final set on 26.04 included all commands and modules detected on the base comparison guest at 11.6% less disk usage. This still falls short of a 20% saving at comparable coverage. These results exclude user tools and the desktop. The package-layer release and the VM provisioned from a cloud image take different install paths. Compare [the exact guest inputs](../52594793259/26.04/minimal/host.txt) before interpreting the setup times.

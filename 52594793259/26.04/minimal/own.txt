@@ -1,0 +1,18 @@
+ssh_ready_s 11
+initialized_s 43
+os ubuntu 26.04
+root_used_bytes 2629582848
+packages 625
+installed_kib 1802868
+available_kib 2401844
+active_services 13
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+configure_build_test_s 2.85 cpu_user 4.49 cpu_system 0.80 max_rss_kib 50100
+verified
+provision_verified
+tool_checks own

@@ -1,0 +1,24 @@
+ssh_ready_s 13
+initialized_s 41
+os ubuntu 26.04
+root_used_bytes 1500160000
+packages 406
+installed_kib 1000676
+available_kib 2448708
+active_services 12
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+configure_build_test_s 3.27 cpu_user 5.50 cpu_system 0.61 max_rss_kib 50024
+verified
+zswap_default N
+compressor lzo
+max_pool_percent 20
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+cmake version 4.2.3
+[0,"parallel",2304,107.3102,109.7319,207.586882,2415919104,1347420160,0,113.745]
+[0,"lock",2304,26.2986,104.7471,150.508392,950603776,0,0,34.439]
+[1,"parallel",1536,156.0624,158.1198,285.48283,1610612736,1833738240,0,107.863]

@@ -16,6 +16,8 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These 
 
 [Instruction discovery](boot/README.md#how-the-client-finds-the-tools) checks which guides reach Codex when user and project settings already exist. [Concurrent test runs](dependencies/suites.md) measure time to first and last result, memory and failures across four worktrees.
 
+[Four simultaneous builds](scheduling/memory.md) test the T3 OS recommendation to serialize heavy work under memory pressure. The results include compiler kills, time to first completion and the latency of concurrent Git and ripgrep probes.
+
 ## Paired replays
 
 | Run | Harness | Access modes | Verified calls |
