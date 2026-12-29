@@ -925,9 +925,15 @@ def key(*names):
     """Tap a shortcut, for example key("ctrl", "s"). No held modifiers."""
     if not names or not all(isinstance(name, str) and name for name in names):
         raise ValueError("Pass one or more nonempty key names.")
+    names = tuple("ctrl" if name.lower() == "control" else name for name in names)
     settle_launch(len(names) > 1)
     if not fast_session or not send_keys([names]):
-        namespace["pyautogui"].hotkey(*names)
+        gui = namespace["pyautogui"]
+        # PyAutoGUI silently skips unknown modifiers and sends the other keys.
+        for name in names:
+            if not gui.isValidKey(name if len(name) == 1 else name.lower()):
+                raise ValueError(f"Unknown key {name!r}. Use separate names, e.g. key('ctrl', 's').")
+        gui.hotkey(*names)
     else:
         settle_paste(names, .005)
 
