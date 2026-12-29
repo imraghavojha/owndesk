@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer]
         default: server
         required: true
       project:
@@ -1176,7 +1176,7 @@ jobs:
           path: reports/
           retention-days: 14
   release:
-    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts' || inputs.suite == 'image' || inputs.suite == 'catalog' || inputs.suite == 'resident'
+    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts' || inputs.suite == 'layer' || inputs.suite == 'image' || inputs.suite == 'catalog' || inputs.suite == 'resident'
     strategy:
       fail-fast: false
       matrix:
@@ -1199,7 +1199,7 @@ jobs:
           sparse-checkout: tests
       - uses: actions/checkout@v6
         with:
-          ref: ${{ (matrix.variant == 'image' || matrix.variant == 'catalog') && '57782b3ae606581810f892158fb124d71b2117ae' || matrix.variant == 'resident' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
+          ref: ${{ (matrix.variant == 'layer' || matrix.variant == 'image' || matrix.variant == 'catalog') && '57782b3ae606581810f892158fb124d71b2117ae' || matrix.variant == 'resident' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
           path: focused
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -1209,14 +1209,14 @@ jobs:
           path: source
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'image' || inputs.suite == 'catalog' || inputs.suite == 'resident' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts'
+        if: inputs.suite == 'layer' || inputs.suite == 'image' || inputs.suite == 'catalog' || inputs.suite == 'resident' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts'
         with:
           path: candidate
           ref: e2beecab4028a767a55c68f8eeecdc3fac4b303e
           persist-credentials: false
           sparse-checkout: bench/agents
       - uses: actions/checkout@v6
-        if: inputs.suite == 'image' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts'
+        if: inputs.suite == 'layer' || inputs.suite == 'image' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts'
         with:
           repository: pingdotgg/t3code
           ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
@@ -1229,7 +1229,7 @@ jobs:
           test -c /dev/kvm
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools acl
+            qemu-system-x86 qemu-utils ovmf xorriso squashfs-tools acl rsync
           sudo setfacl -m "u:$USER:rw" /dev/kvm
           df -h /
           # Upstream budgets 40 GB for this release test. These are preinstalled SDKs
@@ -1267,12 +1267,17 @@ jobs:
           fi
           t3os/stick/build.sh fetch
           (cd t3os/stick/.cache && sha256sum -c ../layer.sha256)
+      - name: Repack a verified package layer with larger blocks
+        if: inputs.suite == 'layer'
+        run: |
+          bash boot/layer.sh
+          echo "T3OS_LAYER=$PWD/alternate.squashfs" >> "$GITHUB_ENV"
       - name: Check the complete release and run the tools on the same guest
         run: |
           set -euo pipefail
           # Run upstream assertions unmodified for both ISO builds.
           sed -i '/^echo "== status"/i box "python3 - booted" < "$GITHUB_WORKSPACE/boot/inventory.py" | tee "$GITHUB_WORKSPACE/reports/booted.jsonl"' t3os/tests/vm-install.sh
-          if [[ $COMPARE == paired || $COMPARE == roots || $COMPARE == layouts ]]; then
+          if [[ $COMPARE == layer || $COMPARE == paired || $COMPARE == roots || $COMPARE == layouts ]]; then
             # A runner can recreate the KVM device after a VM closes. Check it at actual launch.
             sed -i '/^qemu-system-x86_64 /i stat -c "KVM device %i %a %U %G" /dev/kvm\nsudo setfacl -m "u:$USER:rw" /dev/kvm' t3os/tests/vm-install.sh
             git -C candidate apply ../shared/replay.patch
