@@ -76,3 +76,18 @@ Btrfs cleanup explicitly waited for pending subvolume deletion, adding visible l
 | 4 | ext4 | 6.099 | 8.690 | 13.633 | 13.222 | 13.274 | 14.057 |
 
 Auto was quicker to first status on all three single checkouts. Stock was quicker on all three bursts of four. This pattern did not always hold after a full filesystem flush. None of these experiments measures a server's speculative checkout or an end-to-end T3 Code thread.
+
+## Creating worktrees at the same time
+
+**Keep parallel checkouts.** In a [complete installer trial](https://github.com/imraghavojha/owndesk/actions/runs/52624905283), Git failed to read a sibling worktree's `commondir` while both were being created. [T3 Code already retries this failure](https://github.com/pingdotgg/t3code/blob/5a750d1a8cbf7911424c0d3515eadaba4a784d44/apps/server/src/vcs/GitVcsDriverCore.ts#L11617-L11624). We adopted one 50 ms retry in the [test driver](checkout.py) for that diagnostic, only when the requested worktree is absent. Other errors still fail the run. No change to Git or to T3 Code is required.
+
+The [registration stress test](registration.py) launched eight detached registrations together with `--no-checkout`, 120 times per host. Each host needed nine retries out of 960 registrations. All 18 retries succeeded. No retries were needed across the separate 144 complete checkouts below.
+
+| Git 2.56.1, four checkouts | Parallel, s | Serial registration, s | Fully serialized, s |
+| --- | ---: | ---: | ---: |
+| [Ubuntu 24.04](../52629486366/24.04/system.jsonl) | 4.020 | 4.090 | 10.491 |
+| [Ubuntu 26.04](../52629486366/26.04/system.jsonl) | 5.583 | 5.551 | 14.435 |
+
+Medians over all six orders. Each checkout contained the same 41,725 tracked files from T3 Code. After timing, the driver checked the clean status, rebuilt the tree hash using an independent index and verified hook arguments. Splitting registration and checkout changed the old revision delivered to `post-checkout` from all zeroes to the current commit. It offered no consistent speedup. Serializing the entire operation took about 2.6 times as long.
+
+Run `registration` in the [workflow](https://github.com/imraghavojha/owndesk/blob/e5a5fce358e965e90474c4a0f074d89819046f36/.github/workflows/ci.yml).

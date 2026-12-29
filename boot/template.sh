@@ -21,6 +21,19 @@ test ! -e /var/lib/cloud/instance && test ! -s /var/lib/systemd/random-seed
 SH
 sudo setfacl -m "u:$USER:rw" /dev/kvm
 export LIBGUESTFS_BACKEND=direct
+# Some Ubuntu runners have no kernel readable by the unprivileged builder.
+# Use an owner-only copy, with its matching module tree, for this appliance.
+for kernel in /boot/vmlinuz-*; do
+    version=${kernel#/boot/vmlinuz-}
+    [[ -d /lib/modules/$version ]] || continue
+    stat -c 'builder kernel %n %a' "$kernel"
+    export SUPERMIN_KERNEL_VERSION="$version"
+    export SUPERMIN_MODULES="/lib/modules/$version"
+    export SUPERMIN_KERNEL="$dir/vmlinuz-$version"
+    sudo cat "$kernel" > "$SUPERMIN_KERNEL"
+    break
+done
+test -r "$SUPERMIN_KERNEL"
 start=$(tick)
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.

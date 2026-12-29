@@ -29,3 +29,29 @@ Two runs per format on a single AMD worker do not establish a throughput win. Th
 This is a storage experiment. The initialized test disk contains a machine identity, SSH keys and account state. It is unsuitable for deployment or for sharing between users. Only aggregate reports were exported. For a worker fleet, start with a verified image prepared before machine initialization. Give every instance its own credentials, identity and private writes.
 
 Reproduce with `image` in the [workflow](https://github.com/imraghavojha/owndesk/blob/c46b22cef6f466f68fe70579716a0755601d712d/.github/workflows/ci.yml). The [first attempt](https://github.com/imraghavojha/owndesk/actions/runs/52618005500) waited for an ACPI event ignored by the guest. The [successful driver](snapshot.sh) uses the upstream VM test's QEMU cleanup after sync. Both variants therefore start with identical journal state.
+
+## Reducing the installer download
+
+The [package layer experiment](layer.sh) repacked the verified [T3 OS v0.0.8](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/layer.sh) SquashFS using 1 MiB blocks with Zstandard level 19. The upstream file used 128 KiB blocks. The new layer occupied 1,142,767,616 bytes, down from 1,204,453,376 bytes **(5.1% less)**. Both runs compared the extracted trees in both directions with `rsync -aHAXnci --numeric-ids --delete`. All 107,269 entries, including 85,827 files, matched.
+
+| Run | Repack, s | Original extraction, s | Repacked extraction, s |
+| --- | ---: | ---: | ---: |
+| [First](../52624905283/26.04/layer.jsonl) | 309.6 | 9.75 | 9.53 |
+| [Repeat](../52629490814/26.04/layer.jsonl) | 209.0 | 14.73 | 14.69 |
+
+Times to extract are medians of four full extractions and filesystem syncs per arm, alternating the first arm. The size benefit applies to distribution. Repacking after downloading the original adds work and saves no network traffic, so OwnDesk still downloads and verifies the published layer.
+
+The first installer run booted but later hit a [Git registration race](../checkout/README.md#creating-worktrees-at-the-same-time). The [repeat](https://github.com/imraghavojha/owndesk/actions/runs/52629490814) used `T3OS_LAYER` to build the ISO from the repacked image, passed the upstream VM test, [960 Codex operations](../52629490814/26.04/native.jsonl) and [30 complete checkouts](../52629490814/26.04/checkout.jsonl). Both repacks had the same size. Their hashes differed, so the repack is not bit-for-bit reproducible.
+
+## Choosing the setup version of Node
+
+A [two-line installer experiment](runtime.patch) set `VP_SETUP_NODE_VERSION=lts` on both Vite+ setup paths. With Vite+ 1.12.0 the stock setup downloaded Node 24.24.0, then the unpinned environment selected 26.15.1 as well. On the [two complete installations](https://github.com/imraghavojha/owndesk/actions/runs/52631681104), the change saved **214 MB** in the Vite+ directory before opening a project that needed Node 24.
+
+| Directory size, MB | Initial | After CLI checks | After Node 24 project |
+| --- | ---: | ---: | ---: |
+| [Default setup](../52631681104/26.04/defaultnode/runtime.jsonl) | 821.9 | 888.5 | 888.5 |
+| [LTS setup](../52631681104/26.04/ltsnode/runtime.jsonl) | 607.9 | 674.5 | 888.5 |
+
+The [test](runtime.py) checked versions of Node, Vite+, npm, npx, pnpm and Bun. A JavaScript module processing 32,768 values through compression, decompression and hashing produced the expected digest with Node, Bun and an npm script. A project with `.node-version` selected Node 24, produced the same result and left the default version at 26. The LTS setup needed another download to do this. Both installations had 1,188 packages and the same 63 CLI checks. The first [attempt](https://github.com/imraghavojha/owndesk/actions/runs/52630036336) rejected long Vite+ version output and was repeated after fixing the measurement.
+
+Use the `layer` and `runtime` suites in the [workflow](https://github.com/imraghavojha/owndesk/blob/a8d60fb2efa436c3877cc99147c54184e3455983/.github/workflows/ci.yml). The runtime versions depend on the upstream installers.
