@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy]
         default: server
         required: true
       project:
@@ -808,7 +808,7 @@ jobs:
           retention-days: 14
 
   nested:
-    if: inputs.suite == 'bursts' || inputs.suite == 'nested' || inputs.suite == 'blas' || inputs.suite == 'accuracy' || inputs.suite == 'idle'
+    if: inputs.suite == 'policy' || inputs.suite == 'bursts' || inputs.suite == 'nested' || inputs.suite == 'blas' || inputs.suite == 'accuracy' || inputs.suite == 'idle'
     strategy:
       fail-fast: false
       matrix:
@@ -827,7 +827,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2
+          ref: ${{ inputs.suite == 'policy' && '57782b3ae606581810f892158fb124d71b2117ae' || '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' }}
           path: focused
           persist-credentials: false
       - name: Check inner thread counts on cold independent commands
@@ -840,7 +840,11 @@ jobs:
           export PATH="$RUNNER_TEMP/tools/bin:$PATH" UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/managed"
           uv python install 3.11.14 --no-bin
           uv venv --python "$(uv python find --managed-python 3.11.14)" env
-          uv pip install --python env/bin/python numpy==2.3.5 scipy==1.16.3 scikit-learn==1.8.0 threadpoolctl==3.6.0 joblib==1.5.2
+          if [[ "${{ inputs.suite }}" == policy && "${{ matrix.os }}" == ubuntu-24.04 ]]; then
+            uv pip install --python env/bin/python numpy==1.26.4 scipy==1.13.1 scikit-learn==1.5.2 threadpoolctl==3.6.0 joblib==1.5.2
+          else
+            uv pip install --python env/bin/python numpy==2.3.5 scipy==1.16.3 scikit-learn==1.8.0 threadpoolctl==3.6.0 joblib==1.5.2
+          fi
           {
             uname -srmo
             lscpu | grep 'Model name:'
@@ -852,6 +856,16 @@ jobs:
             if command -v magick >/dev/null; then magick -version; else convert -version; fi
             env/bin/python -c 'import sklearn,threadpoolctl;print([(p["user_api"],p["version"],p["num_threads"]) for p in threadpoolctl.threadpool_info()])'
           } | tee reports/host.txt
+          if [[ "${{ inputs.suite }}" == policy ]]; then
+            cp -r focused candidate
+            git -C candidate apply ../capacity/timeout.patch
+            sha256sum {candidate,focused}/bin/agent-check
+            sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" -p PrivateNetwork=yes -- "$PWD/env/bin/python" -B capacity/policy.py \
+              | tee reports/policy.jsonl
+            jq -es 'length==126 and all(.[]; .exact)' reports/policy.jsonl
+            exit
+          fi
           if [[ "${{ inputs.suite }}" == bursts ]]; then
             sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
               --working-directory="$PWD" -p PrivateNetwork=yes -- "$PWD/env/bin/python" -B capacity/bursts.py \
