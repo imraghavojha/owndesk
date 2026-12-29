@@ -11,7 +11,8 @@ def proc(key):
 tools = """git gh git-lfs curl wget jq rg fdfind fd tmux btop gcc g++ make python python3 pip
 unzip bc file column dig time xvfb-run xauth hyperfine convert magick sqlite3 go avahi-daemon
 iw ffmpeg ffprobe ps ss ssh tar gzip patch shellcheck node npm pnpm bun uv bwrap codex claude
-cargo rustc t3 just delta lazygit tig cloc tokei yt-dlp opencode ccache cmake ninja flock""".split()
+cargo rustc t3 just delta lazygit tig cloc tokei yt-dlp opencode ccache cmake ninja flock
+agent-capacity agent-check owndesk-job""".split()
 paths = {"root":"/","home":str(Path.home()),"userdata":str(Path.home()/".t3/userdata"),"tmp":"/tmp"}
 controls = ["fs.inotify.max_user_watches","fs.inotify.max_user_instances","vm.max_map_count",
             "kernel.apparmor_restrict_unprivileged_userns","kernel.apparmor_restrict_unprivileged_unconfined"]
