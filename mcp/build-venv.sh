@@ -44,11 +44,15 @@ python3 -m venv --without-pip .venv
 # Playwright's source distribution omits the 150 MB bundled Node.
 # Use only the system binary, independent of shell version managers.
 install_deps=(python3 -m pip --python .venv/bin/python install -r requirements.txt)
-if [[ -x /usr/bin/node && $(/usr/bin/node -p 'parseInt(process.versions.node) >= 22') == true ]]; then
+node=$(PATH=/usr/local/bin:/usr/bin command -v node || :)
+if [[ $node && $("$node" -p 'parseInt(process.versions.node) >= 22') == true ]]; then
     "${install_deps[@]}" --no-binary=playwright
-    ln -s /usr/bin/node .venv/lib/python*/site-packages/playwright/driver/
+    ln -s "$node" .venv/lib/python*/site-packages/playwright/driver/
 else
     "${install_deps[@]}"
+    # The Linux wheel includes debugging symbols. Strip the private copy
+    # before checking the driver and sealing this release.
+    strip --strip-unneeded .venv/lib/python*/site-packages/playwright/driver/node
 fi
 
 check_runtime

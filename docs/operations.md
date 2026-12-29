@@ -33,7 +33,7 @@ agent-desktop smoke --json
 
 The installer archives committed HEAD. It starts the Playwright driver without opening a browser to check its shared libraries. For pre-manifest installs, doctor warns about missing integrity evidence and skips Python imports. Use `./install.sh --verify` in a full checkout to compare legacy sources with Git. The first build needs Cargo and pip access or populated caches. Repeat installation verifies and reuses the same release. Use the same `--prefix DIR` on every operation for a custom install. Reserve `--no-link` for separate unlinked code trees.
 
-When `/usr/bin/node` is version 22 or newer, the installer uses it with Playwright’s source distribution. This saves about 150 MB per release. Keep that system package installed while using those releases. Other installations use Playwright’s bundled Node. The driver keeps compiled code under `~/.cache/owndesk/playwright` unless you set `NODE_COMPILE_CACHE`.
+When the system Node in `/usr/local/bin` or `/usr/bin` is version 22 or newer, the installer uses it with Playwright’s source distribution. This avoids about 117 MB per release. Keep that system package installed while using those releases. Other installations use Playwright’s bundled Node with debugging symbols removed. The driver keeps compiled code under `~/.cache/owndesk/playwright` unless you set `NODE_COMPILE_CACHE`.
 
 Client configuration stays untouched. Repeat `--client codex`, `--client claude` or `--client opencode` during installation to check executables and print their instructions. Review and apply the selected registration once. OpenCode uses `owndesk-opencode`. Existing direct registrations can still run inside the user manager.
 
