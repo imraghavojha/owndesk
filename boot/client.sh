@@ -19,16 +19,31 @@ probe() {
         grep -qx test inside
         if (echo outside > ../outside) 2>/dev/null; then exit 1; fi'
 }
+printf 'namespace_policy '; cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns
 if probe; then
     echo "stock_sandbox pass"
 else
     echo "stock_sandbox failed"
     test ! -e ../outside
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap
-    probe
-    echo "distro_sandbox pass"
+    if probe; then
+        echo "distro_sandbox pass"
+    else
+        echo "distro_sandbox failed"
+        test ! -e ../outside
+        sudo journalctl -k --no-pager | grep 'apparmor="DENIED"' | grep -E 'bwrap|unprivileged_userns' | tail -5 || true
+        sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends apparmor-profiles
+        profile=bwrap-userns-restrict
+        test -e "/usr/share/apparmor/extra-profiles/$profile"
+        test ! -e "/etc/apparmor.d/$profile"
+        sudo install -m 0644 "/usr/share/apparmor/extra-profiles/$profile" "/etc/apparmor.d/$profile"
+        sudo apparmor_parser -r "/etc/apparmor.d/$profile"
+        probe
+        echo "profile_sandbox pass"
+    fi
 fi
 test ! -e ../outside
+test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
 printf 'after_client '; df -B1 --output=used / | tail -1
 # The replay provider's HTTP decoder uses zstd if a client compresses a request.
 if ! command -v zstd; then

@@ -1,0 +1,85 @@
+{
+  "meta": {
+    "platform": "linux-x64",
+    "cpus": 4,
+    "node": "v26.15.1",
+    "claude": "2.1.358 (Claude Code)",
+    "commit": "5a750d1a8cbf",
+    "noAgentScope": false,
+    "profile": "quick",
+    "agentScope": true,
+    "loadBefore": "3.08 0.86 0.33",
+    "measuredAt": "2026-12-29T17:59:49.645Z",
+    "loadAfter": "18.46 5.85 2.10"
+  },
+  "runs": [
+    {
+      "machine": {
+        "load1": 18.46,
+        "otherCpuCores": 0,
+        "minutes": 1.4
+      },
+      "working": {
+        "active": {
+          "5": {
+            "cpuPct": 55.8,
+            "wakeupsPerSec": 3088.3,
+            "rssPeakMB": 876,
+            "rssMB": 505,
+            "heapAfterGcMB": 201.9,
+            "loopDelayP50Ms": 0.2,
+            "loopDelayP99Ms": 6.2,
+            "loopDelayMaxMs": 19.9,
+            "loopSamples": 1327,
+            "gcCount": 40,
+            "gcPauseMs": 233.3,
+            "turnsPerMin": 86.3,
+            "toRequestMs": {
+              "median": 969,
+              "p90": 2365
+            },
+            "turnEndMs": {
+              "median": 124,
+              "p90": 217
+            },
+            "turnMs": {
+              "median": 3103,
+              "p90": 4370
+            }
+          },
+          "20": {
+            "cpuPct": 94.2,
+            "wakeupsPerSec": 4168.6,
+            "rssPeakMB": 720,
+            "rssMB": 524,
+            "heapAfterGcMB": 206.1,
+            "loopDelayP50Ms": 0.5,
+            "loopDelayP99Ms": 8.2,
+            "loopDelayMaxMs": 33.4,
+            "loopSamples": 2979,
+            "gcCount": 165,
+            "gcPauseMs": 941.8,
+            "turnsPerMin": 148.9,
+            "toRequestMs": {
+              "median": 3153,
+              "p90": 8014
+            },
+            "turnEndMs": {
+              "median": 808,
+              "p90": 1665
+            },
+            "turnMs": {
+              "median": 6254,
+              "p90": 11652
+            }
+          }
+        },
+        "heapMBPerThread": 0.28,
+        "rssMBPerThread": 1.267,
+        "cpuPctPerThread": 2.56,
+        "loopDelayP99MsPerThread": 0.133
+      }
+    }
+  ],
+  "profiles": {}
+}
