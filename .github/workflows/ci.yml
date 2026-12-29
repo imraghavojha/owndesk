@@ -43,7 +43,8 @@ jobs:
       - run: tests/verify/ubuntu.sh fast
       - name: Package the headless tools
         run: |
-          git archive --format=tar.gz --prefix=owndesk/ -o owndesk-headless.tar.gz HEAD -- \
+          sed '/^# Private desktop/,$d' AGENTS.md > shell.md
+          git archive --format=tar.gz --prefix=owndesk/ --add-file=shell.md -o owndesk-headless.tar.gz HEAD -- \
             LICENSE bin/agent-capacity bin/agent-check bin/agent-work
           sha256sum owndesk-headless.tar.gz > owndesk-headless.tar.gz.sha256
       - uses: actions/upload-artifact@v6

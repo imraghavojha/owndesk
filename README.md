@@ -11,7 +11,7 @@
 Use the regular shell for coding and data work. Group related reads and searches into one call. For independent checks, run this from the checkout with Bash 5.1+ and GNU coreutils. No installation or service is required.
 
 ```sh
-bin/agent-check -j 2 'git diff --check' 'shellcheck bin/agent-check' 'tests/agent-check.sh'
+bin/agent-check -j 2 'bash -n bin/agent-check' 'tests/agent-check.sh'
 ```
 
 Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
@@ -31,7 +31,7 @@ export PATH="$PWD/owndesk/bin:$PATH"
 agent-capacity
 ```
 
-The archive contains the three executables and the license. The [shell instructions](AGENTS.md#shell-and-code) fit in a project’s agent notes.
+The archive contains the three executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
 
 ## Use a private desktop
 
