@@ -67,3 +67,5 @@ Medians in seconds and MiB. Start measures time until the last first interpreter
 At four workers, the overlay saved 26–30% to the first result across the group and 13–16% through both runs. It needed more peak memory, roughly 3 MiB of extra disk and the initial overlay. That timing includes the benefit of reusing compiled Python bytecode. We did not measure large projects, network installs or changing dependencies. With a separate Btrfs subvolume per worker, default installs no longer hardlinked pytest to the cache. Inode numbers are local to each subvolume.
 
 Use the cached approach only for trusted, compatible dependency sets and tools that can run outside a project's managed environment. `--isolated` selects an independent Python context. It does not sandbox code or give each worker a private copy of the dependency files. Use the project's own installation when builds, editable packages, plugins or locked project environments need it.
+
+[Native builds](build.md) compare two C and C++ releases in fresh worktrees. Cache hits depended on source paths and revision changes.

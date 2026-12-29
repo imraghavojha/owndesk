@@ -61,3 +61,18 @@ We created fresh 5 GiB loopback filesystems on one [Ubuntu 26.04 worker](../5256
 The reusable seed cost another 600.4 MiB and 2.12 s on XFS, or 585.0 MiB and 3.33 s on Btrfs. With that seed, four snapshots occupied about 606.5 MiB, compared with 2,344 MiB for four regular worktrees on Btrfs. An isolated checkout could cost more disk with the seed. Neither method tracked changes to the original project after the seed was created. An actual implementation would have to manage one or more commit-specific seeds.
 
 Btrfs cleanup explicitly waited for pending subvolume deletion, adding visible latency. Git on ext4 had the lowest median ready time here. The worker used nested filesystems, small volumes, cached Git objects and fresh directories. Results can vary with physical storage, metadata layout, checkout worker count and tree size. These experiments do not justify a new volume layout or a snapshot manager.
+
+## Checkout workers on three filesystems
+
+[Run 52570231617](https://github.com/imraghavojha/owndesk/actions/runs/52570231617) used a [second four-CPU worker](../52570231617/26.04/host.txt), without any seeds or clones. It measured [72 batches](../52570231617/26.04/storage.jsonl) and verified 180 full worktrees. The same file and independent staging checks apply. Values are median seconds from six batches. Stock leaves `checkout.workers` unset in git with no global or system Git config. Auto uses the [Linux fallback in T3 Code](https://github.com/pingdotgg/t3code/blob/5a750d1a8cbf7911424c0d3515eadaba4a784d44/apps/server/src/vcs/GitVcsDriverCore.ts#L153-L160) of zero. These are command-line checkout timings. Server startup, fetching, agent launches and model calls are separate costs.
+
+| Agents | Filesystem | Stock ready | Auto ready | Stock CPU | Auto CPU | Stock synced | Auto synced |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | xfs | 2.915 | 2.388 | 2.959 | 4.090 | 5.505 | 5.554 |
+| 1 | btrfs | 3.213 | 2.166 | 3.129 | 3.709 | 5.334 | 4.379 |
+| 1 | ext4 | 3.063 | 2.062 | 2.986 | 3.698 | 5.713 | 5.018 |
+| 4 | xfs | 8.549 | 10.902 | 13.607 | 15.551 | 12.859 | 13.616 |
+| 4 | btrfs | 7.629 | 8.509 | 14.978 | 19.968 | 13.742 | 12.044 |
+| 4 | ext4 | 6.099 | 8.690 | 13.633 | 13.222 | 13.274 | 14.057 |
+
+Auto was quicker to first status on all three single checkouts. Stock was quicker on all three bursts of four. This pattern did not always hold after a full filesystem flush. None of these experiments measures a server's speculative checkout or an end-to-end T3 Code thread.
