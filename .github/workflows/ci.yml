@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool]
         default: server
         required: true
       project:
@@ -523,6 +523,85 @@ jobs:
         if: always()
         with:
           name: overlay-ubuntu-26.04
+          path: reports/
+          retention-days: 14
+  pool:
+    if: inputs.suite == 'pool'
+    strategy:
+      fail-fast: false
+      matrix:
+        fs: [xfs, ext4]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          path: sample
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Test prepared checkouts and temporary views on a disposable disk
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $RUNNER_ENVIRONMENT == github-hosted ]]
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -q -y --no-install-recommends bubblewrap xfsprogs
+          bwrap --help | grep -F -- --overlay-src
+          fs="${{ matrix.fs }}"
+          disk=$(mktemp -d "$RUNNER_TEMP/storage.XXXXXXXX")
+          d="$disk/projects"
+          mkdir "$d" reports
+          truncate -s 12G "$disk/data.img"
+          test -f "$disk/data.img"
+          case $fs in
+            xfs) mkfs.xfs -m reflink=1 "$disk/data.img" ;;
+            ext4) mkfs.ext4 -q "$disk/data.img" ;;
+            *) exit 2 ;;
+          esac
+          sudo mount -t "$fs" -o loop,noatime "$disk/data.img" "$d"
+          trap 'sudo umount "$d"' EXIT
+          sudo chown "$(id -u):$(id -g)" "$d"
+          mkdir "$d/home" "$d/store"
+          npm install --prefix "$disk/tools" --no-save --no-audit --ignore-scripts "$(jq -r .packageManager sample/package.json)"
+          path="$disk/tools/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
+          git clone --no-hardlinks -q sample "$d/source"
+          {
+            git -C "$d/source" rev-parse HEAD
+            PATH="$path" node --version
+            PATH="$path" pnpm --version
+            git --version
+            cp --version | head -1
+            python3 --version
+            uname -srmo
+            bwrap --version
+            nproc
+            lscpu | grep 'Model name:'
+            findmnt -n -o FSTYPE,OPTIONS -T "$d"
+          } | tee reports/host.txt
+          (
+            cd "$d/source"
+            env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
+              pnpm --filter @t3tools/monorepo --filter @t3tools/shared... install --ignore-scripts \
+                --frozen-lockfile --store-dir "$d/store"
+          )
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            --working-directory="$PWD" -p PrivateNetwork=yes -- \
+            /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
+            python3 -B dependencies/pool.py "$d/source" "$d/store" dependencies concurrent "$fs" | tee reports/pool.jsonl
+          jq -es 'length==37 and ([.[1:][].results[]]|length)==84 and all(.[1:][].results[]; .passed==198) and
+                  ([.[1:][].results[].digest]|unique|length)==1' reports/pool.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pool-${{ matrix.fs }}
           path: reports/
           retention-days: 14
   storage:

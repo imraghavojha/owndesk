@@ -132,10 +132,10 @@ def main(tmp):
                                   view_bytes=extra,tmp_bytes=live,results=results)),flush=True)
 
 
-if len(sys.argv)>5:
+if __name__=='__main__' and len(sys.argv)>5:
     before=allocated(source)
     exercise(source,Path("/output"),int(sys.argv[6]),bool(int(sys.argv[7])))
     Path("/output/tmp-bytes").write_text(str(allocated(source)-before))
-else:
+elif __name__=='__main__':
     with tempfile.TemporaryDirectory(dir=wt.STORE.parent) as d:
         main(Path(d))
