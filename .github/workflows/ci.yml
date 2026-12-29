@@ -915,11 +915,12 @@ jobs:
             for fs in "${order[@]}"; do
               cp storage.orig t3os/stick/root/usr/local/lib/t3os/storage.sh
               if [[ $fs == zstd ]]; then (cd t3os && patch -p1 < ../boot/zstd.patch); fi
+              # Re-apply the runner permission before each independent install.
+              sudo setfacl -m "u:$USER:rw" /dev/kvm
               t3os/tests/vm-install.sh
               mv reports "pairs/$fs"
               mkdir reports
             done
-            mv pairs/* reports/
           elif [[ $COMPARE == roots ]]; then
             timeout 3000 t3os/tests/vm-install.sh
             jq -e '.mounts.root.fs=="btrfs"' reports/installed.jsonl
@@ -930,5 +931,5 @@ jobs:
         if: always()
         with:
           name: ${{ matrix.variant }}
-          path: reports/
+          path: ${{ inputs.suite == 'paired' && 'pairs/' || 'reports/' }}
           retention-days: 14
