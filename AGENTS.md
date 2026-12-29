@@ -1,8 +1,8 @@
 # Shell and code
 
-Keep source work and data analysis headless. Use `agent-check -j 2 'check one' 'check two'` for independent exit-code checks when available. Run a command directly to see its full output.
+Group related reads and searches in one shell call. Keep output focused. When practical, run the relevant check immediately after editing.
 
-If the `work` MCP server is connected, use `shell` for short commands and `python` for repeated analysis. Each shell is fresh. Python keeps variables between calls. Use the terminal for interactive commands or jobs over 60 seconds.
+For independent pass/fail checks, use `agent-check -j 2 'check one' 'check two'` when available (`bin/agent-check` in this checkout). Run heavy builds one at a time. Use the shell directly for full logs or interactive commands.
 
 # Private desktop
 

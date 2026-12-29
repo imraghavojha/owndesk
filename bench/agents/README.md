@@ -50,3 +50,19 @@ python3 -B bench/agents/repositories.py /path/to/checkout > repo.jsonl
 Each clone uses a normal index. Stock Git, the native monitor alone, and the monitor plus the untracked-file cache see the same edits, renames, newly populated directories and restorations. Status runs first and may refresh the index. Diff statistics and a status read with optional locks disabled measure subsequent warm reads. All three commands must agree byte for byte across clones at each step. Only a completed file ending in `verified` counts.
 
 The report separates observed monitor readiness (`ready_ms`, including status probes), daemon CPU time, proportional memory and watch count from the individual commands. Include those costs when comparing short sessions and parallel worktrees.
+
+## Experimental workspace server
+
+Try this for repeated short operations in one workspace. Keep using built-in commands when starting another tool would require a separate approval for every call. The scripted replay measures preapproved fixture commands. The [live trials](https://github.com/imraghavojha/owndesk/tree/evidence/agent-work/live) include the cost of approval and agent decisions.
+
+`bin/agent-work` serves two MCP tools over stdio. `shell` starts a fresh noninteractive Bash for each call and returns the exit code and combined output. `python` keeps imports and variables for repeated analysis. Use a fresh process when testing a module you just changed.
+
+To try it in one Codex session, put this checkout's `bin` on your PATH and launch Codex from the working directory. This example runs the tools in a separate read-only sandbox for that session.
+
+```sh
+export PATH="$PWD/bin:$PATH"
+codex --disable mcp_connection_sharing \
+  -c 'mcp_servers.work={command="codex",args=["sandbox","-c","sandbox_mode=\"read-only\"","--","agent-work"]}'
+```
+
+For edits in a trusted working directory, replace `read-only` with `workspace-write`. The server runs with its own launch permissions throughout the session. Use one process per agent and workspace. It requires Linux, Python 3 and Bash. Both tools have no interactive stdin, cap output at about 32 KiB and time out after 60 seconds. Use the regular terminal for long jobs, full logs or interactive programs. Disconnecting discards interpreter state.

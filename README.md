@@ -8,27 +8,17 @@
 
 ## Run independent checks
 
-From a checkout, give the agent one command for several checks. This needs Bash 5.1+ and GNU coreutils. It works without a desktop, an installer or a running service.
+Use the regular shell for coding and data work. Group related reads and searches into one call. For independent checks, run this from the checkout with Bash 5.1+ and GNU coreutils. No installation or service is required.
 
 ```sh
 bin/agent-check -j 2 'git diff --check' 'shellcheck bin/agent-check' 'tests/agent-check.sh'
 ```
 
-Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check returns its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
+Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
 
-## Keep one sandbox open for short calls
+To use the tools from other projects, run `export PATH="$PWD/bin:$PATH"` from the OwnDesk checkout before starting the agent. The [shell instructions](AGENTS.md#shell-and-code) fit in a project’s agent notes.
 
-`bin/agent-work` serves two MCP tools over stdio. `shell` starts a fresh noninteractive Bash for each call and returns the exit code and combined output. `python` keeps imports and variables for repeated analysis. Use a fresh process when testing a module you just changed.
-
-To try it in one Codex session, put this checkout's `bin` on your PATH and launch Codex from the working directory. This example runs the tools in a separate read-only sandbox for that session.
-
-```sh
-export PATH="$PWD/bin:$PATH"
-codex --disable mcp_connection_sharing \
-  -c 'mcp_servers.work={command="codex",args=["sandbox","-c","sandbox_mode=\"read-only\"","--","agent-work"]}'
-```
-
-For edits in a trusted working directory, replace `read-only` with `workspace-write`. The server runs with its own launch permissions throughout the session. Use one process per agent and workspace. It requires Linux, Python 3 and Bash. Both tools have no interactive stdin, cap output at about 32 KiB and time out after 60 seconds. Use the regular terminal for long jobs, full logs or interactive programs. Disconnecting discards interpreter state.
+For repeated Python analysis, the [experimental workspace server](bench/agents/README.md#experimental-workspace-server) keeps imports and variables between calls. Per-call approvals can outweigh the time it saves.
 
 ## Use a private desktop
 
