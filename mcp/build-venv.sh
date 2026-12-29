@@ -13,9 +13,9 @@ check_runtime() {
     python3 -m pip --python .venv/bin/python check
     .venv/bin/python -c \
         'import PIL, Xlib, tkinter; print("PASS Pillow, Xlib and Tkinter imports")'
-    # An import succeeds even when the bundled Node binary lacks a shared
-    # library. Exercise the driver without opening Chrome or loading a profile.
-    if ! timeout 20s .venv/bin/python - <<'PY'
+    # Exercise the driver and populate its code cache without opening Chrome.
+    if ! NODE_COMPILE_CACHE=${NODE_COMPILE_CACHE:-$HOME/.cache/owndesk/playwright} \
+        timeout 20s .venv/bin/python - <<'PY'
 from playwright.sync_api import sync_playwright
 with sync_playwright() as driver:
     assert driver.chromium.name == "chromium"
@@ -40,7 +40,16 @@ mkdir -- .venv
 trap 'rm -rf -- .venv' EXIT
 trap 'exit 1' HUP INT TERM
 python3 -m venv --without-pip .venv
-python3 -m pip --python .venv/bin/python install -r requirements.txt
+
+# Playwright's source distribution omits the 150 MB bundled Node.
+# Use only the system binary, independent of shell version managers.
+install_deps=(python3 -m pip --python .venv/bin/python install -r requirements.txt)
+if [[ -x /usr/bin/node && $(/usr/bin/node -p 'parseInt(process.versions.node) >= 22') == true ]]; then
+    "${install_deps[@]}" --no-binary=playwright
+    ln -s /usr/bin/node .venv/lib/python*/site-packages/playwright/driver/
+else
+    "${install_deps[@]}"
+fi
 
 check_runtime
 touch .venv/.runtime-ready

@@ -73,9 +73,10 @@ async def initialize(session, index):
     }</script>"""
     code = f"""import os, subprocess
 from pathlib import Path
-options = (os.environ.get("NODE_OPTIONS"), os.environ.get("MALLOC_ARENA_MAX"))
+driver_env = ("NODE_OPTIONS", "MALLOC_ARENA_MAX", "NODE_COMPILE_CACHE")
+options = [os.environ.get(key) for key in driver_env]
 page = browser()
-assert (os.environ.get("NODE_OPTIONS"), os.environ.get("MALLOC_ARENA_MAX")) == options
+assert [os.environ.get(key) for key in driver_env] == options
 page.goto({'data:text/html,' + html!r})
 page.bring_to_front()
 assert {token!r} in windows().splitlines()[0]
