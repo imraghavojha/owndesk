@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies]
         default: server
         required: true
 permissions:
@@ -206,5 +206,63 @@ jobs:
         if: always()
         with:
           name: checkouts-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
+  dependencies:
+    if: inputs.suite == 'dependencies'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          path: sample
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: sample/package.json
+          package-manager-cache: false
+      - name: Warm the content store
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/deps"
+          mkdir -p "$d/home" "$d/store" reports
+          npm install --prefix "$d/tools" --no-save --no-audit --ignore-scripts "$(jq -r .packageManager sample/package.json)"
+          path="$d/tools/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
+          echo "$path" > "$d/path"
+          cd sample
+          env -i HOME="$d/home" PATH="$path" LANG=C.UTF-8 USER="$(id -un)" \
+            pnpm --filter @t3tools/monorepo --filter @t3tools/shared... install --ignore-scripts \
+              --frozen-lockfile --store-dir "$d/store"
+      - name: Install offline and run the same upstream tests
+        shell: bash
+        run: |
+          d="$RUNNER_TEMP/deps"
+          path=$(cat "$d/path")
+          {
+            git -C sample rev-parse HEAD
+            PATH="$path" node --version
+            PATH="$path" pnpm --version
+            git --version
+            python3 --version
+            uname -srmo
+            nproc
+            lscpu | grep 'Model name:'
+            stat -fc %T "$d"
+            du -s -B1 "$d/store" | cut -f1
+          } | tee reports/host.txt
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            --working-directory="$PWD" -p PrivateNetwork=yes -- \
+            /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
+            python3 -B dependencies/worktrees.py sample "$d/store" > reports/install.jsonl
+          jq -se 'length == 18 and all(.[]; .passed > 0) and (map(.digest)|unique|length) == 1' reports/install.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: dependencies-ubuntu-24.04
           path: reports/
           retention-days: 14

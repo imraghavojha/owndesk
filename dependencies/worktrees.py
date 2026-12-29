@@ -1,0 +1,91 @@
+"""Time repeat installs in linked worktrees with an existing pnpm content store."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib, json, os, resource, subprocess, sys, tempfile, time
+from pathlib import Path
+
+PROJECTS = ["--filter", "@t3tools/monorepo", "--filter", "@t3tools/shared..."]
+TESTS = ["diffExcerpt", "git", "markdownLinks", "orchestrationTiming", "projectMonogram"]
+STORE = Path(sys.argv[2]).resolve()
+
+
+def invoke(cwd, *args):
+    p = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, timeout=240)
+    if p.returncode != 0:
+        print(p.stdout[-2400:].decode(errors="replace"), p.stderr[-2400:].decode(errors="replace"),
+              file=sys.stderr)
+        raise RuntimeError((str(args[0]), p.returncode))
+    return p.stdout.decode()
+
+
+def cpu():
+    use = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return use.ru_stime + use.ru_utime
+
+
+def size(*paths):
+    return sum(int(row.split()[0]) for row in invoke(STORE, "du", "-s", "-B1", *paths).splitlines())
+
+
+def install(path, mode):
+    options = ["--config.virtual-store-type=global"] if mode == "global" else []
+    invoke(path, "pnpm", *options, *PROJECTS, "install", "--offline", "--frozen-lockfile",
+           "--ignore-scripts", "--store-dir", STORE)
+    module = (path / "packages/shared/node_modules/effect").resolve(strict=True)
+    assert module.is_relative_to(STORE if mode == "global" else path), mode
+    return module
+
+
+def verify(path):
+    root = path / "packages/shared"
+    result = path / "report.json"
+    invoke(root, "node_modules/.bin/vp", "test", "run", "--config", "../../vite.config.ts",
+           "--dir", ".", "--maxWorkers=1", "--reporter=json", "--outputFile=" + str(result),
+           *[f"src/{name}.test.ts" for name in TESTS])
+    data = json.loads(result.read_text())
+    outcomes = sorted((Path(t["name"]).name, a["fullName"], a["status"])
+                      for t in data["testResults"] for a in t["assertionResults"])
+    assert data["success"] and len(outcomes) == data["numTotalTests"] and data["numPassedTests"] > 0
+    assert {t[0] for t in outcomes} == {f"{name}.test.ts" for name in TESTS}
+    assert not invoke(path, "git", "diff", "--name-only")
+    return data["numPassedTests"], hashlib.sha256(json.dumps(outcomes).encode()).hexdigest()
+
+
+def measure(source, temp):
+    repo = temp / "source"
+    invoke(temp, "git", "clone", "-q", "--bare", "--no-hardlinks", source, repo)
+    reference = None
+    plan = [("default", 1, -1), ("global", 1, -1)]
+    for trial, first in enumerate(("default", "global", "global", "default")):
+        for n in ([1, 4] if trial % 2 == 0 else [4, 1]):
+            for arm in (first, "global" if first == "default" else "default"):
+                plan.append((arm, n, trial))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for mode, count, trial in plan:
+            print("Measuring", mode, count, trial, file=sys.stderr, flush=True)
+            group = [temp / f"tree{i}" for i in range(count)]
+            for path in group:
+                invoke(repo, "git", "-c", "checkout.workers=0", "worktree", "add", "-q", "--detach", path, "HEAD")
+            initial = size(STORE, *group)
+            before = cpu()
+            start = time.perf_counter()
+            resolved = list(pool.map(install, group, [mode] * count))
+            duration = time.perf_counter() - start
+            cost = cpu() - before
+            assert len(set(resolved)) == (1 if mode == "global" else count)
+            added = size(STORE, *group) - initial
+            start = time.perf_counter()
+            outcomes = list(pool.map(verify, group))
+            tests = time.perf_counter() - start
+            if reference is None:
+                reference = outcomes[0]
+            assert all(x == reference for x in outcomes)
+            for path in group:
+                invoke(repo, "git", "worktree", "remove", "--force", path)
+            print(json.dumps(dict(mode=mode, agents=count, trial=trial, install_s=round(duration, 4),
+                  cpu_s=round(cost, 4), extra_bytes=added, verify_s=round(tests, 4), passed=reference[0],
+                  digest=reference[1])), flush=True)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir=STORE.parent) as tmp:
+        measure(Path(sys.argv[1]).resolve(), Path(tmp))
