@@ -5,18 +5,10 @@ cd "$GITHUB_WORKSPACE"
 [[ $RUNNER_ENVIRONMENT == github-hosted && $work == "$GITHUB_WORKSPACE/t3os/stick/.cache/vm" ]]
 [[ $(readlink "/proc/$vm/exe") == */qemu-system-x86_64 ]]
 box 'test "$(hostname)" = t3os-vm && test "$(id -un)" = tester && sudo -n fstrim -a && sudo -n sync'
-# End just this disposable VM via its private QEMU monitor before reading the disk offline.
-python3 - "$work/console" <<'PY'
-import socket, sys
-with socket.socket(socket.AF_UNIX) as s:
-    s.settimeout(10)
-    s.connect(sys.argv[1])
-    assert b"QEMU" in s.recv(1024)
-    s.sendall(b"system_powerdown\n")
-    s.recv(1024)
-PY
-timeout 180 tail --pid="$vm" -f /dev/null
-wait "$vm"
+# Upstream ignores ACPI power keys. Reuse the upstream test's normal QEMU cleanup
+# after sync. The two images include identical filesystem journal state.
+kill "$vm"
+wait "$vm" || true
 vm=
 mv "$work/disk.qcow2" "$work/stock.qcow2"
 mv "$work/vars.fd" "$work/boot.fd"

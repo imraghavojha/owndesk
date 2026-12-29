@@ -1149,7 +1149,6 @@ jobs:
           if [[ $SUITE != release ]]; then hook=integrated; fi
           printf 'source "$GITHUB_WORKSPACE/boot/%s.sh"\n' "$hook" >> t3os/tests/vm-install.sh
           if [[ $COMPARE == image ]]; then
-            sed -i 's|^qemu-system-x86_64 |qemu-system-x86_64 -monitor "unix:$work/console,server=on,wait=off" |' t3os/tests/vm-install.sh
             git -C candidate apply ../shared/replay.patch
             echo 'source "$GITHUB_WORKSPACE/boot/snapshot.sh"' >> t3os/tests/vm-install.sh
           fi
