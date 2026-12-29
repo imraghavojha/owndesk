@@ -17,14 +17,14 @@ def available(base):
     return v.f_bfree * v.f_frsize
 
 
-def prepare(source, base):
+def prepare(source, base, workers):
     fs = base.name
     repo, seed = base / "objects.git", base / "clean"
     git(base, "clone", "--quiet", "--bare", "--no-hardlinks", "--no-tags", source, repo)
     expected = git(repo, "rev-parse", "HEAD^{tree}")
     report(fs=fs, source=expected.decode().strip(),
            files=git(repo, "ls-tree", "-rz", "--name-only", "HEAD").count(b"\0"))
-    if fs == "ext4":
+    if workers or fs == "ext4":
         return expected
     initial = available(base)
     cost, start = cpu(), clock()
@@ -50,7 +50,9 @@ def measure(base, expected, arm, n, trial, pool):
     def create(path):
         t = clock()
         args = ["-c", "checkout.workers=0", "worktree", "add", "-q", "--detach"]
-        if arm == "git":
+        if arm == "stock":
+            git(repo, *args[2:], path, "HEAD")
+        elif arm == "git":
             git(repo, *args, path, "HEAD")
         else:
             git(repo, *args, "--no-checkout", path, "HEAD")
@@ -106,15 +108,18 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("storage", type=Path)
     parser.add_argument("--rounds", type=int, default=4)
+    parser.add_argument("--workers", action="store_true", help="compare stock Git with automatic workers instead of cloning a seed")
     args = parser.parse_args()
     volumes = [args.storage.resolve() / fs for fs in ("xfs", "btrfs", "ext4")]
     assert all(v.is_mount() and v.owner() == os.environ["USER"] for v in volumes)
-    hashes = {v: prepare(args.source.resolve(), v) for v in volumes}
+    hashes = {v: prepare(args.source.resolve(), v, args.workers) for v in volumes}
     assert len(set(hashes.values())) == 1
     with ThreadPoolExecutor(max_workers=4) as pool:
         for i in range(args.rounds):
-            order = ["git", "copy"] if i % 4 in (0, 3) else ["copy", "git"]
+            order = ["git", "stock" if args.workers else "copy"]
+            if i % 4 in (1, 2):
+                order.reverse()
             for n in ([1, 4] if i % 2 == 0 else [4, 1]):
                 for base in (volumes[i%3:] + volumes[:i%3]):
-                    for arm in (order if base.name != "ext4" else ["git"]):
+                    for arm in (order if args.workers or base.name != "ext4" else ["git"]):
                         measure(base, hashes[base], arm, n, i, pool)

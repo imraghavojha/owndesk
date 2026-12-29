@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers]
         default: server
         required: true
       verification:
@@ -277,7 +277,7 @@ jobs:
           path: reports/
           retention-days: 14
   storage:
-    if: inputs.suite == 'storage' || inputs.suite == 'python'
+    if: inputs.suite == 'storage' || inputs.suite == 'python' || inputs.suite == 'workers'
     runs-on: ubuntu-26.04
     timeout-minutes: 85
     steps:
@@ -286,8 +286,8 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          repository: ${{ inputs.suite == 'storage' && 'pingdotgg/t3code' || 'pallets/flask' }}
-          ref: ${{ inputs.suite == 'storage' && '5a750d1a8cbf7911424c0d3515eadaba4a784d44' || '7ee9ceb71e868944a46e1ff00b506772a53a4f1d' }}
+          repository: ${{ inputs.suite != 'python' && 'pingdotgg/t3code' || 'pallets/flask' }}
+          ref: ${{ inputs.suite != 'python' && '5a750d1a8cbf7911424c0d3515eadaba4a784d44' || '7ee9ceb71e868944a46e1ff00b506772a53a4f1d' }}
           path: sample
           persist-credentials: false
       - name: Compare agent workspaces on fresh loopback volumes
@@ -333,6 +333,11 @@ jobs:
             sudo chown "$(id -u):$(id -g)" "$base/$fs"
             findmnt -no FSTYPE,OPTIONS "$base/$fs" | tee -a reports/host.txt
           done
+          if [[ "$suite" == workers ]]; then
+            python3 -B checkout/storage.py sample "$base" --workers --rounds 6 | tee reports/storage.jsonl
+            jq -es 'length == 75 and ([.[]|select(.verified == true)]|length) == 72' reports/storage.jsonl
+            exit
+          fi
           if [[ "$suite" == storage ]]; then
             python3 -B checkout/storage.py sample "$base" | tee reports/storage.jsonl
             jq -es 'length == 45 and ([.[]|select(.verified == true)]|length) == 40' reports/storage.jsonl
