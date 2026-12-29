@@ -48,6 +48,17 @@ jobs:
           mkdir reports
           python3 -m venv "$RUNNER_TEMP/checker"
           "$RUNNER_TEMP/checker/bin/python" -m pip install --quiet --only-binary=:all: swebench==4.1.0
+          if [[ "$ITEM" == 8 ]]; then
+            # This evaluation image lacks the JUnit provider requested by Maven.
+            # Fetch pinned dependencies on the runner. No evaluated code has network access.
+            mkdir live/provider
+            (cd live/provider
+             while read -r sha path; do
+               curl -fsSL --retry 3 --max-time 45 --create-dirs -o "$path" \
+                 "https://repo.maven.apache.org/maven2/org/apache/maven/surefire/$path"
+             done < ../mvn.sha256
+             sha256sum --check ../mvn.sha256)
+          fi
           df -h /
           "$RUNNER_TEMP/checker/bin/python" -B live/grade.py "$ITEM" | tee reports/grade.jsonl
           jq -es 'length==6 and .[0].arm=="base" and .[0].failures>0 and .[1].arm=="gold" and .[1].success' reports/grade.jsonl

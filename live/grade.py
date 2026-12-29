@@ -53,10 +53,14 @@ def measure(image,c,patch,variant):
     if patch:
         assert "\nEND_OF_SOLUTION" not in patch
         prelude+="git apply --whitespace=nowarn - <<'END_OF_SOLUTION' || exit 80\n"+patch+"\nEND_OF_SOLUTION\n"
+    if name=="google__gson-1093":
+        prelude+='mkdir -p "$HOME/.m2/repository/org/apache/maven/surefire" && cp -r /provider/. "$HOME/.m2/repository/org/apache/maven/surefire/" || exit 83\n'
     body=prelude+script(c)+"\n"
     args=["docker","run","--rm","--pull=never","-i","--network=none","--pids-limit=1536",
           "--security-opt=no-new-privileges","--cap-drop=ALL","--entrypoint=/bin/bash",image,
           "-c","cat >/tmp/evaluate-owndesk && bash /tmp/evaluate-owndesk"]
+    if name=="google__gson-1093":
+        args[3:3]=["-v",f"{here}/provider:/provider:ro"]
     spec=SimpleNamespace(instance_id=name,repo=c["repo"],version=c["version"])
     start=time.monotonic()
     run=sp.run(args,input=body.encode(),stdout=sp.PIPE,stderr=sp.STDOUT,timeout=840)
