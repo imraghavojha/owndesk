@@ -189,7 +189,7 @@ def wait_for_paste(temporary, wait):
     received = False
     while (remaining := deadline - time.monotonic()) > 0:
         # GTK clients can follow a selection request with further conversions.
-        interval = min(0.15, remaining) if received else remaining
+        interval = min(0.04, remaining) if received else remaining
         if not select.select([temporary.stderr], [], [], interval)[0]:
             if received:
                 return
