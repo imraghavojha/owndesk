@@ -4,14 +4,14 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server]
+        options: [server, node, monitor]
         default: server
         required: true
 permissions:
   contents: read
 jobs:
   server:
-    if: inputs.suite == 'server'
+    if: contains(fromJSON('["server","node","monitor"]'), inputs.suite)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -38,21 +38,42 @@ jobs:
           claude --version
           pnpm --filter=t3... --filter=@t3tools/scripts... install --frozen-lockfile --ignore-scripts
       - name: Measure the unmodified server with a local mock model
+        env:
+          EXPERIMENT: ${{ inputs.suite }}
         shell: bash
         run: |
           out="$RUNNER_TEMP/measurements"
           home="$RUNNER_TEMP/model-home"
           mkdir "$home" "$out"
           path="$RUNNER_TEMP/tooling/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
-          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-            --working-directory="$PWD" -p PrivateNetwork=yes -- \
-            /usr/bin/env -i HOME="$home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
-            node scripts/metrics/server/server-metrics.ts run --quick --no-agent-scope \
-              --only startup,firstWord,pipeline,working --out "$out/server.json"
-          jq '{meta,runs}' "$out/server.json" | head -c 3000 || true
+          git --version
+          experiment="$EXPERIMENT"
+          runs=(server)
+          if [[ $experiment != server ]]; then runs=(base1 trial1 trial2 base2); fi
+          if [[ $experiment == monitor ]]; then
+            git config --file "$home/gitconfig" core.fsmonitor true
+            git config --file "$home/gitconfig" core.untrackedCache true
+          fi
+          for run in "${runs[@]}"; do
+            settings=()
+            if [[ $run == trial* ]]; then
+              case "$experiment" in
+                node) settings=(NODE_COMPILE_CACHE="$home/compile-cache") ;;
+                monitor) settings=(GIT_CONFIG_GLOBAL="$home/gitconfig") ;;
+              esac
+            fi
+            echo "Running $experiment $run"
+            sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" -p PrivateNetwork=yes -- \
+              /usr/bin/env -i HOME="$home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" "${settings[@]}" \
+              node scripts/metrics/server/server-metrics.ts run --quick --no-agent-scope \
+                --only startup,firstWord,pipeline,working --out "$out/$run.json"
+            jq -c '.runs[] | [.startup.readyMs,.pipeline.msPerTurn,.working.active["5"].turnsPerMin,.working.active["20"].turnsPerMin]' "$out/$run.json"
+            if [[ -d "$home/compile-cache" ]]; then du -sb "$home/compile-cache"; fi
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: server-ubuntu-24.04
-          path: ${{ runner.temp }}/measurements/server.json
+          name: ${{ inputs.suite }}-ubuntu-24.04
+          path: ${{ runner.temp }}/measurements/*.json
           retention-days: 14
