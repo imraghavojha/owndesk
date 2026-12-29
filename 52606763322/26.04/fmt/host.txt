@@ -1,0 +1,13 @@
+Linux 7.0.0-1024-azure x86_64 GNU/Linux
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+4
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+ccache version 4.12.3
+cmake version 4.2.3
+1.13.2
+Python 3.14.4
+123913715afeb8a437e6388b4473fcc4753e1c9a
+40626af88bd7df9a5fb80be7b25ac85b122d6c21
+09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf

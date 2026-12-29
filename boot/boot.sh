@@ -50,7 +50,10 @@ stop_guest() {
     fi
 }
 trap stop_guest EXIT
-for profile in base own t3base; do
+profiles=(base own t3base)
+if [[ ${EXPERIMENT:-} == metadata ]]; then profiles=(own lists nocache lean t3base); fi
+for profile in "${profiles[@]}"; do
+    kind=$profile
     case ${EXPERIMENT:-} in
         limits) [[ $profile != t3base ]] || continue ;;
         clients|coverage|provision) [[ $profile != base ]] || continue ;;
@@ -59,7 +62,23 @@ for profile in base own t3base; do
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
-        own) cp "$repo/boot/owndesk.yaml" user-data ;;
+        own|lists|nocache|lean)
+            kind=own
+            cp "$repo/boot/owndesk.yaml" user-data
+            if [[ $profile != own ]]; then
+                {
+                    echo '  - path: /etc/apt/apt.conf.d/54experiment'
+                    echo '    content: |'
+                    if [[ $profile != nocache ]]; then
+                        echo '      Acquire::IndexTargets::deb::Packages::KeepCompressed "true";'
+                    fi
+                    if [[ $profile != lists ]]; then
+                        echo '      Dir::Cache::pkgcache "";'
+                        echo '      Dir::Cache::srcpkgcache "";'
+                    fi
+                } >> user-data
+            fi
+            ;;
         t3base)
             # Use apt directly, as firstboot does. Cloud-init's packages module also
             # checks the installed name and rejected the dnsutils name on 26.04.
@@ -103,23 +122,26 @@ for profile in base own t3base; do
             exit 1
         fi
         echo "initialized_s $((SECONDS-start))"
-        if [[ $profile == own ]]; then
+        if [[ $kind == own ]]; then
             "${remote[@]}" 'sha256sum -c -' < expected
             "${remote[@]}" 'cat > profile.yaml && cloud-init schema -c profile.yaml' < "$repo/boot/owndesk.yaml"
         fi
         "${remote[@]}" 'sync'
         tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
-        if [[ ${EXPERIMENT:-} == coverage || ${EXPERIMENT:-} == provision ]]; then
+        if [[ ${EXPERIMENT:-} == metadata ]]; then
+            "${remote[@]}" "sudo python3 -B - $profile" < "$repo/boot/metadata.py" | tee "$reports/$profile-metadata.jsonl"
+        fi
+        if [[ ${EXPERIMENT:-} == coverage || ${EXPERIMENT:-} == provision || ${EXPERIMENT:-} == metadata ]]; then
             awk '{print $2}' base-list | "${remote[@]}" 'cat > base-list'
             rc=0
-            "${remote[@]}" "bash -s -- $profile $EXPERIMENT" < "$repo/boot/tools.sh" || rc=$?
+            "${remote[@]}" "bash -s -- $kind $EXPERIMENT" < "$repo/boot/tools.sh" || rc=$?
             "${remote[@]}" 'cat coverage.jsonl' > "$reports/$profile-tools.jsonl"
             (( rc == 0 )) || exit "$rc"
         fi
         if [[ $profile == t3base ]]; then
             "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
-        "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
+        "${remote[@]}" "bash -s -- $kind" < "$repo/boot/verify.sh"
         if [[ ${EXPERIMENT:-} == limits || ${EXPERIMENT:-} == confirm ]]; then
             "${remote[@]}" "python3 - $profile" < "$repo/boot/inventory.py" | tee "$reports/$profile-state.jsonl"
             "${remote[@]}" 'sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends inotify-tools'

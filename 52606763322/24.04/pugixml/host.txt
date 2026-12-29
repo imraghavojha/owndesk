@@ -1,0 +1,14 @@
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+Model name:                              AMD EPYC 9V74 80-Core Processor
+4
+gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+ccache version 4.9.1
+cmake version 3.28.3
+1.11.1
+Python 3.12.3
+123913715afeb8a437e6388b4473fcc4753e1c9a
+40626af88bd7df9a5fb80be7b25ac85b122d6c21
+09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+db78afc2b7d8f043b4bc6b185635d949ea2ed2a8
