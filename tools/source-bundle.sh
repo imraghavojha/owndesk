@@ -16,12 +16,13 @@ version=$(git show "$commit:VERSION")
 [[ $commit =~ ^[0-9a-f]{40}$ && $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
 name="owndesk-$version.bundle"
 mkdir -- "$out"
-# A fixed v2 header plus a sorted, undeltified pack. Do not let a checkout's
-# existing packs, dates, local refs, config or credentials enter the bundle.
+# Sort the reachable objects and recompute deltas on one thread so local
+# repacks don't change the bundle. Keep the full history for the controls.
 {
     printf '# v2 git bundle\n%s HEAD\n%s refs/heads/cloud/owndesk-release-candidate\n\n' "$commit" "$commit"
     git rev-list --objects --no-object-names "$commit" | sort -u |
-        git pack-objects --stdout --threads=1 --window=0 --compression=0 --no-reuse-object
+        git pack-objects --stdout --threads=1 --window=10 --window-memory=0 \
+            --depth=50 --compression=6 --no-reuse-object
 } > "$out/$name"
 git bundle verify "$out/$name" >/dev/null
 printf '%s\n' "$commit" > "$out/COMMIT"

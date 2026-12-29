@@ -195,7 +195,8 @@ To recreate it after expiry, use an empty working directory and a full Git clone
 ```sh
 git clone --branch cloud/owndesk-release-candidate https://github.com/imraghavojha/owndesk.git
 cd owndesk
-tools/source-bundle.sh ../own-src e34dc636a937afc60cfca2ed12c47369eeb73c3c
+git switch --detach e34dc636a937afc60cfca2ed12c47369eeb73c3c
+tools/source-bundle.sh ../own-src
 cd ../own-src
 echo '2a4361c78a881440273325360c9458d31ade6aa953fbe8efc6fca2e2956eb644  owndesk-0.1.0-rc.3.bundle' | sha256sum -c -
 ```

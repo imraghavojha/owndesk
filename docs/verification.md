@@ -174,11 +174,13 @@ The last 100 numeric events per installed suite or task round and a fixed allowl
 
 See the [rc.1 archive](https://github.com/imraghavojha/owndesk/blob/a97466f4a64435547cd519615723c492514cc28c/docs/round2.md) for the first freeze and the [rc.2 archive](https://github.com/imraghavojha/owndesk/blob/b90afc9d075d0c2055d65117cbf594189882aca8/docs/round2.md) for the maintainability pass and the browser failure. The following commands apply to **rc.3** after the reaper correction.
 
-The [review](round2.md) names the exact source commit and [measured control builds](evidence/history/README.md). The evidence was added **after** the freeze. Use the review branch for these offline commands. To regenerate the installable bundle from the same checkout, pass the frozen SHA explicitly. An Actions dispatch on the later documentation commit would package that later revision.
+The [review](round2.md) names the exact source commit and [measured control builds](evidence/history/README.md). The evidence was added **after** the freeze. Run these commands from the review branch. The original checksum depends on the packaging script at the frozen commit. Later releases compress the Git history.
 
 ```sh
 mkdir -p work
-tools/source-bundle.sh work/rc-source e34dc636a937afc60cfca2ed12c47369eeb73c3c
+rev=e34dc636a937afc60cfca2ed12c47369eeb73c3c
+git show "$rev:tools/source-bundle.sh" > work/rc-bundle.sh
+bash work/rc-bundle.sh work/rc-source "$rev"
 echo '2a4361c78a881440273325360c9458d31ade6aa953fbe8efc6fca2e2956eb644  work/rc-source/owndesk-0.1.0-rc.3.bundle' | sha256sum -c -
 python3 -B docs/evidence/round2.py check
 python3 -B docs/evidence/challenge_round2.py

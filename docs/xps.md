@@ -36,7 +36,7 @@ The bundle contains Git source and both reference revisions. Installation builds
 
 ## Verify and clone
 
-Download and extract the `owndesk-source` Actions artifact in an empty directory. Compare its commit and SHA-256 to the separately supplied review record. A checksum shipped alongside a file cannot authenticate its origin by itself. After the artifact expires, a full clone of the review branch can regenerate it with `tools/source-bundle.sh NEW_DIRECTORY FULL_TESTED_COMMIT`.
+Download and extract the `owndesk-source` Actions artifact in an empty directory. Compare its commit and SHA-256 to the separately supplied review record. A checksum shipped alongside a file cannot authenticate its origin by itself. After the artifact expires, run `tools/source-bundle.sh NEW_DIRECTORY` in a full clone checked out at the reviewed commit. This uses that release's packing settings. See the [rc.3 example](round2.md).
 
 ```bash
 bundle=owndesk-0.1.0-rc.3.bundle
