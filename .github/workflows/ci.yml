@@ -880,7 +880,9 @@ jobs:
           test -c /dev/kvm
           if [[ $EXPERIMENT == template ]]; then
             [[ $RUNNER_ENVIRONMENT == github-hosted ]]
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends guestfs-tools
+            # Use QEMU user networking for the appliance, as for our guests.
+            # On these ephemeral images passt exits before starting the appliance.
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends guestfs-tools passt-
             virt-customize --version
           fi
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi
