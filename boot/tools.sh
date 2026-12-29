@@ -34,7 +34,17 @@ install() {
 
 measure "$1"
 if [[ $1 == own ]]; then
-    install python3-bs4 python3-pil python3-requests
+    if [[ ${2:-} == provision ]]; then
+        file source/zlib.h | grep -q text
+        git -C source log -1 --pretty=%H | grep -qx '51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf'
+        python -m venv --without-pip trial-venv
+        trial-venv/bin/python -c 'import json, pathlib, sqlite3, venv, ssl'
+        flock "$(git -C source rev-parse --path-format=absolute --git-common-dir)" true
+        for command in ssh scp flock xargs tar patch bwrap; do command -v "$command"; done
+        echo provision_verified
+    else
+        install python3-bs4 python3-pil python3-requests
+    fi
     python3 -B - <<'PY'
 import requests, bs4
 from PIL import Image

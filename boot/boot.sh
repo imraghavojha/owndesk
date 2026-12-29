@@ -52,7 +52,7 @@ stop_guest() {
 trap stop_guest EXIT
 for profile in base own t3base; do
     case ${EXPERIMENT:-} in
-        clients|coverage) [[ $profile != base ]] || continue ;;
+        clients|coverage|provision) [[ $profile != base ]] || continue ;;
         logout|ready|memory|named|discovery) [[ $profile == own ]] || continue ;;
     esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
@@ -105,10 +105,10 @@ for profile in base own t3base; do
         fi
         "${remote[@]}" 'sync'
         tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
-        if [[ ${EXPERIMENT:-} == coverage ]]; then
+        if [[ ${EXPERIMENT:-} == coverage || ${EXPERIMENT:-} == provision ]]; then
             awk '{print $2}' base-list | "${remote[@]}" 'cat > base-list'
             rc=0
-            "${remote[@]}" "bash -s -- $profile" < "$repo/boot/tools.sh" || rc=$?
+            "${remote[@]}" "bash -s -- $profile $EXPERIMENT" < "$repo/boot/tools.sh" || rc=$?
             "${remote[@]}" 'cat coverage.jsonl' > "$reports/$profile-tools.jsonl"
             (( rc == 0 )) || exit "$rc"
         fi
