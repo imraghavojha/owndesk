@@ -52,6 +52,7 @@ The focus test can send a keystroke after the visible tab reports focus and befo
 | [52482576750](52482576750) | [88e277a](https://github.com/imraghavojha/owndesk/commit/88e277a54e9841da7adcff71638db5ecc294f00b) | 168 / 167 | 167 | 0.949 | 1.042 | 1.075 | 0.892 | Same product and inputs as 52477084578 with web input after first contentful paint. |
 | [52492820789](52492820789) | [e5c7da0](https://github.com/imraghavojha/owndesk/commit/e5c7da052f120a384c33268a23e2f21f0e8fe77e) | 168 / 159 | 159 | 0.925 | 1.059 | 1.079 | 0.884 | New inputs after changing paste pacing. Still misses target. |
 | [52496362364](52496362364) | [9ffa381](https://github.com/imraghavojha/owndesk/commit/9ffa38103bd16824b4d52b63963a891579c186dc) | 168 / 163 | 163 | 0.888 | 0.974 | 1.061 | 0.884 | Reconnect and editor changes. Repeated edits and Unicode pass their gates. |
+| [52504404564](52504404564) | [a1e596b](https://github.com/imraghavojha/owndesk/commit/a1e596b98ec39dca3604cdae6f059442db25e0f9) | 168 / 122 | 122 | 0.960 | 1.028 | 1.077 | 0.884 | Four fresh hosts. Most misses came from two hosts after losing editor focus. |
 
 In 52482576750 all 168 additional trials, 16 continuous workflows and four admission tests passed on both systems. The only primary miss was T3 OS losing editor focus at width four on seed 30003. The observed rates were 5,097 and 4,507 correct jobs per hour, a 13.1% lead. In the earlier focus run the lead was 2.81×. These rounds used the same seeds and different fresh hosts. Their difference shows why the result depends on when input starts. It does not isolate the exact effect of paint timing.
 
@@ -64,6 +65,18 @@ Successful jobs per hour were 4,499 and 2,437. Time spent waiting for failed att
 In 52496362364 the primary workload completed 4,481 and 3,367 correct jobs per hour. T3 OS missed form input twice, a copy once and editor focus twice. It also missed one tools input and one continuous order. All OwnDesk attempts passed. Both builds passed every admission check.
 
 The six-revision editing task took 0.314 times as long as T3 OS, used 0.797 times the CPU and 0.898 times the proportional memory. The remaining five revisions after the first save took 0.117 times as long. The four OwnDesk calls that entered the phone number took 37–44 ms each. In 52492820789 each took 477–630 ms. See [the paired editor test](installed/#repeated-letters-and-numbers) for the isolated change. Reconnecting during the visual click task was still slower than on T3 OS. The 1.62 time ratio on that step and the installed component size still miss the target.
+
+In 52504404564 OwnDesk passed every primary, additional, continuous and admission check. T3 OS missed editor focus on 45 primary attempts and a return visit input once. The two hosts with repeated failures account for 45 of the 46 misses. A foreground probe found Mousepad without the expected file tag in its title on 41 failed primary attempts. The data does not tell us why. There were also 18 queue failures, two missed continuous edits and two failed admission checks on T3 OS.
+
+| Seed | Correct out of 42, OwnDesk / T3 OS | Correct per hour, OwnDesk / T3 OS | Time ratio | With stop |
+|---|---:|---:|---:|---:|
+| 30301 | 42 / 42 | 4,561 / 3,996 | 0.875 | 0.996 |
+| 30302 | 42 / 41 | 5,601 / 3,958 | 0.893 | 1.034 |
+| 30303 | 42 / 21 | 4,773 / 540 | 1.027 | 1.022 |
+| 30304 | 42 / 18 | 3,543 / 479 | 1.026 | 1.039 |
+| All four | 168 / 122 | 4,496 / 1,253 | 0.960 | 1.028 |
+
+Including deadlines makes throughput sensitive to a series of failed launches. On the two hosts without a cascade the rates were 5,028 and 3,977 per hour. On the other two hosts the mix of matched successes shifted toward browser work. The 3.59× overall throughput ratio is specific to this run. Across the first four paint runs, including all 16 hosts and four versions of OwnDesk, 672 and 611 primary tasks succeeded. Their median host time ratio was 0.944 and the ratio through cleanup was 1.034.
 
 ## Other measurements
 
