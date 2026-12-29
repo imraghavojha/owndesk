@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots]
         default: server
         required: true
       verification:
@@ -784,11 +784,11 @@ jobs:
           path: reports/
           retention-days: 14
   release:
-    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired'
+    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots'
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ inputs.suite == 'paired' && fromJSON('["xfs-first","zstd-first"]') || inputs.suite == 'sizing' && fromJSON('["xfs","btrfs","zstd","indexes"]') || inputs.suite == 'crossover' && fromJSON('["integrated"]') || inputs.suite == 'native' && fromJSON('["release","integrated"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
+        variant: ${{ inputs.suite == 'roots' && fromJSON('["rootonly","both"]') || inputs.suite == 'paired' && fromJSON('["xfs-first","zstd-first"]') || inputs.suite == 'sizing' && fromJSON('["xfs","btrfs","zstd","indexes"]') || inputs.suite == 'crossover' && fromJSON('["integrated"]') || inputs.suite == 'native' && fromJSON('["release","integrated"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
     env:
       SUITE: ${{ matrix.variant }}
       COMPARE: ${{ inputs.suite }}
@@ -817,14 +817,14 @@ jobs:
           path: source
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'paired'
+        if: inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'paired' || inputs.suite == 'roots'
         with:
           path: candidate
           ref: e2beecab4028a767a55c68f8eeecdc3fac4b303e
           persist-credentials: false
           sparse-checkout: bench/agents
       - uses: actions/checkout@v6
-        if: inputs.suite == 'paired'
+        if: inputs.suite == 'paired' || inputs.suite == 'roots'
         with:
           repository: pingdotgg/t3code
           ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
@@ -856,7 +856,13 @@ jobs:
           fi
           grep -qx 'commit=d40d76f0d684dceb67251a382da00bfffab57d78' t3os/VERSION
           cp -R upstream/tests t3os/
-          if [[ $SUITE == zstd || $SUITE == btrfs ]]; then
+          if [[ $COMPARE == roots ]]; then
+            # The alternate root layout is only for the upstream blank UEFI VM.
+            grep -Fq 'qemu-img create -q -f qcow2 "$work/disk.qcow2" 256G' t3os/tests/vm-install.sh
+            (cd t3os && patch -p1 < ../boot/root.patch)
+            (cd t3os && python3 -B -m unittest discover -s tests -p test_installer.py)
+          fi
+          if [[ $SUITE == zstd || $SUITE == btrfs || $SUITE == both ]]; then
             (cd t3os && patch -p1 < ../boot/zstd.patch)
             if [[ $SUITE == btrfs ]]; then
               sed -i 's/,compress-force=zstd:1//' t3os/stick/root/usr/local/lib/t3os/storage.sh
@@ -874,7 +880,7 @@ jobs:
           set -euo pipefail
           # Run upstream assertions unmodified for both ISO builds.
           sed -i '/^echo "== status"/i box "python3 - booted" < "$GITHUB_WORKSPACE/boot/inventory.py" | tee "$GITHUB_WORKSPACE/reports/booted.jsonl"' t3os/tests/vm-install.sh
-          if [[ $COMPARE == paired ]]; then
+          if [[ $COMPARE == paired || $COMPARE == roots ]]; then
             git -C candidate apply ../shared/replay.patch
             echo 'source "$GITHUB_WORKSPACE/boot/paired.sh"' >> t3os/tests/vm-install.sh
           elif [[ $COMPARE == sizing ]]; then
@@ -901,6 +907,9 @@ jobs:
               mkdir reports
             done
             mv pairs/* reports/
+          elif [[ $COMPARE == roots ]]; then
+            timeout 3000 t3os/tests/vm-install.sh
+            jq -e '.mounts.root.fs=="btrfs"' reports/installed.jsonl
           else
             t3os/tests/vm-install.sh
           fi

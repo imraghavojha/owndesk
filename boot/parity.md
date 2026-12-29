@@ -2,6 +2,8 @@
 
 The reference is the [v0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8), commit [d40d76f](https://github.com/pingdotgg/t3os/tree/d40d76f0d684dceb67251a382da00bfffab57d78). Two installations serve different needs. On a dedicated machine, we can run the OwnDesk tools on the full upstream system. For a cloud VM, the headless profile installs a subset on Ubuntu. The smaller profile omits substantial functionality.
 
+The [implementation map](source.md) follows the release from installer to shell hooks, jobs, resource limits, networking and updates. See [the measured effect of process notifications](waiting.md) on named jobs.
+
 ## Complete installation
 
 [Run 52596191116](https://github.com/imraghavojha/owndesk/actions/runs/52596191116) used a fresh GitHub-hosted Ubuntu 24.04 KVM worker. The [release job](https://github.com/imraghavojha/owndesk/blob/4fe211d196b4d5ddc0a38d82c98f4048c0912215/.github/workflows/ci.yml) checked the release archive and package layer against SHA-256, built the personalized installer with disposable keys and ran [upstream's VM test](https://github.com/pingdotgg/t3os/blob/v0.0.8/tests/vm-install.sh). Only the test driver changed, to take a read-only inventory and then run the tools after the upstream PASS. The guest had 6 vCPUs, 10 GiB RAM and a 256 GiB virtual NVMe drive.

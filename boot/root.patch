@@ -1,0 +1,28 @@
+--- a/stick/autoinstall.yaml
++++ b/stick/autoinstall.yaml
+@@ -20,11 +20,18 @@
+   fallback: offline-install
+ storage:
+-  # LVM. "scaled" gives the root at most 100 GB and leaves the rest of the
+-  # volume group free. First boot allocates swap, T3 Code data and /home.
+-  layout:
+-    name: lvm
+-    sizing-policy: scaled
+-    # early.sh fills this in. No disk has this name, so nothing is erased without it.
+-    match: {path: "@DISK@"}
++  # Only for the blank 256 GiB UEFI guest in tests/vm-install.sh.
++  config:
++    - {id: disk, type: disk, ptable: gpt, match: {path: "@DISK@"}}
++    - {id: esp, type: partition, device: disk, size: 1G, flag: boot, grub_device: true}
++    - {id: boot, type: partition, device: disk, size: 2G}
++    - {id: pv, type: partition, device: disk, size: -1, flag: lvm}
++    - {id: vg, type: lvm_volgroup, name: ubuntu-vg, devices: [pv]}
++    - {id: root, type: lvm_partition, volgroup: vg, name: ubuntu-lv, size: 100G}
++    - {id: rootfs, type: format, volume: root, fstype: btrfs}
++    - {id: bootfs, type: format, volume: boot, fstype: ext4}
++    - {id: efifs, type: format, volume: esp, fstype: fat32}
++    - {id: mount-root, type: mount, device: rootfs, path: /, options: "noatime,compress-force=zstd:1"}
++    - {id: mount-boot, type: mount, device: bootfs, path: /boot}
++    - {id: mount-efi, type: mount, device: efifs, path: /boot/efi}
+   # No swap file. Swap is a logical volume made at first boot.
+   swap: {size: 0}
