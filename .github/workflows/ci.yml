@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services]
         default: server
         required: true
       project:
@@ -124,7 +124,7 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
-    if: contains(fromJSON('["shared","groups","foreground","turns"]'), inputs.suite)
+    if: contains(fromJSON('["shared","groups","foreground","turns","services"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
     strategy:
@@ -156,14 +156,14 @@ jobs:
           path: sample
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'foreground'
+        if: inputs.suite == 'foreground' || inputs.suite == 'services'
         with:
           repository: madler/zlib
           ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
           path: zlib
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'foreground'
+        if: inputs.suite == 'foreground' || inputs.suite == 'services'
         with:
           ref: 57782b3ae606581810f892158fb124d71b2117ae
           path: focused
@@ -203,6 +203,31 @@ jobs:
               --setenv="HOME=$RUNNER_TEMP/homes" -p PrivateNetwork=yes -- \
               python3 -B "$PWD/shared/turns.py" "$PWD/sample" </dev/null | tee reports/turns.jsonl
             jq -se 'length==39 and (map(.verified)|add)==1674 and all(.[]; (.timings|length)==18)' reports/turns.jsonl
+            exit
+          fi
+          if [[ $SUITE == services ]]; then
+            set -euo pipefail
+            [[ $RUNNER_ENVIRONMENT == github-hosted ]]
+            export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+            export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+            sudo systemctl start "user@$(id -u).service"
+            systemctl --user start dbus.socket app.slice app-t3code-agents.slice
+            systemctl --user set-property --runtime app-t3code.slice CPUWeight=10
+            cp -a focused equal
+            sed -i 's/--service-type=exec/-p CPUWeight=10 --service-type=exec/' equal/bin/owndesk-job
+            grep -q 'CPUWeight=10' equal/bin/owndesk-job
+            (cd candidate && python3 -B ../shared/foreground.py plan) > "$RUNNER_TEMP/plan"
+            while read -r quota mode trial; do
+              systemctl --user set-property --runtime app.slice CPUQuota="$((quota*100))%"
+              sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                --working-directory="$PWD/candidate" -p PrivateNetwork=yes -p RuntimeMaxSec=240s -- \
+                /usr/bin/env -i LANG=C.UTF-8 HOME="$HOME" USER="$USER" PATH="$PATH" T3="$PWD/t3os" SUITE="$SUITE" \
+                XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+                systemd-run --user --scope --collect --quiet --slice=app-t3code-agents.slice -- \
+                python3 -B "$PWD/shared/foreground.py" "$quota" "$mode" "$trial" </dev/null
+            done < "$RUNNER_TEMP/plan" | tee reports/services.jsonl
+            jq -se 'length==48 and ([.[]|.sessions[]|.calls[]]|length)==2304 and
+                    ([.[]|.builds[]|.sha256]|unique|length)==1' reports/services.jsonl
             exit
           fi
           if [[ $SUITE == foreground ]]; then

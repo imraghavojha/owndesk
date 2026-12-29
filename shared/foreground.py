@@ -7,7 +7,12 @@ import trial
 
 here=Path(__file__).resolve().parents[1]
 hook=here/"t3os/stick/root/usr/local/lib/t3os/agent-shell.sh"
-policies=["stock","nice","affinity","both"]
+services = os.environ.get("SUITE") == "services"
+policies=["stock","equal" if services else "nice","affinity","both"]
+if services and sys.argv[1]!="plan":
+    assert "app-t3code-agents.slice" in trial.scope.parts
+    app = next(p for p in trial.scope.parents if p.name=="app.slice")
+    assert (app/"app-t3code.slice/cpu.weight").read_text().strip()=="10"
 
 
 def plan():
@@ -19,12 +24,29 @@ def plan():
 
 
 def stat():
-    return dict((k,int(v)) for k,v in (s.split() for s in (trial.scope/"cpu.stat").read_text().splitlines()))
+    return dict((k,int(v)) for k,v in (s.split() for s in ((app if services else trial.scope)/"cpu.stat").read_text().splitlines()))
 
 
-def make(tree,prefix,jobs,start):
+def service(tree,cmd,equal):
+    runner = here/("equal" if equal else "focused")/"bin/owndesk-job"
+    name = "build"+tree.name
+    def job(verb,*args):
+        return sp.check_output([runner,verb,name,*args],stdin=sp.DEVNULL,cwd=tree,timeout=160)
+    job("start","--","bash","-ec",'cat /proc/self/cgroup > group; cat "/sys/fs/cgroup$(cut -d: -f3 group)/cpu.weight" > weight; exec "$@"',"--",*cmd)
+    try:
+        result=job("status","--wait","145")
+        assert b"Result=success" in result and b"ExecMainStatus=0" in result
+        unit=app/("owndesk-job-"+name+".service")
+        assert (tree/"group").read_text().strip()=="0::/"+str(unit.relative_to("/sys/fs/cgroup"))
+        assert int((tree/"weight").read_text())==(10 if equal else 100)
+        return job("logs")
+    finally:
+        job("clean")
+
+
+def make(tree,prefix,jobs,start,equal):
     cmd=[*prefix,"make","-s",f"-j{jobs}","test","test64"]
-    out=sp.check_output(cmd,cwd=tree,stdin=sp.DEVNULL,timeout=150)
+    out=service(tree,cmd,equal) if services else sp.check_output(cmd,cwd=tree,stdin=sp.DEVNULL,timeout=150)
     assert out.count(b"test OK")==3
     archive=(tree/"libz.a").read_bytes()
     zipped=sp.check_output([tree/"minigzip"],input=archive,cwd=tree,timeout=10)
@@ -40,7 +62,7 @@ def run(root,quota,mode,t):
     prefix=[]
     if mode in ("affinity","both"):
         prefix+=["taskset","-c",",".join(map(str,available[:jobs]))]
-    if mode in ("nice","both"):
+    if not services and mode in ("nice","both"):
         prefix+=["nice","-n","10"]
     dirs=[root/"a",root/"b"]
     for tree in dirs:
@@ -49,7 +71,7 @@ def run(root,quota,mode,t):
     with ThreadPoolExecutor(2) as pool:
         cpu=stat()
         start=time.monotonic()
-        futures=[pool.submit(make,path,prefix,jobs,start) for path in dirs]
+        futures=[pool.submit(make,path,prefix,jobs,start,mode in ('equal','both')) for path in dirs]
         details=[]
         for task in (["coding","analysis"] if t%2==0 else ["analysis","coding"]):
             home=root/task

@@ -1,0 +1,18 @@
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+Model name:                              AMD EPYC 7763 64-Core Processor
+nproc (GNU coreutils) 9.4
+4
+51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+Python 3.11.14
+joblib==1.5.2
+numpy==1.26.4
+pillow==11.3.0
+scikit-learn==1.5.2
+scipy==1.13.1
+threadpoolctl==3.6.0
+Version: ImageMagick 6.9.12-98 Q16 x86_64 18038 https://legacy.imagemagick.org
+Copyright: (C) 1999 ImageMagick Studio LLC
+License: https://imagemagick.org/script/license.php
+Features: Cipher DPC Modules OpenMP(4.5) 
+Delegates (built-in): bzlib djvu fftw fontconfig freetype heic jbig jng jp2 jpeg lcms lqr ltdl lzma openexr pangocairo png raw tiff webp wmf x xml zlib
+[('blas', '0.3.23.dev', 4), ('blas', '0.3.27', 4), ('openmp', None, 4)]

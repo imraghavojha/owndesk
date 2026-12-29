@@ -1,0 +1,19 @@
+Linux 7.0.0-1024-azure x86_64 GNU/Linux
+Model name:                              AMD EPYC 9V74 80-Core Processor
+nproc (uutils coreutils) 0.10.0
+4
+51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+Python 3.11.14
+joblib==1.5.2
+numpy==2.3.5
+pillow==11.3.0
+scikit-learn==1.8.0
+scipy==1.16.3
+threadpoolctl==3.6.0
+Version: ImageMagick 7.1.2-18 Q16 x86_64 23822 https://imagemagick.org
+Copyright: (C) 1999 ImageMagick Studio LLC
+License: https://imagemagick.org/license/
+Features: Cipher DPC Modules OpenMP(4.5) 
+Delegates (built-in): bzlib djvu fftw fontconfig freetype heic jbig jng jp2 jpeg lcms lqr ltdl lzma openexr pangocairo png raw tiff webp wmf x xml zlib zstd
+Compiler: gcc (15.2)
+[('blas', '0.3.30', 4), ('blas', '0.3.29.dev', 4), ('openmp', None, 4)]
