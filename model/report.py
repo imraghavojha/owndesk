@@ -6,7 +6,7 @@ import sys
 
 rows = [json.loads(line) for line in Path(sys.argv[1]).read_text().splitlines()]
 runs = {(r["task"], r["seed"], r["arm"]): r for r in rows}
-tasks = ("apply", "report", "visual")
+tasks = ("edit", "unicode", "multi") if "file_bytes" in rows[0] else ("apply", "report", "visual")
 seeds = sorted({r["seed"] for r in rows})
 assert len(runs) == len(rows) == len(tasks) * len(seeds) * 2
 for task in (*tasks, "all"):
@@ -24,7 +24,7 @@ for task in (*tasks, "all"):
             print("   tokens", sum(r["input_tokens"] for r in arm), "input,", uncached,
                   "uncached,", sum(r["output_tokens"] for r in arm), "output")
     for metric in ("seconds", "submitted_after_s", "calls"):
-        if matches:
+        if matches and metric in rows[0]:
             ratios = [a[metric] / b[metric] for a, b in matches]
             medians = [round(median(r[metric] for r in arm), 3) for arm in zip(*matches)]
             print(" ", metric, "medians", *medians, "median paired ratio", round(median(ratios), 3),
