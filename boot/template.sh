@@ -8,7 +8,7 @@ size() { du -B1 "$1" | cut -f1; }
 # Stage just the large package transaction. Every worker still runs the entire
 # original cloud-init profile, including refreshing the indexes on first use.
 "$repo/focused/tools/cloud-init.sh" --preinstall > prepare
-echo '859e58f10692a989f69cf58d10dc3ccf4fa716eb4daa7cfe1f76f6ccf5349764  prepare' | sha256sum -c -
+echo '45d7f593f9e8788eeb7ec133fdb6be2d6ae8f122f48e670ebd4a5e530327d4f9  prepare' | sha256sum -c -
 sh -n prepare
 cat > audit <<'SH'
 #!/bin/sh
@@ -19,30 +19,31 @@ test ! -s /etc/machine-id && test ! -s /var/lib/dbus/machine-id
 test -z "$(find /root /home /etc/ssh -name 'ssh_host_*' -o -name authorized_keys)"
 test ! -e /var/lib/cloud/instance && test ! -s /var/lib/systemd/random-seed
 SH
+sudo setfacl -m "u:$USER:rw" /dev/kvm
+export LIBGUESTFS_BACKEND=direct
 start=$(tick)
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.
 chmod 0400 "$stock"
-sudo env LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$dir/stage.qcow2" \
+virt-customize --format qcow2 -a "$dir/stage.qcow2" \
     --run "$dir/prepare" --truncate /etc/machine-id --run "$dir/audit" --no-logfile
-sudo chown "$(id -u):$(id -g)" stage.qcow2
+
 prepared=$(tick)
 if [[ $EXPERIMENT == sparsevm ]]; then
-    sudo env LIBGUESTFS_BACKEND=direct virt-sparsify --in-place --format qcow2 "$dir/stage.qcow2"
-    sudo chown "$(id -u):$(id -g)" stage.qcow2
+    virt-sparsify --in-place --format qcow2 "$dir/stage.qcow2"
 fi
 qemu-img check -f qcow2 stage.qcow2
 qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 ready.img
 chmod 0400 ready.img
 sync ready.img
-finish=$(tick)
 qemu-img check -f qcow2 ready.img
 qemu-img compare -f qcow2 -F qcow2 stage.qcow2 ready.img
+finish=$(tick)
 sha256sum "$stock" ready.img > roots
 printf '{"build_ms":%d,"convert_ms":%d,"stock_bytes":%s,"ready_bytes":%s}\n' \
   "$((prepared-start))" "$((finish-prepared))" "$(size "$stock")" "$(size ready.img)" > "$reports/template.jsonl"
 
-profiles=(stock-1 ready-2 ready-3 stock-4)
+profiles=(ready-1 stock-2 stock-3 ready-4)
 template_instance() {
     image=$stock
     if [[ $profile == ready-* ]]; then image=ready.img; fi
@@ -77,4 +78,12 @@ template_done() {
     done
     jq -se 'length==5 and ([.[1:][] | .package_hash]|unique|length)==1' "$reports/template.jsonl"
     echo 'Independent identities and matching packages verified'
+    # The optional preparation script must refuse a worker with an identity.
+    sudo setfacl -m "u:$USER:rw" /dev/kvm
+    qemu-img create -q -f qcow2 -F qcow2 -b "$dir/ready-1.qcow2" initialized.qcow2
+    if virt-customize --format qcow2 -a initialized.qcow2 --run prepare --no-logfile >audit.out 2>&1; then
+        echo "Prepared an already initialized worker" >&2
+        exit 1
+    fi
+    grep -F "Use a fresh, never booted Ubuntu cloud image." audit.out
 }

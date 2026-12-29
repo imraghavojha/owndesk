@@ -1,8 +1,8 @@
 diff --git a/tools/cloud-init.sh b/tools/cloud-init.sh
-index 9b3e581..4bb9970 100755
+index 9b3e581..1b6fee3 100755
 --- a/tools/cloud-init.sh
 +++ b/tools/cloud-init.sh
-@@ -3,6 +3,27 @@
+@@ -3,6 +3,32 @@
  set -euo pipefail
  cd -- "$(dirname -- "$0")/.."
  
@@ -21,6 +21,11 @@ index 9b3e581..4bb9970 100755
 +    cat <<'SH'
 +#!/bin/sh
 +set -eu
++if [ -e /var/lib/cloud/instance ] || [ -s /var/lib/systemd/random-seed ] ||
++    [ -n "$(find /etc/ssh /home /root -name 'ssh_host_*' -o -name authorized_keys)" ]; then
++    echo "Use a fresh, never booted Ubuntu cloud image." >&2
++    exit 1
++fi
 +apt-get -o APT::Update::Error-Mode=any -o Acquire::IndexTargets::deb::Packages::KeepCompressed=true update
 +SH
 +    install_packages
@@ -30,7 +35,7 @@ index 9b3e581..4bb9970 100755
  cat <<'YAML'
  #cloud-config
  package_update: true
-@@ -10,10 +31,9 @@ runcmd:
+@@ -10,10 +36,9 @@ runcmd:
    - |
      set -eu
      sysctl -p /etc/sysctl.d/90-owndesk.conf
