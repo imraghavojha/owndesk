@@ -84,7 +84,7 @@ The [separate Tk and Chrome replay](replay/) compares first input immediately af
 
 The [clean installation comparison](footprint/) records the package plan with and without XFCE and shows why the size ranking depends on which tools and fonts are shared.
 
-The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP server for 36 attempts on three web tasks and three editor tasks. Its timings include model and network delays and use separate scores.
+The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP server for 54 attempts across nine web, editor and office tasks. Its timings include model and network delays and use separate scores.
 
 The [installed tests](installed/) cover long XFCE browser sessions, Openbox clipboard transfers, reconnects and repeated keystrokes. They compare OwnDesk builds.
 
