@@ -1,20 +1,20 @@
-#!/usr/bin/env bash
+#!/bin/bash
 set -euo pipefail
 umask 077
 
 cli_path=${BASH_SOURCE[0]}
 verb=${1:---help}
-# Workers call _guard by its resolved path. The MCP launcher resolves
-# and pins its own release in Python. Both still need to follow CLI links.
-if [[ ( $verb != _guard && $verb != mcp ) || $cli_path != /*/bin/agent-desktop ||
-      -L $cli_path || -L ${cli_path%/*} ]]; then
+# Resolve an entry-point link before following the physical release
+# directory. Keep cwd unchanged for the command the client requested.
+if [[ -L $cli_path || $cli_path != */* ]]; then
     cli_path=$(realpath -- "$cli_path")
 fi
+root=$(CDPATH='' cd -P -- "${cli_path%/*}/.." && pwd -P)
 if [[ $verb == mcp ]]; then
-    exec /usr/bin/python3 -IBS "${cli_path%/*/*}/lib/launch.py" "$@"
+    exec /usr/bin/python3 -IBS "$root/lib/launch.py" "$@"
 fi
 # shellcheck source=../lib/common.sh
-source "${cli_path%/*/*}/lib/common.sh"
+source "$root/lib/common.sh"
 
 # Keep installed sessions, pending callers and long-lived CLI helpers pinned.
 # MCP already holds this lock for all of its internal calls, including _guard.
