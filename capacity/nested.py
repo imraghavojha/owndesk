@@ -64,7 +64,7 @@ def stats():
     return {k:int(v) for k,v in (x.split() for x in (group/"cpu.stat").read_text().splitlines())}
 
 
-def measure(kind, quota, variant, trial):
+def measure(kind, quota, variant, trial, record=False):
     cases = dict(model=["fit"]*4, images=["image"]*4, code=["build"]*4,
                  mixed=["fit","build","image","search"], uneven=["build"]+["search"]*3, systems=["solve"]*4, solo=["solve"]+["search"]*3)
     jobs = int(subprocess.check_output([tools/"agent-capacity", "jobs"]))
@@ -88,7 +88,8 @@ def measure(kind, quota, variant, trial):
     wall = time.perf_counter()-start
     after = stats()
     assert result.returncode==0 and sorted(result.stdout.splitlines())==[f"PASS {i+1}" for i in range(4)], (result.stdout,result.stderr)
-    verified = []
+    outputs = []
+    passed = True
     for i,task in enumerate(cases[kind]):
         path = work/(f"out{i}"+(".npy" if task in ("fit","solve") else ""))
         ref = work/f"ref-{task}-{i}"
@@ -98,7 +99,16 @@ def measure(kind, quota, variant, trial):
             assert len(data)==1800*1200*3
         if not ref.exists():
             shutil.copyfile(path,ref)
-        if task in ("fit","solve"):
+        row=dict(task=task,sha256=hashlib.sha256(data).hexdigest())
+        if task=="fit" and record:
+            import numpy as np
+            x,y = np.load(ref),np.load(path)
+            assert x.shape==y.shape and np.isfinite(y).all()
+            row.update(max_delta=float(abs(x-y).max()),
+                       mismatches=int(np.count_nonzero(~np.isclose(x,y,atol=1e-7,rtol=1e-6))),
+                       labels_changed=int(np.count_nonzero(x.argmax(axis=1)!=y.argmax(axis=1))))
+            passed &= row["mismatches"]==row["labels_changed"]==0
+        elif task in ("fit","solve"):
             import numpy as np
             x,y = np.load(ref),np.load(path)
             np.testing.assert_allclose(x,y,atol=1e-7,rtol=1e-6)
@@ -106,19 +116,22 @@ def measure(kind, quota, variant, trial):
                 np.testing.assert_array_equal(x.argmax(axis=1),y.argmax(axis=1))
         else:
             assert data==ref.read_bytes()
-        verified.append(dict(task=task,sha256=hashlib.sha256(data).hexdigest()))
+        outputs.append(row)
     print(json.dumps(dict(workload=kind,quota=int(quota),variant=variant,trial=int(trial),jobs=jobs,nproc=nproc,
         wall_s=round(wall,5),cpu_s=round((after["usage_usec"]-before["usage_usec"])/1e6,5),
-        throttled=after["nr_throttled"]-before["nr_throttled"],outputs=verified)))
+        throttled=after["nr_throttled"]-before["nr_throttled"],outputs=outputs,passed=passed)))
 
 
 if sys.argv[1]=="fit":
     fit(int(sys.argv[2]), sys.argv[3])
 elif sys.argv[1]=="solve":
     solve(int(sys.argv[2]), sys.argv[3])
-elif sys.argv[1] in ("plan","blas"):
-    second=sys.argv[1]=="blas"
+elif sys.argv[1] in ("plan","blas","accuracy"):
+    second=sys.argv[1]!="plan"
     tasks=["mixed","model","systems","solo"] if second else ["model","images","code","mixed","uneven"]
+    if sys.argv[1]=="accuracy":
+        # Set all four numerical references with the ordinary runner.
+        tasks=["model","mixed","systems","solo"]
     option="blas" if second else "single"
     for i in range(4):
         for q in ([100,200,400] if i%2==0 else [400,200,100]):
@@ -126,4 +139,4 @@ elif sys.argv[1] in ("plan","blas"):
                 for v in (["default",option] if (i+j)%2==0 else [option,"default"]):
                     print(name,q,v,i)
 else:
-    measure(*sys.argv[1:])
+    measure(*sys.argv[1:5],record="accuracy" in sys.argv[5:])

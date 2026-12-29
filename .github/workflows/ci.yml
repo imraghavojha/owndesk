@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy]
         default: server
         required: true
       project:
@@ -664,7 +664,7 @@ jobs:
           retention-days: 14
 
   nested:
-    if: inputs.suite == 'nested' || inputs.suite == 'blas'
+    if: inputs.suite == 'nested' || inputs.suite == 'blas' || inputs.suite == 'accuracy'
     strategy:
       fail-fast: false
       matrix:
@@ -710,15 +710,17 @@ jobs:
           } | tee reports/host.txt
           schedule=plan
           if [[ "${{ inputs.suite }}" == blas ]]; then schedule=blas; fi
+          if [[ "${{ inputs.suite }}" == accuracy ]]; then schedule=accuracy; fi
           python3 -B capacity/nested.py "$schedule" > "$RUNNER_TEMP/plan"
           while read -r name quota variant trial; do
             sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
               --working-directory="$PWD" -p PrivateNetwork=yes -p CPUQuota="$quota%" \
-              -- "$PWD/env/bin/python" -B capacity/nested.py "$name" "$quota" "$variant" "$trial" </dev/null
+              -- "$PWD/env/bin/python" -B capacity/nested.py "$name" "$quota" "$variant" "$trial" "$schedule" </dev/null
           done < "$RUNNER_TEMP/plan" | tee reports/nested.jsonl
           rows=120
-          if [[ $schedule == blas ]]; then rows=96; fi
+          if [[ $schedule != plan ]]; then rows=96; fi
           jq -es --argjson n "$rows" 'length==$n and all(.outputs|length==4)' reports/nested.jsonl
+          jq -s 'group_by(.variant)[]|{variant:.[0].variant,completed:length,failed:map(select(.passed==false))|length}' reports/nested.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
