@@ -127,7 +127,9 @@ def measure(kind, quota, variant, trial, record=False):
         throttled=after["nr_throttled"]-before["nr_throttled"],outputs=outputs,passed=passed)))
 
 
-if sys.argv[1]=="fit":
+if __name__!="__main__":
+    pass
+elif sys.argv[1]=="fit":
     fit(int(sys.argv[2]), sys.argv[3])
 elif sys.argv[1]=="solve":
     solve(int(sys.argv[2]), sys.argv[3])
