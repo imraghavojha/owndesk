@@ -148,7 +148,14 @@ for arm in $order; do
         as_lab bash -ec 'cd "$HOME/src"
         for file in bin/agent-desktop lib/* mcp/{front.rs,server.py,worker.py,tool.json}; do
             cmp "$file" "$HOME/.local/lib/owndesk/current/$file"
-        done'
+        done
+        cd "$HOME/.local/lib/owndesk/current/mcp/.venv"
+        node=(lib/python*/site-packages/playwright/driver/node)
+        version=$("${node[0]}" --version)
+        kind=bundled
+        if [[ -L ${node[0]} ]]; then kind=system; fi
+        printf "%s %s\n" "$kind" "$version"' |
+            jq -Rc 'split(" ") | {event:"driver",source:.[0],node:.[1]}' >> reports/host.jsonl
     fi
     # Private desktop component files only. Shared distro packages and
     # Chrome are common to both arms and no generated profiles exist yet.
