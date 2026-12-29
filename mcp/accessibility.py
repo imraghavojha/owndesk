@@ -144,7 +144,7 @@ def describe(node, state, role, name, coord_type, offset, screen):
                 lx, ly, _, _ = extents(node, WINDOW)
                 window_origin = (left - lx, top - ly)
     value = ""
-    if role in {"text", "table cell", "paragraph", "heading"}:
+    if role in {"entry", "text", "table cell", "paragraph", "heading"}:
         with suppress(dbus.DBusException):
             length = prop(node, "Text.CharacterCount")
             limit = 512 if has(state, FOCUSED) else 100

@@ -775,20 +775,19 @@ probe.close()
 """, image=True)
             colors = image.convert("RGB").getcolors(1280*800)
             require(sum(n for n, (r,g,b) in colors if r>225 and b>225 and g<30) > 24000, "Chrome PDF viewer")
-            await lab.ask(session, "notes.bring_to_front(); notes.get_by_label('Instructions').focus()")
+            await lab.ask(session, "notes.bring_to_front(); notes.get_by_label('Instructions').fill('pending amendment')")
             for _ in range(4):
                 tree = await lab.ask(session, "log(ui(max_lines=250))")
-                if "Instructions" in tree and "Save draft" in tree:
+                if "Instructions" in tree and "pending amendment" in tree and "Save draft" in tree:
                     break
                 await asyncio.sleep(.25)
             else:
-                raise AssertionError("Chrome controls absent from the native tree")
+                raise AssertionError("Chrome controls or draft absent from the native tree")
             lab.event("web-controls-ok")
             # Kill just the synthetic chart renderer. The same-origin editor
             # must preserve even a pending change that was never saved.
             value = await lab.ask(session, """
 from playwright.sync_api import Error
-notes.get_by_label('Instructions').fill('pending amendment')
 events = []
 watch = ctx.browser.new_browser_cdp_session()
 watch.send('Target.setDiscoverTargets', {'discover': True})
