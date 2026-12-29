@@ -58,3 +58,33 @@ Each build ID identifies the guest installation. The control used the worker fro
 The [selection run](paste-discovery.jsonl) used four blocks of 80, 160, 240, 240, 160 and 80 ms with two waves per step. We resumed at the fourth block after an interrupted connection. The [confirmation](paste-confirm.jsonl) used new receipts in two blocks of 80, 240, 240 and 80 ms with three waves per step at each width. Tasks in a wave share the machine, so they are correlated. We kept all attempts. Every missed save left a zero-byte file, a focused editor containing the unsaved receipt and the correct clipboard.
 
 From this directory run `python3 -B transfer-report.py paste-discovery.jsonl` and `python3 -B transfer-report.py paste-confirm.jsonl` separately to verify the generated receipts, hashes and failure evidence.
+
+## Reconnecting to an editor
+
+The CLI can reuse the token from the supervisor's existing batch lock. It still verifies the full thread ID before returning a desktop. A new mapping still computes its own token.
+
+One disposable Ubuntu 26.04.1 guest ran five blocks of A, B, B, A. For each build in a block, the test opened Mousepad and disconnected before timing 13 new MCP clients. Each client had to see the same document, active window ID and lease inode. At teardown we checked the saved file and removal of the lease. All 260 reconnects passed. The [timing records](reconnect.jsonl) contain no window titles or file contents.
+
+| Median over 130 pairs | [A, e5c7da0](https://github.com/imraghavojha/owndesk/commit/e5c7da052f120a384c33268a23e2f21f0e8fe77e) | [B, b42fc3a](https://github.com/imraghavojha/owndesk/commit/b42fc3a45321dea04a98eb54f630893be9f80a8a) | Median of paired ratios |
+|---|---:|---:|---:|
+| Connect and read the windows | 130.83 ms | 120.32 ms | 0.928 |
+| First tool call | 85.33 ms | 75.53 ms | 0.888 |
+| CPU | 136.76 ms | 124.93 ms | 0.912 |
+
+A and B are guest builds e1d85dcd9 and 771ad8cb3. The pairs match the first A to the first B and the second A to the second B within each block, by reconnect index. The indices share the same editor.
+
+## Repeated letters and numbers
+
+Mousepad 0.7.0 reported its window class as `org.xfce.mousepad`. Earlier OwnDesk builds recognized only `mousepad`. [The change](https://github.com/imraghavojha/owndesk/commit/90545a3cc751ea63b9cdc0aa22656c30e8e2dc2a) avoids the 150 ms delay between identical characters in that editor. The test kept the original 5 ms interval for recognized editors.
+
+The same guest ran six rounds. We alternated which build went first and used one, two, then four concurrent desktops per build. Each opened a new file and made eight changes. We replaced the contents and saved after every change. A separate reader checked the bytes after each save. The set deliberately includes repeated digits and double letters. This is a targeted test of typing, separate from the general desktop workload.
+
+| Measurement | Pairs | Before | After |
+|---|---:|---:|---:|
+| Correct files after each edit | 336 | 336 | 336 |
+| Median time for eight saves and checks | 42 | 6.80 s | 2.69 s |
+| Median input call, type_text with repeats | 175 | 955 ms | 99 ms |
+| Median input call, type_text without repeats | 77 | 83 ms | 85 ms |
+| Median input call, PyAutoGUI with repeats | 84 | 545 ms | 172 ms |
+
+Guest build 771ad8cb3 uses b42fc3a and 77e7b8a56 uses 90545a3. After the second round the controller disconnected. We kept both completed rounds and resumed with the third. Run `python3 -B repeat-report.py` in this directory to verify the [672 saved-file hashes](repeat.jsonl), exact input texts and complete pairing. The file check accepts the same optional final newline as the main desktop comparison. The eight-save total sums time from each input call through file verification, excluding launch and cleanup.

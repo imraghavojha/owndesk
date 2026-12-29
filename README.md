@@ -68,7 +68,7 @@ The [clean installation comparison](footprint/) records the package plan with an
 
 The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP server for 36 attempts on three web tasks and three editor tasks. Its timings include model and network delays and use separate scores.
 
-The [installed tests](installed/) cover long XFCE browser sessions and exact file saves after transferring text between applications on Openbox. They compare OwnDesk builds.
+The [installed tests](installed/) cover long XFCE browser sessions, Openbox clipboard transfers, reconnects and repeated keystrokes. They compare OwnDesk builds.
 
 ## Replay a run
 
