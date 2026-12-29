@@ -1,7 +1,7 @@
 """Compare Git checkout worker counts in disposable linked worktrees."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import argparse, itertools, json, os, resource, shutil, subprocess, tempfile, time
+import argparse, itertools, json, os, re, resource, shutil, subprocess, tempfile, time
 
 GIT = shutil.which("git")
 ENV = dict(PATH=os.environ["PATH"], GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", LC_ALL="C")
@@ -10,6 +10,22 @@ ARMS = ("stock", "two", "auto")
 
 def git(cwd, *args, env=ENV):
     return subprocess.check_output([GIT, *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, timeout=150)
+
+
+def add(repo, path, workers=(), *, populate=True):
+    args=[GIT, *workers, "worktree", "add", "--quiet", "--detach"]
+    if not populate:
+        args.append("--no-checkout")
+    args.extend([path, "HEAD"])
+    # Match T3 Code's one retry only when a sibling is still writing commondir.
+    for attempt in range(2):
+        r=subprocess.run(args,cwd=repo,env=ENV,capture_output=True,stdin=subprocess.DEVNULL,timeout=150)
+        if not r.returncode:
+            return attempt
+        if attempt or path.exists() or not re.fullmatch(
+            rb"fatal: failed to read (?:[^\n]*/)?worktrees/[^/\n]+/commondir: [^\n]*\n?", r.stdout+r.stderr):
+            raise RuntimeError(r.stderr.decode(errors="replace")[-500:])
+        time.sleep(.05)
 
 
 def cpu():
@@ -27,10 +43,10 @@ def run(base, repo, pool, count, arm, trial, expected):
 
     def start(path):
         before = time.monotonic_ns()
-        git(repo, *workers, "worktree", "add", "--quiet", "--detach", path, "HEAD")
+        retries = add(repo, path, workers)
         after = time.monotonic_ns()
         assert git(path, "status", "--porcelain") == b""
-        return dict(add_ms=round((after - before) / 1e6, 2),
+        return dict(retries=retries, add_ms=round((after - before) / 1e6, 2),
                     status_ms=round((time.monotonic_ns() - after) / 1e6, 2))
 
     before = cpu()

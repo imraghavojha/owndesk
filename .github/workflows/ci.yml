@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration]
         default: server
         required: true
       samples:
@@ -326,7 +326,7 @@ jobs:
           path: reports/
           retention-days: 14
   checkouts:
-    if: inputs.suite == 'checkouts' || inputs.suite == 'search'
+    if: inputs.suite == 'checkouts' || inputs.suite == 'search' || inputs.suite == 'registration'
     strategy:
       fail-fast: false
       matrix:
@@ -371,6 +371,17 @@ jobs:
             nproc
             lscpu | grep 'Model name:'
           } | tee reports/host.txt
+          if [[ $EXPERIMENT == registration ]]; then
+            for git in /usr/bin/git "$(command -v git)"; do
+              "$git" --version
+              label=default
+              if [[ $git == /usr/bin/git ]]; then label=system; fi
+              PATH="$(dirname "$git"):/usr/bin:/bin" python3 -B checkout/registration.py t3code 6 > "reports/$label.jsonl"
+              jq -se 'length==139 and .[0].files==41725 and all(.[1:][]; .verified)' "reports/$label.jsonl"
+              if [[ $(command -v git) == /usr/bin/git ]]; then break; fi
+            done
+            exit
+          fi
           for repo in owndesk django t3code; do
             echo "Measuring $repo"
             if [[ $EXPERIMENT == search ]]; then

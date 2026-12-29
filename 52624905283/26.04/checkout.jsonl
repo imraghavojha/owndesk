@@ -1,0 +1,6 @@
+{"version": "git version 2.53.0", "source": "5bb26063d1d50fd024d6f5e22b0245e6075c751f", "files": 41725, "cpus": 6, "filesystem": "xfs"}
+{"arm": "stock", "trial": 0, "agents": 1, "wall_ms": 4848.23, "cpu_ms": 5032.4, "times": [{"add_ms": 4453.91, "status_ms": 393.83}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 1, "wall_ms": 4311.28, "cpu_ms": 6840.75, "times": [{"add_ms": 3737.0, "status_ms": 574.07}], "verified": true}
+{"arm": "auto", "trial": 0, "agents": 1, "wall_ms": 4248.29, "cpu_ms": 10028.69, "times": [{"add_ms": 2708.86, "status_ms": 1539.2}], "verified": true}
+{"arm": "stock", "trial": 0, "agents": 4, "wall_ms": 12850.06, "cpu_ms": 30988.05, "times": [{"add_ms": 9832.2, "status_ms": 2917.34}, {"add_ms": 10172.32, "status_ms": 2677.25}, {"add_ms": 9915.53, "status_ms": 2786.13}, {"add_ms": 10297.97, "status_ms": 2442.43}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 4, "wall_ms": 13706.0, "cpu_ms": 42697.77, "times": [{"add_ms": 12688.7, "status_ms": 547.77}, {"add_ms": 12789.43, "status_ms": 523.83}, {"add_ms": 12931.24, "status_ms": 688.5}, {"add_ms": 13090.46, "status_ms": 613.13}], "verified": true}
