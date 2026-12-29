@@ -804,6 +804,10 @@ def test_window_match():
     sys.path.insert(0, str(ROOT / "lib"))
     import apps
 
+    # The MCP virtual environment lacks Gio. The desktop-entry fallback
+    # must still recognize the class used by a running Chrome instance.
+    assert "google-chrome" in apps.app_classes("chrome")
+
     # A Tk window has no advertised PID. One closed window or splash
     # must not hide it, and ignored windows should not be queried.
     clients = b"_NET_CLIENT_LIST(WINDOW): window id # 0x1, 0x2, 0x3, 0x4"

@@ -137,10 +137,8 @@ def launch(*argv, wait=15):
     if not math.isfinite(wait) or wait < 0:
         raise ValueError("wait must be a finite, nonnegative number of seconds.")
     import threading
-    options = ()
-    if wait:
-        before = " ".join(f"{xid:#010x}" for xid in window_lines())
-        options = ("--wait", str(float(wait)), before)
+    before = {f"{wid:#010x}" for wid in window_lines()} if wait else set()
+    xid = None
     if (fast_session and argv and batch_thread == threading.get_ident()
             and not os.fsdecode(argv[0]).endswith(".desktop")):
         pid = launch_now(argv)
@@ -149,19 +147,21 @@ def launch(*argv, wait=15):
             "chromium", "chromium-browser", "firefox"} else "application")
         if not wait:
             return
-        # The system interpreter has Gio for startup-class fallback. Wait
-        # outside the input lock and never repeat an accepted launch.
-        result = subprocess.run(
-            ["/usr/bin/python3", "-IB", SERVER_DIR.parent / "lib/apps.py", "wait",
-             str(pid), str(float(wait)), before, argv[0]], capture_output=True, timeout=5 + float(wait))
+        # Wait outside the input lock. Never retry an accepted launch.
+        row = launcher().wait_window(os.fsdecode(argv[0]), pid, before, wait, new_only=True)
+        if row is not None:
+            xid = row.xid
     else:
+        options = ("--wait", str(float(wait)), " ".join(before)) if wait else ()
         result = desktop_command("_launch", *options, *argv,
                                  cwd=os.environ.get("OWNDESK_PROJECT_DIR", Path.home()), timeout=55 + float(wait))
-    if result.returncode != 124:
-        checked(result)
-        if not wait:
-            return
-        line = window_lines().get(int(result.stdout, 16))
+        if result.returncode != 124:
+            checked(result)
+            if not wait:
+                return
+            xid = result.stdout
+    if xid is not None:
+        line = window_lines().get(int(xid, 16))
         if line is not None:
             return line
     return f"{windows()}\nNo new app window appeared within {wait:g} seconds."

@@ -311,6 +311,11 @@ def launcher_exited(pid):
 
 
 def app_classes(app):
+    # The worker's virtual environment lacks Gio. Use the system interpreter
+    # only when an exited launcher requires the desktop entry fallback.
+    if sys.prefix != sys.base_prefix:
+        command = ["/usr/bin/python3", "-IB", __file__, "classes", app]
+        return set(json.loads(subprocess.check_output(command, timeout=5)))
     from gi.repository import Gio
     name = Path(app).name.removesuffix(".desktop")
     classes = {name.casefold()}
@@ -355,7 +360,7 @@ def match_window(changes, app, pid, before, timeout, new_only):
         rows = app_windows(before if new_only else (), clients)
         candidates = [row for row in rows if row.pid.isdigit() and
                       launched_process(int(row.pid) or x_client_pid(row.xid), pid)]
-        if not candidates and launcher_exited(pid):
+        if rows and not candidates and launcher_exited(pid):
             # Look up desktop metadata only for the class fallback. A live
             # launcher cannot claim an unrelated window of the same class.
             if classes is None:
@@ -373,7 +378,6 @@ def match_window(changes, app, pid, before, timeout, new_only):
             previous = xid
         else:
             previous = None
-    print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 
 
@@ -389,12 +393,8 @@ def main():
                 signal.signal(signal.SIGCHLD, server.service_actions)
                 server.service_actions()
                 server.serve_forever(poll_interval=None)
-        elif operation == "wait":
-            pid, seconds, known, app = args
-            row = wait_window(app, int(pid), set(known.split()), float(seconds), new_only=True)
-            if row is None:
-                sys.exit(124)
-            print(row.xid)
+        elif operation == "classes":
+            print(json.dumps(sorted(app_classes(args[0]))))
         elif operation in {"open", "launch"}:
             worker = operation == "launch"
             if worker:
@@ -413,6 +413,7 @@ def main():
             if timeout:
                 row = wait_window(app, pid, before, timeout, new_only=worker)
                 if row is None:
+                    print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
                     sys.exit(124)
                 print(row.xid if worker else " ".join(row))
             else:
