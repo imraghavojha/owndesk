@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-desk=$(realpath "$(dirname "$0")/../bin/owndesk")
+desk=("$(realpath "$(dirname "$0")/../bin/owndesk")" "$@")
 d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 cd "$d"
@@ -15,15 +15,19 @@ git -c user.name=test -c user.email=test@localhost commit -qm initial
 printf 'built\n' > generated
 original=$(git rev-parse HEAD)
 mkdir cache
-ln -s "$PWD/colour" cache/absolute
+if [[ ${1:-} == --copy ]]; then
+    ln -s ../colour cache/link
+else
+    ln -s "$PWD/colour" cache/link
+fi
 echo prepared > cache/deps
 
 edit() {
     # shellcheck disable=SC2016 # $1 belongs to the child shell.
-    "$desk" "../$1" bash -euc '
+    "${desk[@]}" "../$1" bash -euc '
         test "$(cat cache/deps)" = prepared
         echo "$1" > colour
-        test "$(cat cache/absolute)" = "$1"
+        test "$(cat cache/link)" = "$1"
         echo "$1" > cache/deps
         rm remove
         printf "hello\0%s" "$1" > new
@@ -40,18 +44,18 @@ wait "$a"
 wait "$b"
 
 for colour in red green; do
-    [[ $("$desk" "../$colour" cat cache/deps) == "$colour" ]]
-    [[ $("$desk" "../$colour" cat colour) == "$colour" ]]
+    [[ $("${desk[@]}" "../$colour" cat cache/deps) == "$colour" ]]
+    [[ $("${desk[@]}" "../$colour" cat colour) == "$colour" ]]
     git apply --check "../$colour.patch"
-    cmp "../$colour.patch" <("$desk" "../$colour" git diff --cached --binary "$original")
+    cmp "../$colour.patch" <("${desk[@]}" "../$colour" git diff --cached --binary "$original")
 done
 [[ -e remove && ! -e new && $(cat colour) == blue && $(cat cache/deps) == prepared ]]
 [[ $(git diff --name-only HEAD) == generated && $(cat generated) == built ]]
-if "$desk" ../red bash -c 'exit 7'; then exit 1; else [[ $? == 7 ]]; fi
-if flock ../red "$desk" ../red true; then exit 1; fi
-if "$desk" unsafe true || "$desk" .. true; then exit 1; fi
+if "${desk[@]}" ../red bash -c 'exit 7'; then exit 1; else [[ $? == 7 ]]; fi
+if flock ../red "${desk[@]}" ../red true; then exit 1; fi
+if "${desk[@]}" unsafe true || "${desk[@]}" .. true; then exit 1; fi
 # A user service launched inside the view would run outside it.
-if "$desk" ../red owndesk-job start nested -- true; then exit 1; fi
+if [[ ${1:-} != --copy ]] && "${desk[@]}" ../red owndesk-job start nested -- true; then exit 1; fi
 git -c user.name=test -c user.email=test@localhost commit --allow-empty -qm moved
-if "$desk" ../red true; then exit 1; fi
+if "${desk[@]}" ../red true; then exit 1; fi
 echo "PASS separate edits, absolute paths, reuse, binary patches, exit status and base checks"

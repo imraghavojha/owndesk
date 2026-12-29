@@ -8,24 +8,26 @@
 
 ## Run agents from one prepared repo
 
-Set up dependencies and build once in a dedicated Git clone. Give each agent its own writable view of that clone. The project keeps the same absolute path inside each view, so installed packages and build caches can keep working. Only writes use additional workspace disk. There is no OwnDesk service to start.
+Set up a dedicated Git clone once. Each agent gets its own writable checkout, Git index, installed dependencies and build outputs. It can resume its work between sessions. No daemon or desktop needs to start.
 
-Use Linux with a recent Bubblewrap (tested with 0.11.1), OverlayFS, Git and `flock`. Ubuntu 26.04 supplies them. From the OwnDesk checkout, put the tools on your path, then switch to the prepared repository.
+Use Linux with Bash, Git, GNU coreutils and `flock`. Start with a **relocatable project** whose files work at another path. In particular, build virtual environments or absolute-path caches inside the new checkout. From the OwnDesk checkout, put the tools on your path and switch to the prepared project.
 
 ```sh
 export PATH="$PWD/bin:$PATH"
 cd ~/projects/prepared
-owndesk ../fix codex
+owndesk --copy ../fix codex
 ```
 
-In another terminal at the same repo, use a different work directory, for example `owndesk ../review claude`. You can also run Bash or a single command. Once an agent exits, open its changes again with the same directory. Stage the edits and new files you want to keep. Compare against the original commit to see staged and committed work together.
+From another terminal in the same repo, run `owndesk --copy ../review claude` for a separate agent. Replace the agent with any command. Once it exits, resume using the same directory.
 
 ```sh
-owndesk ../fix git status --short
-owndesk ../fix git diff --cached --binary "$(git rev-parse HEAD)"
+owndesk --copy ../fix git status --short
+owndesk --copy ../fix git diff --cached --binary "$(git rev-parse HEAD)"
 ```
 
-**Keep the prepared clone unchanged** while any workspace depends on it. Use this for trusted projects and agents. Files outside the project, network access and credentials are shared. [Review and transfer the work](docs/agents.md#work-from-a-prepared-clone) before discarding its directory. If you have an active checkout or an older system, use [Git worktrees](docs/agents.md#parallel-worktrees) and the shell tools below.
+Stage the files you want to include. The diff shows staged and committed work together. Review it before applying it elsewhere. The checkout is also available directly at `../fix/repo`.
+
+Copies use filesystem reflinks where available. Otherwise budget space for the entire clone per worker. For builds that need the original path, use a [writable view](docs/agents.md#work-from-a-prepared-clone). Use either workflow only for trusted code. Keep the source unchanged and the client's sandbox enabled. Use [Git worktrees](docs/agents.md#parallel-worktrees) if the source is in active use.
 
 ## Run independent checks
 
