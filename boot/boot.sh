@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Only on a disposable runner with /dev/kvm and outbound access for Ubuntu packages.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+mkdir reports
+reports="$PWD/reports"
+repo=$PWD
+dir=$(mktemp -d "$RUNNER_TEMP/guests.XXXXXXXX")
+cd "$dir"
+image="ubuntu-$1-server-cloudimg-amd64.img"
+url="https://cloud-images.ubuntu.com/releases/$1/release"
+for f in SHA256SUMS SHA256SUMS.gpg "$image"; do
+    curl -fsSL --max-time 240 --retry 3 -o "$f" "$url/$f"
+done
+gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+{
+    sha256sum "$image"
+    cd "$repo/boot"
+    sha256sum owndesk.yaml
+    qemu-system-x86_64 --version | head -1
+    uname -srmo
+} | tee "$reports/host.txt"
+# Extract only the published base list. Do not run the T3 OS installer.
+sed -n '/^base_packages=(/,/)/p' "$repo/reference/stick/root/usr/local/lib/t3os/packages.sh" |
+    sed 's/^base_packages=(//; s/)$//' | xargs -n1 printf '  - %s\n' > base-list
+grep -qx '  - build-essential' base-list
+ssh-keygen -q -t ed25519 -N '' -C guest -f "$dir/client"
+python3 - "$repo/boot/owndesk.yaml" <<'PY' > expected
+import hashlib, sys, yaml
+for f in yaml.safe_load(open(sys.argv[1]))['write_files']:
+    print(hashlib.sha256(f['content'].encode()).hexdigest(), f['path'], sep='  ')
+PY
+stop_guest() {
+    if [[ -n ${pid:-} ]]; then
+        kill -TERM "$pid" 2>/dev/null || true
+        wait "$pid" || true
+        pid=
+    fi
+}
+trap stop_guest EXIT
+for profile in base own t3base; do
+    [[ $profile != t3base || $1 == 26.04 ]] || continue
+    case $profile in
+        base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
+        own) cp "$repo/boot/owndesk.yaml" user-data ;;
+        t3base) { printf '#cloud-config\npackage_update: true\npackages:\n'; cat base-list; } > user-data ;;
+    esac
+    printf 'ssh_authorized_keys:\n  - %s\n' "$(cat client.pub)" >> user-data
+    printf 'instance-id: %s\nlocal-hostname: code-test\n' "$profile" > meta-data
+    genisoimage -quiet -output "$profile.iso" -volid cidata -joliet -rock user-data meta-data
+    qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$image" "$profile.qcow2" 15G
+    start=$SECONDS
+    qemu-system-x86_64 -nodefaults -machine q35,accel=kvm -cpu host -smp 2 -m 3072 -display none -no-reboot \
+        -drive file="$profile.qcow2",format=qcow2,if=virtio,discard=unmap,cache=none \
+        -drive file="$profile.iso",format=raw,if=virtio,readonly=on -serial file:"$profile.log" \
+        -device virtio-rng-pci -netdev user,id=local,hostfwd=tcp:127.0.0.1:22367-:22 \
+        -device virtio-net-pci,netdev=local &
+    pid=$!
+    remote=(ssh -o ConnectTimeout=4 -o LogLevel=ERROR -o BatchMode=yes -o IdentitiesOnly=yes
+        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$dir/known-$profile"
+        -i "$dir/client" -p 22367 -l ubuntu 127.0.0.1)
+    until "${remote[@]}" true 2>/dev/null; do
+        kill -0 "$pid"
+        (( SECONDS - start < 180 )) || exit 1
+        sleep 2
+    done
+    {
+        echo "ssh_ready_s $((SECONDS-start))"
+        if ! timeout 780 "${remote[@]}" 'cloud-init status --wait'; then
+            "${remote[@]}" 'cloud-init status --long; sudo grep -E "^E:|^Err:|failed|Failed" /var/log/cloud-init-output.log | tail -12' >&2
+            exit 1
+        fi
+        echo "initialized_s $((SECONDS-start))"
+        if [[ $profile == own ]]; then
+            "${remote[@]}" 'sha256sum -c -' < expected
+            "${remote[@]}" 'cat > profile.yaml && cloud-init schema -c profile.yaml' < "$repo/boot/owndesk.yaml"
+        fi
+        "${remote[@]}" 'sync'
+        if [[ $profile != base ]]; then
+            tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
+        fi
+        "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
+        "${remote[@]}" 'sync'
+    } 2>&1 | tee "$reports/$profile.txt"
+    stop_guest
+done

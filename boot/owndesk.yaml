@@ -1,0 +1,310 @@
+#cloud-config
+package_update: true
+packages:
+  - build-essential
+  - curl
+  - git
+  - jq
+  - python-is-python3
+  - python3-venv
+  - ripgrep
+  - sqlite3
+  - time
+  - tmux
+  - unzip
+write_files:
+  - path: /usr/local/bin/agent-capacity
+    permissions: "0755"
+    content: |+
+      #!/usr/bin/awk -f
+      # Show the Linux limits shared with other jobs. No systemd connection required.
+      function readfile(path, line) {
+          getline line < path
+          close(path)
+          return line
+      }
+      
+      # The group closest to its limit may be a parent with busy siblings.
+      function memory(kind, limit, left) {
+          limit = readfile(dir "/memory." kind)
+          if (limit !~ /^[0-9]+$/) return
+          left = limit - current
+          if (!(kind in room) || left < room[kind]) {
+              room[kind] = left
+              summary[kind] = sprintf("memory.%s %d/%d MiB including cache (%s)",
+                  kind, current / 1048576, limit / 1048576, dir == start ? "current" : "parent")
+          }
+      }
+      
+      BEGIN {
+          while ((getline < "/proc/self/cgroup") > 0)
+              if (/^0::\//) group = substr($0, 4)
+          root = "/sys/fs/cgroup"
+          start = root (group == "/" ? "" : group)
+          dir = start
+          while (index(dir, root) == 1 && !index(group, "/../")) {
+              split(readfile(dir "/cpu.max"), cpu)
+              if (cpu[1] + 0 && (!quota || cpu[1] / cpu[2] <= quota)) {
+                  quota = cpu[1] / cpu[2]
+                  shared = dir == start ? "" : " (shared parent)"
+              }
+              current = readfile(dir "/memory.current")
+              memory("high")
+              memory("max")
+              sub(/\/[^/]+$/, "", dir)
+          }
+      
+          cmd = "nproc && df -B1M --output=avail ."
+          cmd | getline n
+          cmd | getline
+          cmd | getline free
+          if (close(cmd)) exit 1
+          printf "nproc %d%s\n", n, quota ? sprintf(", quota %g cores%s", quota, shared) : ""
+          while ((getline < "/proc/meminfo") > 0)
+              if ($1 == "MemAvailable:") available = $2 / 1024
+          printf "Host available %d MiB, disk here %d MiB free\n", available, free
+          for (kind in summary) print summary[kind]
+      
+          split("cpu memory io", resources)
+          for (i = 1; i <= 3; i++) {
+              name = resources[i]
+              if (split(readfile("/proc/pressure/" name), fields))
+                  stalls = stalls " " name " " substr(fields[2], 7) "%"
+          }
+          if (stalls) print "Host stalls (10s)" stalls
+      }
+  - path: /usr/local/bin/agent-check
+    permissions: "0755"
+    content: |+
+      #!/usr/bin/env bash
+      # Run independent, exit-status-based checks. Only failures send diagnostic output to the caller.
+      set -eu
+      usage() {
+          echo "Usage: agent-check [-j jobs] 'check one' 'check two' ..."
+          echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of each failed check."
+      }
+      if [[ ${1:-} == --help ]]; then usage; exit; fi
+      if [[ ${1:-} == -j ]]; then
+          [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
+          jobs=$2
+          shift 2
+      else
+          jobs=$(nproc)
+      fi
+      (( $# )) || { usage >&2; exit 2; }
+      
+      logs=$(mktemp -d)
+      trap 'rm -rf -- "$logs"' EXIT
+      declare -A running=()
+      failed=0
+      
+      collect() {
+          local pid n status=0
+          wait -n -p pid || status=$?
+          # Bash can skip a child that died by signal when several finish together.
+          if [[ ! -v pid ]]; then
+              local pids=("${!running[@]}")
+              pid=${pids[0]}
+              status=0
+              wait "$pid" || status=$?
+          fi
+          n=${running[$pid]}
+          unset 'running[$pid]'
+          if (( status == 0 )); then
+              echo "PASS $n"
+          else
+              echo "FAIL $n (exit $status, last 4 KiB)"
+              tail -c 4096 "$logs/$n"
+              echo
+              failed=1
+          fi
+      }
+      
+      number=0
+      for check in "$@"; do
+          if (( ${#running[@]} >= jobs )); then collect; fi
+          ((++number))
+          bash -eo pipefail -c -- "$check" </dev/null >"$logs/$number" 2>&1 &
+          running[$!]=$number
+      done
+      while (( ${#running[@]} )); do collect; done
+      exit "$failed"
+  - path: /usr/local/bin/agent-work
+    permissions: "0755"
+    content: |+
+      #!/usr/bin/env -S python3 -Iu
+      """One headless workspace per stdio connection. Run inside the client's sandbox."""
+      import fcntl
+      import json
+      import os
+      import select
+      import signal
+      import subprocess
+      import sys
+      import threading
+      import traceback
+      from types import ModuleType
+      
+      CODE = {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}
+      TOOLS = [
+          {"name": "python", "inputSchema": CODE, "description": (
+              "Run short Python snippets in the workspace. Variables and imports persist on this "
+              "connection. Print results. Use a fresh shell process for tests or changed modules."
+          )},
+          {"name": "shell", "inputSchema": CODE, "description": (
+              "Run a short command in a fresh non-interactive Bash in the workspace. Returns exit "
+              "status and up to 32 KiB of output. Use the regular terminal for long jobs or stdin."
+          )},
+      ]
+      PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+      LIMIT = 32_768
+      # A Python snippet may change its own working directory or environment.
+      SHELL_CWD = os.getcwd()
+      SHELL_ENV = os.environ.copy()
+      
+      
+      def timeout(*_):
+          raise TimeoutError("Call exceeded 60 seconds. Use the terminal for long jobs.")
+      
+      
+      def drain(reader, writer, text):
+          # Retain both ends of a log without buffering the whole output. A background
+          # child can inherit stdout, so do not depend on EOF to finish the call.
+          capacity = fcntl.fcntl(reader, fcntl.F_GETPIPE_SZ)
+          while True:
+              # Once our writer has closed, at most one pipeful belongs to this call.
+              final = writer.closed
+              if select.select([reader], [], [], 0 if final else .1)[0]:
+                  chunk = reader.read1(capacity)
+                  if not chunk:
+                      return
+                  text.extend(chunk)
+                  if len(text) > LIMIT:
+                      text[LIMIT // 2:-LIMIT // 2] = b"\n[output truncated]\n"
+              if final:
+                  return
+      
+      
+      def shell(code):
+          process = subprocess.Popen(["/bin/bash", "-c", "--", code], cwd=SHELL_CWD, env=SHELL_ENV,
+                                     start_new_session=True)
+          try:
+              return process.wait()
+          except BaseException:
+              os.killpg(process.pid, signal.SIGKILL)
+              process.wait()
+              raise
+      
+      
+      def execute(tool, code, state, errors):
+          status = 0
+          prefix = ""
+          text = bytearray()
+          read_fd, write_fd = os.pipe()
+          with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
+              capture = threading.Thread(target=drain, args=(reader, writer, text))
+              capture.start()
+              os.dup2(writer.fileno(), 1)
+              os.dup2(writer.fileno(), 2)
+              signal.alarm(60)
+              try:
+                  if tool == "shell":
+                      status = shell(code)
+                      prefix = f"exit {status}\n"
+                  else:
+                      exec(compile(code, "<workspace>", "exec"), state)
+              except BaseException:
+                  status = 1
+                  traceback.print_exc()
+              finally:
+                  signal.alarm(0)
+                  sys.stdout.flush()
+                  sys.stderr.flush()
+                  os.dup2(errors, 1)
+                  os.dup2(errors, 2)
+                  writer.close()
+                  capture.join()
+          return {"isError": status != 0, "content": [{"type": "text", "text": prefix + text.decode(errors="replace")}]}
+      
+      
+      def serve():
+          # Keep the wire on private descriptors so input() and native writes cannot consume a message.
+          requests = os.fdopen(os.dup(0), "rb")
+          replies = os.fdopen(os.dup(1), "wb")
+          errors = os.dup(2)
+          os.dup2(errors, 1)
+          with open(os.devnull) as null:
+              os.dup2(null.fileno(), 0)
+          signal.signal(signal.SIGALRM, timeout)
+          sys.path.append(os.getcwd())
+          # Give objects defined in a snippet the same module identity as in python -i.
+          sys.modules["__main__"] = ModuleType("__main__")
+          state = vars(sys.modules["__main__"])
+          for line in requests:
+              request = json.loads(line)
+              if "id" not in request:
+                  continue
+              reply = {"jsonrpc": "2.0", "id": request["id"]}
+              method = request.get("method")
+              params = request.get("params", {})
+              if method == "initialize":
+                  version = params.get("protocolVersion")
+                  reply["result"] = {
+                      "protocolVersion": version if version in PROTOCOLS else PROTOCOLS[-1],
+                      "serverInfo": {"name": "agent-work", "version": "1"},
+                      "capabilities": {"tools": {}},
+                  }
+              elif method == "ping":
+                  reply["result"] = {}
+              elif method == "tools/list":
+                  reply["result"] = {"tools": TOOLS}
+              elif method == "tools/call":
+                  code = params.get("arguments", {}).get("code")
+                  tool = params.get("name")
+                  if tool not in ("python", "shell") or not isinstance(code, str):
+                      reply["error"] = {"code": -32602, "message": "Expected python or shell with a code string."}
+                  else:
+                      reply["result"] = execute(tool, code, state, errors)
+              else:
+                  reply["error"] = {"code": -32601, "message": "Unknown method."}
+              replies.write(json.dumps(reply).encode() + b"\n")
+              replies.flush()
+      
+      
+      if __name__ == "__main__":
+          serve()
+  - path: /usr/local/share/owndesk/LICENSE
+    permissions: "0644"
+    content: |+
+      MIT License
+      
+      Copyright (c) 2026 Raghav Ojha
+      
+      Permission is hereby granted, free of charge, to any person obtaining a copy
+      of this software and associated documentation files (the "Software"), to deal
+      in the Software without restriction, including without limitation the rights
+      to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+      copies of the Software, and to permit persons to whom the Software is
+      furnished to do so, subject to the following conditions:
+      
+      The above copyright notice and this permission notice shall be included in all
+      copies or substantial portions of the Software.
+      
+      THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+      IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+      FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+      AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+      LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+      OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+      SOFTWARE.
+  - path: /usr/local/share/owndesk/shell.md
+    permissions: "0644"
+    content: |+
+      # Shell and code
+      
+      Group related reads and searches in one shell call. Keep output focused. When practical, run the relevant check immediately after editing.
+      
+      Before a large build, use `agent-capacity` when available to check CPU quotas, shared memory limits and disk space.
+      
+      For independent pass/fail checks, use `agent-check -j 2 'check one' 'check two'` when available (`bin/agent-check` in this checkout). Run heavy builds one at a time. Use the shell directly for full logs or interactive commands.
+      

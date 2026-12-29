@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot]
         default: server
         required: true
       verification:
@@ -363,5 +363,48 @@ jobs:
         if: always()
         with:
           name: ${{ inputs.suite }}-ubuntu-26.04
+          path: reports/
+          retention-days: 14
+
+  boot:
+    if: inputs.suite == 'boot'
+    strategy:
+      fail-fast: false
+      matrix:
+        series: ['24.04','26.04']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          path: source
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3os
+          ref: d40d76f0d684dceb67251a382da00bfffab57d78
+          path: reference
+          persist-credentials: false
+      - name: Verify clean headless guests
+        env:
+          SERIES: ${{ matrix.series }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios acl
+          test -c /dev/kvm
+          sudo setfacl -m "u:$USER:rw" /dev/kvm
+          bash boot/boot.sh "$SERIES"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: guests-${{ matrix.series }}
           path: reports/
           retention-days: 14
