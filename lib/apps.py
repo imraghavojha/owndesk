@@ -5,6 +5,7 @@ from contextlib import suppress
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import socket
 import socketserver
@@ -257,17 +258,18 @@ def x_client_pid(xid):
 Window = namedtuple("Window", "xid pid classes title")
 
 
-def window_ids():
+def window_ids(clients=None):
     # wmctrl -l crashes on some Tk windows on Ubuntu 26.04. Use the same
     # client list as windows(), with the same zero-padded IDs.
     import re
-    clients = subprocess.check_output(["xprop", "-root", "_NET_CLIENT_LIST"], timeout=2)
+    if clients is None:
+        clients = subprocess.check_output(["xprop", "-root", "_NET_CLIENT_LIST"], timeout=2)
     return [f"{int(xid, 16):#010x}" for xid in re.findall(rb"0x[0-9a-fA-F]+", clients)]
 
 
-def app_windows(skip=()):
+def app_windows(skip=(), clients=None):
     rows = []
-    for xid in window_ids():
+    for xid in window_ids(clients):
         if xid in skip:
             continue
         try:
@@ -323,12 +325,34 @@ def app_classes(app):
 
 
 def wait_window(app, pid, before, timeout, *, new_only=False):
+    # xprop prints the current list and then each change. Stop the
+    # subscription as soon as this launch succeeds or times out.
+    with subprocess.Popen(["xprop", "-root", "-spy", "_NET_CLIENT_LIST"],
+                          stdout=subprocess.PIPE, bufsize=0) as watcher:
+        try:
+            return match_window(watcher.stdout, app, pid, before, timeout, new_only)
+        finally:
+            watcher.terminate()
+
+
+def match_window(changes, app, pid, before, timeout, new_only):
     classes = None
-    start = time.monotonic()
-    deadline = start + timeout
+    deadline = time.monotonic() + timeout
     previous = None
-    while time.monotonic() < deadline:
-        rows = app_windows(before if new_only else ())
+    while (remaining := deadline - time.monotonic()) > 0:
+        clients = None
+        if previous is not None:
+            # Confirm a match against the live list, never a queued event.
+            time.sleep(.02)
+        elif select.select([changes], [], [], min(remaining, .15))[0]:
+            clients = changes.readline()
+            if not clients:
+                raise OSError("Cannot read the desktop client list.")
+        # A change can land between xprop's initial read and subscription.
+        # A quiet interval still gets an independent snapshot.
+        if time.monotonic() >= deadline:
+            break
+        rows = app_windows(before if new_only else (), clients)
         candidates = [row for row in rows if row.pid.isdigit() and
                       launched_process(int(row.pid) or x_client_pid(row.xid), pid)]
         if not candidates and launcher_exited(pid):
@@ -349,9 +373,6 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
             previous = xid
         else:
             previous = None
-        # Recheck quickly at launch and once one window appears. Keep
-        # the lower polling rate for applications with longer load times.
-        time.sleep(.02 if previous is not None or time.monotonic() < start + .15 else .1)
     print(f"Launch accepted. Timed out waiting for one mapped {app} window.", file=sys.stderr)
     return None
 

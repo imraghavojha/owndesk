@@ -53,8 +53,11 @@ with ExitStack() as stack:
     wait_for(["env", "LC_ALL=C", "wmctrl", "-m"], "Name: Openbox", 6)
     for name in ("target", "decoy"):
         before = worker.open_windows()
-        start(sys.executable, "-IB", "-c",
-              "import tkinter as tk,sys; root=tk.Tk(); root.title(sys.argv[1]); root.mainloop()", name)
+        app = start(sys.executable, "-IB", "-c",
+                    "import tkinter as tk,sys; root=tk.Tk(); root.title(sys.argv[1]); root.mainloop()", name)
+        known = {f"{xid:#010x}" for xid in before}
+        window = worker.launcher().wait_window("tk", app.pid, known, 6, new_only=True)
+        assert window and window.title == name, window
         wait_for(focus, name, 6)
         change = worker.window_changes(before, "")
         if name == "target":
@@ -82,5 +85,5 @@ with ExitStack() as stack:
     root.update()
     assert entry.get("1.0", "end-1c") == text, entry.get("1.0", "end-1c")
     root.destroy()
-print("PASS Openbox rapid Alt+Tab and mixed-case text with punctuation")
+print("PASS Openbox window matching, rapid Alt+Tab and mixed-case text with punctuation")
 PY
