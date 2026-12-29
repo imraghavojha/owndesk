@@ -51,8 +51,10 @@ stop_guest() {
 }
 trap stop_guest EXIT
 for profile in base own t3base; do
-    [[ ${EXPERIMENT:-} != clients || $profile != base ]] || continue
-    [[ ${EXPERIMENT:-} != logout && ${EXPERIMENT:-} != ready && ${EXPERIMENT:-} != memory && ${EXPERIMENT:-} != named || $profile == own ]] || continue
+    case ${EXPERIMENT:-} in
+        clients|coverage) [[ $profile != base ]] || continue ;;
+        logout|ready|memory|named) [[ $profile == own ]] || continue ;;
+    esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
@@ -103,6 +105,13 @@ for profile in base own t3base; do
         fi
         "${remote[@]}" 'sync'
         tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
+        if [[ ${EXPERIMENT:-} == coverage ]]; then
+            awk '{print $2}' base-list | "${remote[@]}" 'cat > base-list'
+            rc=0
+            "${remote[@]}" "bash -s -- $profile" < "$repo/boot/tools.sh" || rc=$?
+            "${remote[@]}" 'cat coverage.jsonl' > "$reports/$profile-tools.jsonl"
+            (( rc == 0 )) || exit "$rc"
+        fi
         if [[ $profile == t3base ]]; then
             "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
