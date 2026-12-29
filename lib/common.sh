@@ -119,7 +119,9 @@ desktop_stopping() {
 wait_runtime() {
     local phase=$1 tick timer
     exec {timer}<> <(:)
-    for ((tick=0; tick<50; tick++)); do
+    # A wave of desktops can take a second to start. While the service
+    # is still preparing its display, avoid launching systemctl every 250 ms.
+    for ((tick=0; tick<200; tick++)); do
         if [[ $phase == start && -s $runtime/display ]]; then break; fi
         if [[ ! -d $runtime && ( $phase == stop || $tick -ge 3 ) ]]; then break; fi
         read -r -t .005 -u "$timer" || :

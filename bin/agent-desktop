@@ -232,7 +232,10 @@ lock_desktop_slot() {
         else
             lock_desktops
         fi
-        if ! read_slot; then
+        # The ID map is created under this lock before a start is queued.
+        # A new thread still checks the entire pool for capacity below.
+        slot_active=false
+        if [[ -e $state/thread-id || -d $runtime ]] && ! read_slot; then
             unlock_desktops
             if [[ -n $wait_seconds ]] && (( SECONDS >= deadline )); then
                 log "$timeout_message"
