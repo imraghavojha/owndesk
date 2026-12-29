@@ -73,13 +73,26 @@ class StartupTests(unittest.TestCase):
 
     def test_repeated_keys_in_editors_and_calculators(self):
         with patch.object(worker, "fast_session", True), patch.object(worker, "desktop_x11") as display, \
-                patch.object(worker, "desktop_clients", return_value=(None, None, 42)):
+                patch.object(worker, "desktop_clients", return_value=(None, None, 42)), \
+                patch.object(worker.time, "sleep") as sleep, patch.dict(worker.button_times, clear=True):
             window = display.return_value.create_resource_object.return_value
             for name in ("mousepad", "org.xfce.mousepad"):
                 window.get_wm_class.return_value = (name, name.title())
-                self.assertEqual(worker.repeat_delay(), .005)
+                writer = Mock()
+                worker.steady_typing(writer)("coffee")
+                self.assertEqual([c.args[0] for c in writer.typewrite.call_args_list], [(c,) for c in "coffee"])
+                self.assertEqual([c.args for c in sleep.call_args_list], [(.005,), (.005,)])
+                sleep.reset_mock()
             window.get_wm_class.return_value = ("galculator", "Galculator")
-            self.assertEqual(worker.repeat_delay(), .15)
+            with patch.object(worker.time, "monotonic", return_value=10) as clock:
+                worker.steady_typing(Mock())("101")
+                self.assertAlmostEqual(sleep.call_args.args[0], .15)
+                clock.return_value += .04
+                # Follow write() with native key chords on the same animated buttons.
+                keys = [("*",), ("1",)]
+                self.assertEqual(list(worker.paced_keys(keys)), keys)
+                self.assertAlmostEqual(sleep.call_args.args[0], .11)
+                self.assertEqual(sleep.call_count, 2)
 
     def test_pause_for_pastes(self):
         hotkey = Mock()

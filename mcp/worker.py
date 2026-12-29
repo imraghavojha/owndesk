@@ -827,22 +827,42 @@ def pixel(x, y):
     return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
 
-def repeat_delay():
-    # Animated keys (for example Galculator) need a full release interval.
-    # Text editors and Chromium use ordinary key events instead.
-    if fast_session:
-        try:
-            client = desktop_x11()
-            _, _, active = desktop_clients(client)
-            if active:
-                window = client.create_resource_object("window", active)
-                names = window.get_wm_class() or ()
-                if any(name.lower() in {"mousepad", "org.xfce.mousepad", "gedit", "code",
-                                        "google-chrome", "chromium", "chromium-browser", "firefox"} for name in names):
-                    return .005
-        except Exception:
-            pass  # A closing window must not disable conservative pacing.
-    return .15
+def typing_mode():
+    try:
+        client = desktop_x11()
+        _, _, active = desktop_clients(client)
+        if active:
+            window = client.create_resource_object("window", active)
+            names = {name.lower() for name in window.get_wm_class() or ()}
+            if "galculator" in names:
+                return "buttons"
+            if fast_session and names.intersection({
+                    "mousepad", "org.xfce.mousepad", "gedit", "code",
+                    "google-chrome", "chromium", "chromium-browser", "firefox"}):
+                return "text"
+    except Exception:
+        pass  # A closing window must not disable conservative pacing.
+    return "default"
+
+
+button_times = {}
+
+
+def paced_keys(keys, interval=0):
+    mode = typing_mode()
+    previous = None
+    for key in keys:
+        if mode == "buttons":
+            # Galculator animates each button independently. It can drop the
+            # second 1 in 101, or the second 7 in 7 * 7 across two calls.
+            wait = button_times.get(key, 0) + .15 - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            button_times[key] = time.monotonic()
+        elif key == previous:
+            time.sleep(max(0, (.005 if mode == "text" else .15) - interval))
+        yield key
+        previous = key
 
 
 def settle_paste(names, paused):
@@ -940,8 +960,10 @@ def send_keys(chords):
     client = desktop_x11()
     root = client.screen().root
     screen = client.screen()
-    sequence = []
+    mapping = {}
     for chord in chords:
+        if chord in mapping:
+            continue
         codes = []
         for name in chord:
             symbol = ord(name) if len(name) == 1 else XK.string_to_keysym(aliases.get(name.lower(), ""))
@@ -957,11 +979,12 @@ def send_keys(chords):
                     return False
                 codes.append(client.keysym_to_keycode(XK.XK_Shift_L))
             codes.append(code)
-        sequence.append(codes)
-    previous = None
-    for codes in sequence:
-        if codes == previous:
-            time.sleep(repeat_delay())
+        mapping[chord] = codes
+    # A shortcut such as Ctrl+S cannot repeat a text key.
+    if all(len(chord) == 1 for chord in chords):
+        chords = paced_keys(chords)
+    for chord in chords:
+        codes = mapping[chord]
         point = root.query_pointer()
         if (point.root_x in (0, screen.width_in_pixels - 1)
                 and point.root_y in (0, screen.height_in_pixels - 1)):
@@ -975,7 +998,6 @@ def send_keys(chords):
             for code in reversed(pressed):
                 fake_input(client, X.KeyRelease, code)
             client.flush()
-        previous = codes
     # The next fail-safe query already waits for the preceding keystroke.
     client.sync()
     time.sleep(.005 if fast_session else .04)
@@ -988,13 +1010,9 @@ def steady_typing(module):
     def write(message, interval=0.0, _pause=True):
         if message:
             settle_launch(False)
-        # Some apps drop a key that repeats while they handle its first press.
-        previous = None
-        for key in message:
-            if key == previous:
-                time.sleep(max(0, repeat_delay() - interval))
-            typewrite([key], interval=interval, _pause=False)
-            previous = key
+        chords = ((key,) for key in message)
+        for chord in paced_keys(chords, interval):
+            typewrite(chord, interval=interval, _pause=False)
         module._handlePause(_pause)
 
     return write
