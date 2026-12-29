@@ -22,7 +22,8 @@ print(line)
 print("apt-get check -qq; test -z \"$(dpkg --audit)\"")
 print("truncate -s 0 /etc/machine-id")
 print("test ! -s /etc/machine-id && test ! -s /var/lib/dbus/machine-id")
-print("test -z \"$(find /etc/ssh -name 'ssh_host_*_key' -print -quit)\"")
+print("test -z \"$(find /root /home /etc/ssh -name 'ssh_host_*' -o -name authorized_keys)\"")
+print("test ! -e /var/lib/cloud/instance && test ! -s /var/lib/systemd/random-seed")
 PY
 start=$(tick)
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
@@ -44,7 +45,7 @@ sha256sum "$stock" ready.img > roots
 printf '{"build_ms":%d,"convert_ms":%d,"stock_bytes":%s,"ready_bytes":%s}\n' \
   "$((prepared-start))" "$((finish-prepared))" "$(size "$stock")" "$(size ready.img)" > "$reports/template.jsonl"
 
-profiles=(ready-1 stock-2 stock-3 ready-4)
+profiles=(stock-1 ready-2 ready-3 stock-4)
 template_instance() {
     image=$stock
     if [[ $profile == ready-* ]]; then image=ready.img; fi
