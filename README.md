@@ -16,11 +16,22 @@ bin/agent-check -j 2 'git diff --check' 'shellcheck bin/agent-check' 'tests/agen
 
 Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
 
-To use the tools from other projects, run `export PATH="$PWD/bin:$PATH"` from the OwnDesk checkout before starting the agent. The [shell instructions](AGENTS.md#shell-and-code) fit in a project’s agent notes.
-
 Before a large build, run `bin/agent-capacity` on Linux. It uses awk and GNU coreutils to show CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
 
 For repeated Python analysis, the [experimental workspace server](bench/agents/README.md#experimental-workspace-server) keeps imports and variables between calls. Per-call approvals can outweigh the time it saves.
+
+## Use the tools from another project
+
+From this checkout, run `export PATH="$PWD/bin:$PATH"` before starting the agent. Or download the `owndesk-headless` artifact from a successful [CI run](https://github.com/imraghavojha/owndesk/actions/workflows/ci.yml). Unzip it in an empty directory and run
+
+```sh
+sha256sum -c owndesk-headless.tar.gz.sha256
+tar -xzf owndesk-headless.tar.gz
+export PATH="$PWD/owndesk/bin:$PATH"
+agent-capacity
+```
+
+The archive contains the three executables and the license. The [shell instructions](AGENTS.md#shell-and-code) fit in a project’s agent notes.
 
 ## Use a private desktop
 
