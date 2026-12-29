@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template]
         default: server
         required: true
       samples:
@@ -759,7 +759,7 @@ jobs:
           retention-days: 14
 
   boot:
-    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named","coverage","discovery","provision","limits","confirm","waiting","metadata","packages","narrow","metazst"]'), inputs.suite)
+    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named","coverage","discovery","provision","limits","confirm","waiting","metadata","packages","narrow","metazst","template"]'), inputs.suite)
     strategy:
       fail-fast: false
       matrix:
@@ -785,7 +785,7 @@ jobs:
       - uses: actions/checkout@v6
         if: inputs.suite != 'boot'
         with:
-          ref: ${{ inputs.suite == 'metazst' && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
+          ref: ${{ (inputs.suite == 'metazst' || inputs.suite == 'template') && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the pinned profile
@@ -822,7 +822,7 @@ jobs:
           if [[ "${{ inputs.suite }}" == metadata || "${{ inputs.suite }}" == packages || "${{ inputs.suite }}" == narrow ]]; then
             expected=d86d9d06458829fdee6ca4cd3ea096dc2355818f28f189ec6b1d7df191ecb493
           fi
-          if [[ "${{ inputs.suite }}" == metazst ]]; then expected=2020aadfc9ac2c9038fea2bb528b4317b4b823bd32cf2c1aa99ddb80d82fc7fc; fi
+          if [[ "${{ inputs.suite }}" == metazst || "${{ inputs.suite }}" == template ]]; then expected=2020aadfc9ac2c9038fea2bb528b4317b4b823bd32cf2c1aa99ddb80d82fc7fc; fi
           echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
       - uses: actions/checkout@v6
@@ -878,6 +878,11 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios acl
           test -c /dev/kvm
+          if [[ $EXPERIMENT == template ]]; then
+            [[ $RUNNER_ENVIRONMENT == github-hosted ]]
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends guestfs-tools
+            virt-customize --version
+          fi
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi
           if [[ $EXPERIMENT == packages || $EXPERIMENT == narrow || $EXPERIMENT == metazst ]]; then
             patch=$EXPERIMENT

@@ -51,6 +51,12 @@ stop_guest() {
 }
 trap stop_guest EXIT
 profiles=(base own t3base)
+key=$dir/client
+template=false
+if [[ ${EXPERIMENT:-} == template ]]; then
+    template=true
+    source "$repo/boot/template.sh"
+fi
 if [[ ${EXPERIMENT:-} == metadata ]]; then profiles=(own lists nocache lean t3base); fi
 for profile in "${profiles[@]}"; do
     kind=$profile
@@ -62,10 +68,12 @@ for profile in "${profiles[@]}"; do
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
-        own|lists|nocache|lean)
+        own|lists|nocache|lean|stock-*|ready-*)
             kind=own
             cp "$repo/boot/owndesk.yaml" user-data
-            if [[ $profile != own ]]; then
+            if $template; then
+                template_instance
+            elif [[ $profile != own ]]; then
                 {
                     echo '  - path: /etc/apt/apt.conf.d/54experiment'
                     echo '    content: |'
@@ -95,7 +103,7 @@ for profile in "${profiles[@]}"; do
     if [[ ${EXPERIMENT:-} == limits && $profile == base ]]; then
         cp "$repo/boot/control.yaml" user-data
     fi
-    printf 'ssh_authorized_keys:\n  - %s\n' "$(cat client.pub)" >> user-data
+    printf 'ssh_authorized_keys:\n  - %s\n' "$(cat "$key.pub")" >> user-data
     printf 'instance-id: %s\nlocal-hostname: code-test\n' "$profile" > meta-data
     genisoimage -quiet -output "$profile.iso" -volid cidata -joliet -rock user-data meta-data
     qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$image" "$profile.qcow2" 15G
@@ -109,7 +117,7 @@ for profile in "${profiles[@]}"; do
     pid=$!
     remote=(ssh -o ConnectTimeout=4 -o LogLevel=ERROR -o BatchMode=yes -o IdentitiesOnly=yes
         -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$dir/known-$profile"
-        -i "$dir/client" -p 22367 -l ubuntu 127.0.0.1)
+        -i "$key" -p 22367 -l ubuntu 127.0.0.1)
     until "${remote[@]}" true 2>/dev/null; do
         kill -0 "$pid"
         (( SECONDS - start < 180 )) || exit 1
@@ -121,6 +129,7 @@ for profile in "${profiles[@]}"; do
             "${remote[@]}" 'cloud-init status --long; sudo grep -E "^E:|^Err:|failed|Failed" /var/log/cloud-init-output.log | tail -12' >&2
             exit 1
         fi
+        if $template; then ready=$(tick); fi
         echo "initialized_s $((SECONDS-start))"
         if [[ $kind == own ]]; then
             "${remote[@]}" 'sha256sum -c -' < expected
@@ -188,6 +197,11 @@ for profile in "${profiles[@]}"; do
             fi
         fi
         "${remote[@]}" 'sync'
+        if $template; then
+            verified=$(tick)
+            template_verify
+        fi
     } 2>&1 | tee "$reports/$profile.txt"
     stop_guest
 done
+if $template; then template_done; fi
