@@ -912,15 +912,15 @@ def key(*names):
 
 
 def type_text(text):
-    """Insert ordinary text, using the guarded clipboard for Unicode."""
+    """Use the guarded clipboard for text the current layout cannot type."""
     if not isinstance(text, str):
         raise TypeError("type_text expects a string.")
-    if text:
-        settle_launch(False)
-    if not text.isascii():
+    if not text:
+        return
+    settle_launch(False)
+    controls = {"\t": "tab", "\n": "enter", "\r": "enter", "\b": "backspace"}
+    if not text.isascii() or not send_keys([(controls.get(char, char),) for char in text]):
         return namespace["paste_text"](text)
-    if not fast_session or not send_keys([(char,) for char in text]):
-        namespace["pyautogui"].write(text)
 
 
 def send_keys(chords):
@@ -945,8 +945,14 @@ def send_keys(chords):
             if not symbol:
                 return False
             code = client.keysym_to_keycode(symbol)
-            if not code or client.keycode_to_keysym(code, 0) != symbol:
+            if not code:
                 return False
+            # Consult the keymap for individual characters. For example,
+            # '<' can have its own key, where pressing Shift produces '>'.
+            if client.keycode_to_keysym(code, 0) != symbol:
+                if len(chord) != 1 or client.keycode_to_keysym(code, 1) != symbol:
+                    return False
+                codes.append(client.keysym_to_keycode(XK.XK_Shift_L))
             codes.append(code)
         sequence.append(codes)
     previous = None
@@ -967,7 +973,7 @@ def send_keys(chords):
                 fake_input(client, X.KeyRelease, code)
             client.sync()
         previous = codes
-    time.sleep(.005)
+    time.sleep(.005 if fast_session else .04)
     return True
 
 

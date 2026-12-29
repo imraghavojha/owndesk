@@ -14,6 +14,7 @@ import shlex
 import subprocess
 import sys
 import time
+import tkinter as tk
 import pyautogui as gui
 
 sys.path.insert(0, "mcp")
@@ -69,5 +70,17 @@ with ExitStack() as stack:
         change = worker.window_changes(before, "")
         assert f'"{name}"' in change and change.count("[focused]") == 1, change
         assert not worker.window_changes(worker.open_windows(), "")
-print("PASS Openbox rapid Alt+Tab reaches the intended window 24 times")
+
+    root = tk.Tk()
+    entry = tk.Text(root)
+    entry.pack()
+    root.update()
+    entry.focus_force()
+    root.update()
+    text = '<Line id="A-17">\nValue: $10\n</Line>'
+    worker.type_text(text)
+    root.update()
+    assert entry.get("1.0", "end-1c") == text, entry.get("1.0", "end-1c")
+    root.destroy()
+print("PASS Openbox rapid Alt+Tab and mixed-case text with punctuation")
 PY
