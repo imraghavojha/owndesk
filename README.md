@@ -16,8 +16,6 @@ bin/agent-check 'bash -n bin/agent-check' 'tests/agent-check.sh'
 
 Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. By default, `agent-check` uses `nproc` capped at the visible CPU quota rounded up. Run `bin/agent-capacity jobs` to see the worker count. Use `-j 1` for heavy builds on a shared machine.
 
-When several checks can run at once, `agent-check` sets `OPENBLAS_THREAD_TIMEOUT=12` unless you already set it. This lets idle OpenBLAS workers sleep sooner without changing how many threads a calculation uses. For a single check or `-j 1` it leaves the environment alone.
-
 Before a large build, run `bin/agent-capacity` on Linux. It shows CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
 
 For long builds in a systemd login session, [run a named job](docs/agents.md#keep-a-job-running-after-ssh-logout) with `bin/owndesk-job start build -- make`. Check the result with `bin/owndesk-job status build --wait 60`.

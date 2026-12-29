@@ -12,13 +12,6 @@ mkfifo ready
 out=$(timeout 10 "$check" -j 2 'grep -qx ready ready' 'echo ready >ready')
 [[ $(sort <<<"$out") == $'PASS 1\nPASS 2' ]]
 
-# Only shorten OpenBLAS waits for parallel checks without an explicit policy.
-unset OPENBLAS_THREAD_TIMEOUT
-"$check" -j 2 'printenv OPENBLAS_THREAD_TIMEOUT | grep -qx 12' true
-OPENBLAS_THREAD_TIMEOUT=21 "$check" -j 2 true 'printenv OPENBLAS_THREAD_TIMEOUT | grep -qx 21'
-"$check" -j 1 true '! printenv OPENBLAS_THREAD_TIMEOUT'
-"$check" -j 2 '! printenv OPENBLAS_THREAD_TIMEOUT'
-
 # Preserve the exit status even if a later pipeline stage or a later check succeeds.
 if out=$("$check" -j 1 'false | cat' 'printf "%08000d" 0; echo diagnostic >&2; exit 7' \
       'echo successful-output; touch finished'); then

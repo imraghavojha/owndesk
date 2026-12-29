@@ -17,11 +17,6 @@ else
 fi
 (( $# )) || { usage >&2; exit 2; }
 
-# Let idle OpenBLAS workers sleep sooner while other checks need the CPU.
-if (( jobs > 1 && $# > 1 )); then
-    export OPENBLAS_THREAD_TIMEOUT=${OPENBLAS_THREAD_TIMEOUT-12}
-fi
-
 logs=$(mktemp -d)
 trap 'rm -rf -- "$logs"' EXIT
 declare -A running=()
