@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, tasks, faults, soak, transfers, extended, all, baseline, pair, compare, profile, web, pressure, reclaim, budget, endurance, first, first-pressure, agents]
+        options: [installed, isolation, profiles, gui, tasks, faults, soak, transfers, extended, all, baseline, pair, compare, profile, web, pressure, reclaim, budget, endurance, first, first-pressure, agents, repositories]
         default: installed
         required: true
       control:
@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0
       - run: tests/verify/ubuntu.sh fast
   installed:
-    if: inputs.suite != 'agents' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    if: inputs.suite != 'agents' && inputs.suite != 'repositories' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
       matrix:
@@ -141,5 +141,41 @@ jobs:
         if: always()
         with:
           name: agents-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
+  repositories:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'repositories'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: django/django
+          ref: ee36e101e8f8c0acde4bb148b738ab7034e902a0
+          path: django
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          path: t3code
+          persist-credentials: false
+      - run: |
+          mkdir reports
+          for repo in . django t3code; do
+            python3 -B bench/agents/repositories.py "$repo" > "reports/${repo/./owndesk}.jsonl"
+          done
+        shell: bash
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: repositories-${{ matrix.os }}
           path: reports/
           retention-days: 14
