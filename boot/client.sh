@@ -24,6 +24,7 @@ if probe; then
     echo "stock_sandbox pass"
 else
     echo "stock_sandbox failed"
+    [[ ${2:-} != ready ]] || exit 1
     test ! -e ../outside
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap
     if probe; then

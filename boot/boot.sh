@@ -52,7 +52,7 @@ stop_guest() {
 trap stop_guest EXIT
 for profile in base own t3base; do
     [[ ${EXPERIMENT:-} != clients || $profile != base ]] || continue
-    [[ ${EXPERIMENT:-} != logout || $profile == own ]] || continue
+    [[ ${EXPERIMENT:-} != logout && ${EXPERIMENT:-} != ready || $profile == own ]] || continue
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
@@ -107,16 +107,16 @@ for profile in base own t3base; do
             "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
         "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
-        if [[ ${EXPERIMENT:-} == logout ]]; then
+        if [[ ${EXPERIMENT:-} == logout || ${EXPERIMENT:-} == ready ]]; then
             for mode in stock linger; do
                 "${remote[@]}" "bash -s -- start $mode" < "$repo/boot/logout.sh"
                 sleep 31
                 "${remote[@]}" "bash -s -- check $mode" < "$repo/boot/logout.sh"
             done
         fi
-        if [[ ${EXPERIMENT:-} == clients ]]; then
+        if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready ]]; then
             tar -C "$repo" -cf - runner | "${remote[@]}" 'tar -xf -'
-            "${remote[@]}" "bash -s -- $profile" < "$repo/boot/client.sh"
+            "${remote[@]}" "bash -s -- $profile $EXPERIMENT" < "$repo/boot/client.sh"
             "${remote[@]}" 'cat sessions.jsonl' > "$reports/$profile.jsonl"
         fi
         "${remote[@]}" 'sync'

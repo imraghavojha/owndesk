@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready]
         default: server
         required: true
       verification:
@@ -416,7 +416,7 @@ jobs:
           retention-days: 14
 
   boot:
-    if: inputs.suite == 'boot' || inputs.suite == 'core' || inputs.suite == 'compact' || inputs.suite == 'clients' || inputs.suite == 'logout'
+    if: contains(fromJSON('["boot","core","compact","clients","logout","ready"]'), inputs.suite)
     strategy:
       fail-fast: false
       matrix:
@@ -440,26 +440,30 @@ jobs:
           path: reference
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'core' || inputs.suite == 'compact' || inputs.suite == 'clients' || inputs.suite == 'logout'
+        if: inputs.suite != 'boot'
         with:
-          ref: 4b88d5013e33ddd22c6cd20a9a60ed62de327e29
+          ref: ${{ inputs.suite == 'ready' && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the two-tool profile
-        if: inputs.suite == 'core' || inputs.suite == 'compact' || inputs.suite == 'clients' || inputs.suite == 'logout'
+        if: inputs.suite != 'boot'
         run: |
           focused/tools/cloud-init.sh > boot/owndesk.yaml
-          echo '4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117  boot/owndesk.yaml' | sha256sum -c -
+          expected=4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117
+          if [[ "${{ inputs.suite }}" == ready ]]; then
+            expected=c21e14a32fb348dfb803e1f6eb84e3c25ce7fb4cb4f7795fbed5ece69e6911a7
+          fi
+          echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
       - uses: actions/checkout@v6
-        if: inputs.suite == 'clients'
+        if: inputs.suite == 'clients' || inputs.suite == 'ready'
         with:
           ref: 63cef9275bf9ec85d11df922ff8bb621abb73b96
           path: benchmark
           persist-credentials: false
           sparse-checkout: bench/agents
       - name: Prepare the Codex guest trial
-        if: inputs.suite == 'clients'
+        if: inputs.suite == 'clients' || inputs.suite == 'ready'
         run: |
           mkdir runner
           cp boot/client.py benchmark/bench/agents/{workloads,replay}.py reference/stick/root/usr/local/lib/t3os/agent-shell.sh runner/
@@ -477,7 +481,7 @@ jobs:
             qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios acl
           test -c /dev/kvm
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi
-          if [[ $EXPERIMENT == clients || $EXPERIMENT == logout ]]; then
+          if [[ $EXPERIMENT == clients || $EXPERIMENT == logout || $EXPERIMENT == ready ]]; then
             bash boot/boot.sh "$SERIES" minimal
           elif [[ $EXPERIMENT == compact ]]; then
             bash boot/boot.sh "$SERIES" standard
