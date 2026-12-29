@@ -4,7 +4,28 @@
 
 <h1 align="center">owndesk</h1>
 
-<p align="center">A Linux workspace for AI agents. Run checks in a shell and start a private desktop when you need one.</p>
+<p align="center">Prepare one Linux project. Run multiple agents with their own changes and reuse the work between sessions.</p>
+
+## Run agents from one prepared repo
+
+Set up dependencies and build once in a dedicated Git clone. Give each agent its own writable view of that clone. The project keeps the same absolute path inside each view, so installed packages and build caches can keep working. Only writes use additional workspace disk. There is no OwnDesk service to start.
+
+Use Linux with a recent Bubblewrap (tested with 0.11.1), OverlayFS, Git and `flock`. Ubuntu 26.04 supplies them. From the OwnDesk checkout, put the tools on your path, then switch to the prepared repository.
+
+```sh
+export PATH="$PWD/bin:$PATH"
+cd ~/projects/prepared
+owndesk ../fix codex
+```
+
+In another terminal at the same repo, use a different work directory, for example `owndesk ../review claude`. You can also run Bash or a single command. Once an agent exits, open its changes again with the same directory. Stage the edits and new files you want to keep. Compare against the original commit to see staged and committed work together.
+
+```sh
+owndesk ../fix git status --short
+owndesk ../fix git diff --cached --binary "$(git rev-parse HEAD)"
+```
+
+**Keep the prepared clone unchanged** while any workspace depends on it. Use this for trusted projects and agents. Files outside the project, network access and credentials are shared. [Review and transfer the work](docs/agents.md#work-from-a-prepared-clone) before discarding its directory. If you have an active checkout or an older system, use [Git worktrees](docs/agents.md#parallel-worktrees) and the shell tools below.
 
 ## Run independent checks
 
@@ -35,21 +56,7 @@ export PATH="$PWD/owndesk/bin:$PATH"
 agent-capacity
 ```
 
-The archive contains `agent-capacity`, `agent-check`, `owndesk-job`, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
-
-## Build on the full T3 OS installer
-
-For a dedicated PC, use the [T3 OS 0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8) with OwnDesk’s three shell tools. From the OwnDesk checkout, choose a new directory outside the project.
-
-```sh
-tools/t3os.sh ~/t3os
-```
-
-This downloads the pinned release, verifies its SHA-256 and prepares a local installer tree. It adds the tools to `/usr/local/bin` in the image and appends the shell guide to the instructions that T3 OS gives Codex and Claude. The upstream installer handles storage, agents, development tools, networking and the T3 OS desktop. The separate OwnDesk desktop below stays optional.
-
-**Use a spare machine.** The script only prepares files. The T3 OS installer can erase a disk and grants the agent account passwordless sudo. Review [T3 OS security](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/security.md) and keep the built image private because it contains host keys.
-
-Follow the [setup guide](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/setup-by-hand.md) in `~/t3os`. In step 1, install the prerequisites, skip the download and extraction, then run `cd ~/t3os` and check your SSH key. Set `T3OS_INSTALL_PING=0` in the build settings to turn off the upstream installation ping.
+The archive contains `agent-capacity`, `agent-check`, `owndesk`, `owndesk-job`, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
 
 ## Start a coding VM
 
@@ -57,7 +64,7 @@ Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://c
 
 For repeated launches on QEMU, [prepare the packages once](docs/agents.md#prepare-a-base-for-repeated-vm-launches) and give each worker a private disk.
 
-First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service.
+First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service. The [T3 OS installer option](docs/agents.md#build-on-the-full-t3-os-installer) is available separately.
 
 The VM uses [T3 OS’s file limits](https://github.com/imraghavojha/owndesk/blob/0a44ffcd6940ff9bd0b4587be8efce660258e34b/boot/parity.md#file-watching-in-parallel-worktrees). Each user gets 524,288 file watches and 1,024 inotify instances. New user logins and systemd user services get open-file limits of 65,536 soft and 1,048,576 hard. This let 12 simultaneous T3 Code worktrees watch edits on both Ubuntu releases. Three worked with the original limits.
 

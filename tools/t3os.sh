@@ -21,7 +21,7 @@ fi
 tar -xzf t3os.tar.gz --strip-components=1
 rm t3os.tar.gz
 
-install -m 755 "$src"/bin/{agent-capacity,agent-check,owndesk-job} stick/root/usr/local/bin/
+install -m 755 "$src"/bin/{agent-capacity,agent-check,owndesk,owndesk-job} stick/root/usr/local/bin/
 mkdir -p stick/root/usr/local/share/owndesk
 install -m 644 "$src/LICENSE" stick/root/usr/local/share/owndesk/LICENSE
 {
