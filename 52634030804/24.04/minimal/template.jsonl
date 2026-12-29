@@ -1,0 +1,5 @@
+{"build_ms":42895,"convert_ms":8145,"stock_bytes":244645888,"ready_bytes":625655808}
+{"arm":"stock-1","ready_ms":30435,"verified_ms":36074,"package_hash":"eb53d4ec89efbe45d5b79e6bc86a4eb46961f6d2d5d9204089be9c6fc71f8bce","used_bytes":1125277696,"packages":385,"overlay_bytes":817270784}
+{"arm":"ready-2","ready_ms":12636,"verified_ms":18658,"package_hash":"eb53d4ec89efbe45d5b79e6bc86a4eb46961f6d2d5d9204089be9c6fc71f8bce","used_bytes":1110573056,"packages":385,"overlay_bytes":185147392}
+{"arm":"ready-3","ready_ms":12465,"verified_ms":18628,"package_hash":"eb53d4ec89efbe45d5b79e6bc86a4eb46961f6d2d5d9204089be9c6fc71f8bce","used_bytes":1110573056,"packages":385,"overlay_bytes":184950784}
+{"arm":"stock-4","ready_ms":36051,"verified_ms":41684,"package_hash":"eb53d4ec89efbe45d5b79e6bc86a4eb46961f6d2d5d9204089be9c6fc71f8bce","used_bytes":1130565632,"packages":385,"overlay_bytes":823095296}

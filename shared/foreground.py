@@ -47,14 +47,20 @@ def service(tree,cmd,setting):
     name = "build"+tree.name
     def job(verb,*args):
         return sp.check_output([runner,verb,name,*args],stdin=sp.DEVNULL,cwd=tree,timeout=160)
-    job("start","--","bash","-ec",'cat /proc/self/cgroup > group; cat "/sys/fs/cgroup$(cut -d: -f3 group)/cpu.weight" > weight; exec "$@"',"--",*cmd)
+    # The background slice has a weight of its own. Its individual children
+    # need not have the CPU controller enabled.
+    prop="../cpu.weight" if background else "cpu.weight"
+    job("start","--","bash","-ec",'cat /proc/self/cgroup > group; cat "/sys/fs/cgroup$(cut -d: -f3 group)/$0" > weight; exec "$@"',prop,*cmd)
     try:
-        result=job("status","--wait","145")
+        try:
+            result=job("status","--wait","145")
+        except sp.CalledProcessError as exc:
+            print(exc.output,job("logs")[-500:],file=sys.stderr)
+            raise
         assert b"Result=success" in result and b"ExecMainStatus=0" in result
         unit=(app.parent/"background.slice" if background else app)/("owndesk-job-"+name+".service")
         assert (tree/"group").read_text().strip()=="0::/"+str(unit.relative_to("/sys/fs/cgroup"))
-        assert int((tree/"weight").read_text())==(weight if equal else 100)
-        if background:assert int((unit.parent/"cpu.weight").read_text())==30
+        assert int((tree/"weight").read_text())==(30 if background else weight if equal else 100)
         return job("logs")
     finally:
         job("clean")

@@ -53,6 +53,13 @@ def measure(image,c,patch,variant):
     if patch:
         assert "\nEND_OF_SOLUTION" not in patch
         prelude+="git apply --whitespace=nowarn - <<'END_OF_SOLUTION' || exit 80\n"+patch+"\nEND_OF_SOLUTION\n"
+    # In this release of Multilingual, one Cucumber scenario is in the
+    # solution diff instead of test_patch. Without it line 70 runs another test.
+    if name=="jekyll__jekyll-8771" and variant!="gold":
+        scenario=c["patch"].split("\ndiff --git ",1)[0]+"\n"
+        assert scenario.startswith("diff --git a/features/incremental_rebuild.feature ")
+        assert "+  Scenario: Rebuild when a data file is changed" in scenario
+        prelude+="git apply - <<'END_OF_FEATURE' || exit 82\n"+scenario+"END_OF_FEATURE\n"
     if name=="google__gson-1093":
         prelude+='mkdir -p "$HOME/.m2/repository/org/apache/maven/surefire" && cp -r /provider/. "$HOME/.m2/repository/org/apache/maven/surefire/" || exit 83\n'
     body=prelude+script(c)+"\n"
