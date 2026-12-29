@@ -11,27 +11,30 @@ These development runs compare the Openbox profile of OwnDesk with the [T3 OS 0.
 | [52447995214](52447995214) | [ed711e7](https://github.com/imraghavojha/owndesk/commit/ed711e77c414bc04bdb52f294c6a62980154184f) | 168 / 144 | 144 | 0.862 | 0.991 | 1.085 | 0.930 | Keep the smaller install. Drop early Playwright import due to idle cost. |
 | [52453149018](52453149018) | [5c5d06c](https://github.com/imraghavojha/owndesk/commit/5c5d06c6db397c92c16bc8dc000547ddcfd57e22) | 168 / 141 | 141 | 0.914 | 0.988 | 1.114 | 0.878 | Scroll and drop passed. Reconnect and browser startup still need work. |
 | [52456468124](52456468124) | [aa0061f](https://github.com/imraghavojha/owndesk/commit/aa0061ff8fb783ea03965cc2fc25efcc40d38d8a) | 165 / 153 | 150 | 0.885 | 0.972 | 1.093 | 0.868 | Two CSV downloads and one copy missed at width four |
+| [52460425441](52460425441) | [f446d6a](https://github.com/imraghavojha/owndesk/commit/f446d6a35e34c2e31350c734593ac02a94edccc5) | 168 / 139 | 139 | 0.864 | 0.980 | 1.066 | 0.865 | All six edits verified on four hosts. Browser start and resume still behind. |
 
 Each system attempts 168 primary jobs per run. The table shows the median of per-host median ratios, OwnDesk divided by T3 OS. Smaller is better. Time compares the same correct jobs. The other ratios use complete successful batches with both measurements. PSS is whole-user proportional memory, sampled on a subset of batches. The trials use different hosts and inputs across rows. Compare systems within a row. The table alone cannot establish the effect of an individual change.
 
 The target is at most 0.80 for time, CPU and errors on every workload and width, including cleanup where measured. It also requires lower measured PSS and fewer installed component bytes on every host. Zero observed errors on both sides is a tie. No run has met the target. The first two runs lack component measurements. All scores were replayed with the stronger CPU and installation checks from aa8133c. Original runner records are unchanged. The per-run score includes counts, timing ratios and correct jobs per hour. Failed attempts consume time in throughput calculations. Runs from 52441260254 onward add continuous orders, screenshot clicks and reconnects.
 
-OwnDesk uses 1280×800 and T3 OS uses 1440×900. The extra tools probe uses Playwright on OwnDesk and keyboard input on T3 OS. In run 52443813142 the private release footprint was 197,344,357 bytes for OwnDesk including a Python environment and Node, and 338,413 bytes for T3 OS desktop files. In 52447995214 all four hosts had a suitable system Node and the OwnDesk release measured 46,839,614 bytes. In 52453149018 all four hosted releases used system Node 22.23.5 and measured 42,294,095 bytes after stripping native debug symbols. Shared system packages and Chrome are excluded. The [method](https://github.com/imraghavojha/owndesk/tree/aa8133c701bc771a0e4e0f988012686b4dc214e8/bench/cloud-paired) describes the workloads and limits.
+OwnDesk uses 1280×800 and T3 OS uses 1440×900. The extra tools probe uses Playwright on OwnDesk and keyboard input on T3 OS. In run 52443813142 the private release footprint was 197,344,357 bytes for OwnDesk including a Python environment and Node, and 338,413 bytes for T3 OS desktop files. In 52447995214 all four hosts had a suitable system Node and the OwnDesk release measured 46,839,614 bytes. In 52453149018 all four hosted releases used system Node 22.23.5 and measured 42,294,095 bytes after stripping native debug symbols. Shared system packages and Chrome are excluded. The [method](https://github.com/imraghavojha/owndesk/tree/f446d6a35e34c2e31350c734593ac02a94edccc5/bench/cloud-paired) describes the workloads and limits.
 
 In 52453149018 the new scroll-and-drop workflow passed on both systems on all four hosts. Its total time ratio was 0.721, with 0.181 for scrolling and 0.600 for dragging through delivery. The screenshot clicks workflow took 0.637 overall but 1.185 to reconnect. Five orders took 0.826 overall and 0.697 for repeats on the three hosts where both completed the workflow. T3 OS missed the first field of the fourth order on seed 29601. Each system attempted four admission tests. OwnDesk passed all four, and T3 OS missed editor focus on seed 29604. The accuracy counts in the table cover the six-task mix only.
 
 In 52456468124 both systems passed admission and all scroll, drop and screenshot-click trials. The private release measured 42,295,467 bytes. The three missed primary jobs all occurred in Chrome with four active desktops. Both form submissions contained exactly the requested data, and neither issued the download request. A separate continuous order sequence missed a download on OwnDesk. Three T3 OS continuous order sequences failed.
 
+In 52460425441 OwnDesk finished all four continuous workflows on each host and all admission checks. T3 OS missed editor focus in one six-save run and one admission check. On the three hosts where both systems completed all six saves, the elapsed ratio was 0.260 and the repeat-edit ratio was 0.103. The screenshot-click workflow took 0.634 times as long, but resuming the same session took 1.245 times as long. The private release measured 42,295,981 bytes. All four jobs reported failures in the T3 OS arm. The archive includes every attempt.
+
 ## Replay a run
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
 
-From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/aa8133c701bc771a0e4e0f988012686b4dc214e8/bench/cloud-paired/score.py) at `aa8133c`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
+From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/f446d6a35e34c2e31350c734593ac02a94edccc5/bench/cloud-paired/score.py) at `f446d6a`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
 
 ```sh
 git fetch origin evidence/t3os-v0.0.8
 archive=$(mktemp -d)
 git archive FETCH_HEAD | tar -x -C "$archive"
 (cd "$archive" && sha256sum --quiet -c SHA256SUMS)
-python3 -B bench/cloud-paired/score.py "$archive/52456468124" --require 0.8
+python3 -B bench/cloud-paired/score.py "$archive/52460425441" --require 0.8
 ```
