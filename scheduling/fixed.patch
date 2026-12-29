@@ -48,23 +48,26 @@
 +    for (let turn = 0; turn < perThread; turn++) {
        const marker = `bench-run-${firstMarker + sequence++}`;
        const messageId = `bench-message-${marker}`;
-@@ -1552,4 +1560,9 @@
+@@ -1552,4 +1560,12 @@
          });
        }
 +      const check = expected.get(marker);
-+      if (!check || readFileSync(check.file, "utf8") !== check.text) {
-+        return yield* new MetricsError({ message: `turn ${marker} failed the file check` });
++      if (!check) return yield* new MetricsError({ message: `no write request for ${marker}` });
++      const actual = readFileSync(check.file, "utf8");
++      if (actual !== check.text) {
++        const i = Array.from(actual).findIndex((c, i) => c !== check.text[i]);
++        return yield* new MetricsError({ message: `turn ${marker} differs at ${i} expectedLength ${check.text.length} actualLength ${actual.length} expectedChar ${check.text.charCodeAt(i)} actualChar ${actual.charCodeAt(i)}` });
 +      }
 +      expected.delete(marker);
        turns.push({
          endedAt,
-@@ -1560,4 +1573,5 @@
+@@ -1560,4 +1576,5 @@
      }
    });
 +  const from = yield* nowMs;
    const workers = yield* Effect.forEach(threadIds, (threadId) => Effect.forkScoped(work(threadId)));
    // A failed turn ends the window at once instead of thinning it.
-@@ -1568,16 +1582,11 @@
+@@ -1568,16 +1585,11 @@
    return yield* Effect.raceFirst(
      Effect.gen(function* () {
 -      yield* Effect.sleep(Duration.seconds(timing.warmupSeconds));

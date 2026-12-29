@@ -1,12 +1,33 @@
 # Booting a coding VM
 
-The [OwnDesk profile](https://github.com/imraghavojha/owndesk/blob/63cef9275bf9ec85d11df922ff8bb621abb73b96/tools/cloud-init.sh) generated this [cloud-init file](owndesk.yaml). It is **12,402 bytes of user data**. It requires a fresh Ubuntu cloud image, a source of SSH access and access to distro package mirrors. It provides common shell, Git, Python, C and C++ tools. Supply the agent client and project-specific runtimes separately.
+The [earlier three-tool profile](https://github.com/imraghavojha/owndesk/blob/63cef9275bf9ec85d11df922ff8bb621abb73b96/tools/cloud-init.sh) generated this [cloud-init file](owndesk.yaml). It is **12,402 bytes of user data**. It requires a fresh Ubuntu cloud image, a source of SSH access and access to distro package mirrors. It provides common shell, Git, Python, C and C++ tools. Supply the agent client and project-specific runtimes separately.
 
 We tested on disposable hosted Linux workers. [The boot script](boot.sh) verifies the signed Ubuntu checksum manifest with the Ubuntu cloud image keyring. Each profile starts with a fresh qcow2 overlay, two virtual CPUs, 3 GiB of memory, 15 GiB of virtual disk and no display. The harness supplies a temporary public key. It waits for login and cloud-init completion, checks the hashes of the five files installed by OwnDesk and validates the profile schema.
 
-[The guest checks](verify.sh) run as the ordinary login user. For both coding profiles they set up a venv, read Git status, search source, compile [zlib](https://github.com/madler/zlib/tree/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf), run upstream static, shared and 64-bit tests, check a compression round trip byte for byte and run a SQLite query. The OwnDesk checks also cover capacity, two parallel checks, a deliberate failed check, an MCP shell request and two stateful Python calls. No inference, credentials for a model or application-specific optimizations are involved.
+[The guest checks](verify.sh) run as the ordinary login user. For both coding profiles they set up a venv, read Git status, search source, compile [zlib](https://github.com/madler/zlib/tree/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf), run upstream static, shared and 64-bit tests, check a compression round trip byte for byte and run a SQLite query. The original OwnDesk checks also cover capacity, two parallel checks, a deliberate failed check, an MCP shell request and two stateful Python calls. No inference, credentials for a model or application-specific optimizations are involved.
 
-## Ubuntu 26.04
+## Focused two-tool profile
+
+[The focused branch](https://github.com/imraghavojha/owndesk/tree/4b88d5013e33ddd22c6cd20a9a60ed62de327e29) keeps capacity reporting and concurrent checks. It omits the experimental MCP server. Its [CI artifact](https://github.com/imraghavojha/owndesk/actions/runs/52578107425) contains the following verified files.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| owndesk-headless.tar.gz | 2,945 | `72414f5d594d1d256c6248319ecb6f7a692968782e4a7d9de877ebca0d687674` |
+| owndesk-headless.yaml | 6,649 | `4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117` |
+
+[Run 52578254141](https://github.com/imraghavojha/owndesk/actions/runs/52578254141) generated the same cloud-init bytes from that commit. Both versions of Ubuntu passed the coding checks, automatic concurrency selection, a deliberate failure and a 50% CPU user scope. The table uses decimal GB. The base package row installs T3 OS v0.0.8's base list in the same guest image. A full T3 OS install includes more components. Each configuration booted once.
+
+| Guest | Installed packages | Root GB | Configure, build and test s |
+| --- | ---: | ---: | ---: |
+| [24.04 base](../52578254141/24.04/base.txt) | 664 | 1.967 | — |
+| [24.04 OwnDesk](../52578254141/24.04/own.txt) | 719 | 2.298 | 3.51 |
+| [26.04 base](../52578254141/26.04/base.txt) | 674 | 2.263 | — |
+| [26.04 OwnDesk](../52578254141/26.04/own.txt) | 721 | 2.602 | 2.56 |
+| [26.04 T3 OS base packages](../52578254141/26.04/t3base.txt) | 998 | 4.009 | 2.58 |
+
+Root usage was 35.1% lower with the narrower profile on 26.04. The build times were effectively tied. Tools such as Go, Git LFS, ffmpeg and the GitHub CLI need separate provisioning in the smaller profile. Select `core` to generate and test these bytes from source. Select `boot` for the earlier three-tool profile.
+
+## Earlier Ubuntu 26.04 comparison
 
 [Run 52572796104](https://github.com/imraghavojha/owndesk/actions/runs/52572796104) used the [same base image and worker](../52572796104/26.04/host.txt) for all three guests. The same source checkout was transferred before measuring space in each. Root disk includes the OS, filesystem overhead, packages, logs and the checkout. Package size is the sum of installed sizes in the Debian package database. Memory available is one reading of the guest's MemAvailable, taken after boot. Timing includes only configure, build and upstream tests in that column. Each guest ran once.
 
