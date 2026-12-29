@@ -35,7 +35,9 @@ async def trial(lab, session, color, output, competing, row):
     row["probe_ms"] = round((batch - start)*1000, 3)
     success = False
     try:
-        success = await lab.ask(session, code) == "ack"
+        # Chrome opening over the editor adds a window notice after the pixel check.
+        reply = await lab.ask(session, code)
+        success = reply.partition("\n")[0] == "ack"
     except AssertionError:
         pass
     row.update(cold_ms=elapsed(start), acknowledged=success)
