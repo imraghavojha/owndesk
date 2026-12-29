@@ -109,6 +109,9 @@ def main():
     import Xlib.support.unix_connect
     # Display imports these the first time each worker connects.
     from Xlib.ext import composite, randr, record, shape, xinerama, xtest
+    # Share the modules only. Each worker opens its own display and driver.
+    from PIL import ImageGrab, PngImagePlugin
+    import playwright.sync_api
     import subprocess
     import tempfile
     import threading
