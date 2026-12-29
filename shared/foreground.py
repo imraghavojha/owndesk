@@ -7,8 +7,9 @@ import trial
 
 here=Path(__file__).resolve().parents[1]
 hook=here/"t3os/stick/root/usr/local/lib/t3os/agent-shell.sh"
-services = os.environ.get("SUITE") == "services"
-policies=["stock","equal" if services else "nice","affinity","both"]
+period = os.environ.get("SUITE") == "period"
+services = period or os.environ.get("SUITE") == "services"
+policies=["stock", "short" if period else "equal" if services else "nice", "affinity", "both"]
 if services and sys.argv[1]!="plan":
     assert "app-t3code-agents.slice" in trial.scope.parts
     app = next(p for p in trial.scope.parents if p.name=="app.slice")
@@ -57,6 +58,9 @@ def make(tree,prefix,jobs,start,equal):
 def run(root,quota,mode,t):
     jobs=int(sp.check_output([here/"focused/bin/agent-capacity","jobs"]))
     assert quota==jobs and mode in policies
+    if period:
+        interval = 20000 if mode in ("short","both") else 100000
+        assert (app/"cpu.max").read_text().split() == [str(quota*interval),str(interval)]
     available=sorted(os.sched_getaffinity(0))
     assert len(available)>=jobs
     prefix=[]
@@ -71,7 +75,7 @@ def run(root,quota,mode,t):
     with ThreadPoolExecutor(2) as pool:
         cpu=stat()
         start=time.monotonic()
-        futures=[pool.submit(make,path,prefix,jobs,start,mode in ('equal','both')) for path in dirs]
+        futures=[pool.submit(make,path,prefix,jobs,start,not period and mode in ('equal','both')) for path in dirs]
         details=[]
         for task in (["coding","analysis"] if t%2==0 else ["analysis","coding"]):
             home=root/task
@@ -90,7 +94,7 @@ def run(root,quota,mode,t):
         elapsed=time.monotonic()-start
         after=stat()
     assert builds[0]["sha256"]==builds[1]["sha256"]
-    print(json.dumps(dict(trial=t,quota=quota,mode=mode,available=len(available),foreground_s=round(foreground,4),
+    print(json.dumps(dict(trial=t,quota=quota,mode=mode,period_us=interval if period else None,available=len(available),foreground_s=round(foreground,4),
           wall_s=round(elapsed,4),cpu_s=(after["usage_usec"]-cpu["usage_usec"])/1e6,
           throttled=after["nr_throttled"]-cpu["nr_throttled"],builds=builds,sessions=details)),flush=True)
 
