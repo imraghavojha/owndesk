@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import median
 
 from compare import ALL, ARMS, PRIMARY, check_download, check_site, load, read
-from site_fixture import Ticket
+from site_fixture import Ticket, digest
 
 
 def paired(left, right):
@@ -21,7 +21,8 @@ def paired(left, right):
 
 def meets(result, target):
     a, b = (result[arm] for arm in ARMS)
-    times = {"orders": ("elapsed", "repeat"), "drag": ("elapsed", "scroll", "drop"),
+    times = {"orders": ("elapsed", "repeat"), "edits": ("elapsed", "repeat"),
+             "drag": ("elapsed", "scroll", "drop"),
              "clicks": ("elapsed", "resume", "click", "frame")}.get(result.get("task"), ("elapsed", "through_stop"))
     # Zero observed errors on both sides is parity. Never divide by zero.
     return (not a["stop_errors"] and not b["stop_errors"] and a["errors"] <= target * b["errors"]
@@ -91,6 +92,15 @@ def live_times(row):
         assert sum(t["ms"] for t in trials) <= row["ms"]
         return dict(elapsed=[row["ms"]], repeat=[t["ms"] for t in trials[1:]])
     ops = [c["op"].split(".")[-1] for c in calls]
+    if row["task"] == "edits":
+        drafts = Ticket(row["seed"], "drafts", 1, 0).drafts()
+        times = row["edits"]
+        assert len(times) == len(drafts) and min(times) > 0 and sum(times) <= row["ms"]
+        assert ops.count("revise") >= len(drafts)
+        for i, text in enumerate(drafts):
+            proof = row["files"][str(i)]
+            assert digest(text.encode()) == proof["expected"] == proof["observed"]
+        return dict(elapsed=[row["ms"]], repeat=times[1:])
     if row["task"] == "drag":
         item = Ticket(row["seed"], "drag", 1, 0).item
         assert row["hits"] == ["inbox"] and ops.count("drag") == ops.count("wheel") == 1
@@ -116,6 +126,8 @@ def live_report(root):
     if not plan.get("live"):
         return
     tasks = ["orders", "drag", "clicks"] if plan.get("gestures") else ["orders", "clicks"]
+    if plan.get("edits"):
+        tasks.insert(1, "edits")
     for task in tasks:
         result = dict(task=task, width=1, hosts=len(plan["seeds"]))
         samples = []

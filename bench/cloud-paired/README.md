@@ -20,6 +20,7 @@ The admission probe verifies three editors under a two-slot OwnDesk limit. T3 OS
 Plans with `live` run continuous workflows after fresh jobs. Live timing excludes teardown because keyed T3 OS screens are retained. The VM retires the disposable account after the test. Failures are counted per whole workflow.
 
 - `orders` completes five orders in one browser profile and reports repeat order time separately.
+- `edits` replaces and saves a Mousepad note six times, including an email address, a price and XML. Each save must match the expected bytes on disk. A single final newline is allowed. Repeat times exclude the first edit.
 - Plans with `gestures` also run `drag`. The client finds a scrollable list in a screenshot, scrolls three wheel steps, then locates and drags the revealed item to a changing target. The page checks trusted input, focus and exactly one drop of the right item. Total time, scroll to the bottom and drag through acknowledgement are scored separately.
 - `clicks` finds six changing targets from MCP screenshots, clicks them through the desktop, and reconnects by thread ID after the third click. It verifies the same X window, a single page load, and six trusted, focused clicks in order. Its gate covers total time, finding a target, clicking through acknowledgement, and reconnect.
 

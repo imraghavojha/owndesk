@@ -35,6 +35,11 @@ class Ticket:
         self.untrusted = 0
         self.lock = threading.Lock()
 
+    def drafts(self):
+        return (f"Dispatch {self.tag} / Desk QA", f"Orders+{self.qty}@example.org",
+                f"Parts & Repair: ${self.qty}.95 (paid)", f"ETA 12:15 - call (555) 010-{self.item[-4:]}",
+                f'<Order ref="{self.item}" units="{self.qty}"/>', f"Notes: A < B, C > D. Route #{self.tag}")
+
     def grade(self):
         with self.lock:
             return dict(ready=sorted(self.ready), hits=list(self.hits), posts=list(self.posts),

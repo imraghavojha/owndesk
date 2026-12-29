@@ -12,7 +12,7 @@ from metrics import counters, limits, milliseconds, now, require, snapshot, spen
 from run import reason
 from schedule import PLAN
 from site_fixture import Site, Ticket
-from tasks import work
+from tasks import file_grade, work
 
 
 def orders(desk, site, row):
@@ -27,6 +27,21 @@ def orders(desk, site, row):
             work(desk, ticket, trial, site, start)
         finally:
             trial.update(ms=milliseconds(start), site=ticket.grade())
+
+
+def edits(desk, site, row):
+    # Verify every replacement on disk before overwriting it.
+    ticket = Ticket(row["seed"], "drafts", 1, 0)
+    path = Path.home() / f"{ticket.tag}-note.txt"
+    path.touch(exist_ok=False)
+    row["edits"] = []
+    desk.launch(path)
+    for i, text in enumerate(ticket.drafts()):
+        start = now()
+        desk.focus(path.name)
+        desk.keys("ctrl+a", (text,), "ctrl+s", stage="revise")
+        file_grade(row, str(i), path, text)
+        row["edits"].append(milliseconds(start))
 
 
 def targets(seed):
@@ -205,7 +220,9 @@ if __name__ == "__main__":
     limits(arm)
     with Site() as site:
         try:
-            tasks = (orders, drag, clicks) if PLAN.get("gestures") else (orders, clicks)
+            tasks = [orders, drag, clicks] if PLAN.get("gestures") else [orders, clicks]
+            if PLAN.get("edits"):
+                tasks.insert(1, edits)
             passed = [exercise(arm, int(seed), task, site) for task in tasks]
         finally:
             site.shutdown()

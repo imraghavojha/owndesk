@@ -128,6 +128,18 @@ class Replay(unittest.TestCase):
         with self.assertRaises(AssertionError):
             score.live_times(row)
 
+    def test_every_edit_must_reach_disk(self):
+        drafts = score.Ticket(19, "drafts", 1, 0).drafts()
+        row = dict(task="edits", seed=19, ms=100, cpu=dict(usage_usec=10), files={},
+                   edits=[5] * len(drafts), calls=[dict(op="python.revise", ms=1)] * len(drafts))
+        for i, text in enumerate(drafts):
+            digest = score.digest(text.encode())
+            row["files"][str(i)] = dict(expected=digest, observed=digest)
+        self.assertEqual(score.live_times(row)["repeat"], row["edits"][1:])
+        row["files"]["1"] = row["files"]["0"]
+        with self.assertRaises(AssertionError):
+            score.live_times(row)
+
     def test_drag_needs_one_trusted_drop_of_the_right_card(self):
         card = [score.Ticket(19, "drag", 1, 0).item, True, True, True]
         row = dict(task="drag", seed=19, ms=200, scroll_ms=25, drop_ms=80, hits=["inbox"],
