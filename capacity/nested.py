@@ -27,9 +27,20 @@ def fit(i, dest):
     np.save(dest, probs)
 
 
+def solve(i, dest):
+    import numpy as np
+    rng = np.random.default_rng(8+i)
+    a = rng.standard_normal((2200,2200))
+    a += 170*np.identity(len(a))
+    true = rng.standard_normal((len(a),16))
+    x = np.linalg.solve(a, a@true)
+    np.testing.assert_allclose(x,true,atol=1e-10,rtol=1e-10)
+    np.save(dest,x)
+
+
 def prepare(kind, i, path):
-    if kind == "fit":
-        return f"python -B ../capacity/nested.py fit {i} {path}.npy"
+    if kind in ("fit","solve"):
+        return f"python -B ../capacity/nested.py {kind} {i} {path}.npy"
     if kind == "image":
         # The two example photographs distributed with scikit-learn.
         prog = shutil.which("magick") or shutil.which("convert")
@@ -55,12 +66,14 @@ def stats():
 
 def measure(kind, quota, variant, trial):
     cases = dict(model=["fit"]*4, images=["image"]*4, code=["build"]*4,
-                 mixed=["fit","build","image","search"], uneven=["build"]+["search"]*3)
+                 mixed=["fit","build","image","search"], uneven=["build"]+["search"]*3, systems=["solve"]*4, solo=["solve"]+["search"]*3)
     jobs = int(subprocess.check_output([tools/"agent-capacity", "jobs"]))
     assert jobs == int(quota)//100
     env = dict(PATH=str(root/"env/bin")+":/usr/bin:/bin", HOME=str(work), LANG="C.UTF-8")
     if variant == "single":
         env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+    if variant == "blas":
+        env.update(OPENBLAS_NUM_THREADS="1")
     checks = []
     for i, task in enumerate(cases[kind]):
         path = f"out{i}"
@@ -77,7 +90,7 @@ def measure(kind, quota, variant, trial):
     assert result.returncode==0 and sorted(result.stdout.splitlines())==[f"PASS {i+1}" for i in range(4)], (result.stdout,result.stderr)
     verified = []
     for i,task in enumerate(cases[kind]):
-        path = work/(f"out{i}"+(".npy" if task=="fit" else ""))
+        path = work/(f"out{i}"+(".npy" if task in ("fit","solve") else ""))
         ref = work/f"ref-{task}-{i}"
         data = path.read_bytes()
         assert len(data)>5000
@@ -85,11 +98,12 @@ def measure(kind, quota, variant, trial):
             assert len(data)==1800*1200*3
         if not ref.exists():
             shutil.copyfile(path,ref)
-        if task=="fit":
+        if task in ("fit","solve"):
             import numpy as np
             x,y = np.load(ref),np.load(path)
             np.testing.assert_allclose(x,y,atol=1e-7,rtol=1e-6)
-            np.testing.assert_array_equal(x.argmax(axis=1),y.argmax(axis=1))
+            if task=="fit":
+                np.testing.assert_array_equal(x.argmax(axis=1),y.argmax(axis=1))
         else:
             assert data==ref.read_bytes()
         verified.append(dict(task=task,sha256=hashlib.sha256(data).hexdigest()))
@@ -100,11 +114,16 @@ def measure(kind, quota, variant, trial):
 
 if sys.argv[1]=="fit":
     fit(int(sys.argv[2]), sys.argv[3])
-elif sys.argv[1]=="plan":
+elif sys.argv[1]=="solve":
+    solve(int(sys.argv[2]), sys.argv[3])
+elif sys.argv[1] in ("plan","blas"):
+    second=sys.argv[1]=="blas"
+    tasks=["mixed","model","systems","solo"] if second else ["model","images","code","mixed","uneven"]
+    option="blas" if second else "single"
     for i in range(4):
         for q in ([100,200,400] if i%2==0 else [400,200,100]):
-            for j,name in enumerate(["model","images","code","mixed","uneven"]):
-                for v in (["default","single"] if (i+j)%2==0 else ["single","default"]):
+            for j,name in enumerate(tasks):
+                for v in (["default",option] if (i+j)%2==0 else [option,"default"]):
                     print(name,q,v,i)
 else:
     measure(*sys.argv[1:])
