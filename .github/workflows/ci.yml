@@ -1,0 +1,58 @@
+name: Isolated agent experiments
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [server]
+        default: server
+        required: true
+permissions:
+  contents: read
+jobs:
+  server:
+    if: inputs.suite == 'server'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - name: Prepare the upstream reporter
+        shell: bash
+        run: |
+          tools="$RUNNER_TEMP/tooling"
+          mkdir "$tools"
+          npm install --prefix "$tools" --no-save --no-audit --ignore-scripts \
+            "$(jq -r .packageManager package.json)" @anthropic-ai/claude-code-linux-x64@2.1.358
+          ln -s "$tools/node_modules/@anthropic-ai/claude-code-linux-x64/claude" "$tools/node_modules/.bin/claude"
+          export PATH="$tools/node_modules/.bin:$PATH"
+          node --version
+          pnpm --version
+          claude --version
+          pnpm --filter=t3... --filter=@t3tools/scripts... install --frozen-lockfile --ignore-scripts
+      - name: Measure the unmodified server with a local mock model
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/measurements"
+          home="$RUNNER_TEMP/model-home"
+          mkdir "$home" "$out"
+          path="$RUNNER_TEMP/tooling/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            --working-directory="$PWD" -p PrivateNetwork=yes -- \
+            /usr/bin/env -i HOME="$home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
+            node scripts/metrics/server/server-metrics.ts run --quick --no-agent-scope \
+              --only startup,firstWord,pipeline,working --out "$out/server.json"
+          jq '{meta,runs}' "$out/server.json" | head -c 3000 || true
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: server-ubuntu-24.04
+          path: ${{ runner.temp }}/measurements/server.json
+          retention-days: 14
