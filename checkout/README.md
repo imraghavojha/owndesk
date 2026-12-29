@@ -38,3 +38,26 @@ Median seconds per group, including the first clean status. CPU sums over childr
 | [26.04](../52561091972/26.04/host.txt) | [t3code](../52561091972/26.04/t3code.jsonl) | 4 | 6.579 | 7.763 | 7.780 | 17.499 / 19.485 / 18.925 | 1.160× |
 
 With one worktree, automatic workers beat stock Git in all six median paired comparisons. With four simultaneous worktrees, stock Git beat automatic in all six. A single permanent override would slow down one of these cases. Results for a single worktree should not be extrapolated to a burst of parallel launches.
+
+## Worktree storage and snapshots
+
+We created fresh 5 GiB loopback filesystems on one [Ubuntu 26.04 worker](../52566789877/26.04/host.txt). They had the same backing disk and used `noatime`. XFS used reflinks as in [T3 OS](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/why.md). Each filesystem had its own bare Git repository. The [40 batches](../52566789877/26.04/storage.jsonl) checked 100 separate T3 Code worktrees of 41,725 files each. The [driver](storage.py) checked the expected tree hash both in the normal index and from all files using a fresh index, appended a different value to the same file in each tree and checked its contents and staging area independently.
+
+[Run 52566789877](https://github.com/imraghavojha/owndesk/actions/runs/52566789877) used automatic checkout workers. The XFS copy used `cp -a --reflink=always` and the Btrfs copy used a writable subvolume snapshot. Both started from a pristine materialization of the same commit. Both still needed their own worktree registration, index reset and first status. Single-agent trials and bursts of four share the same machine. Each row is the median of four batches. Ready includes first status. Synced adds a filesystem flush. CPU covers only the ready phase. Disk is the change in free blocks across the whole batch, before modifying any files. Cleanup runs after verification.
+
+| Agents | Filesystem | Method | Ready s | CPU s | Added MiB | Synced s | Cleanup s |
+| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | xfs | Git | 3.32 | 6.64 | 600.5 | 5.67 | 1.91 |
+| 1 | xfs | Reflink | 9.64 | 9.08 | 33.5 | 9.70 | 1.86 |
+| 1 | btrfs | Git | 3.84 | 6.66 | 584.7 | 5.18 | 1.89 |
+| 1 | btrfs | Snapshot | 5.54 | 5.50 | 5.4 | 5.55 | 12.88 |
+| 1 | ext4 | Git | 2.86 | 5.77 | 596.1 | 4.70 | 1.25 |
+| 4 | xfs | Git | 14.31 | 27.40 | 2402.1 | 16.71 | 8.01 |
+| 4 | xfs | Reflink | 16.84 | 49.49 | 134.2 | 16.89 | 8.08 |
+| 4 | btrfs | Git | 15.03 | 34.01 | 2343.7 | 17.56 | 9.95 |
+| 4 | btrfs | Snapshot | 9.64 | 30.31 | 21.5 | 9.68 | 14.84 |
+| 4 | ext4 | Git | 8.51 | 23.56 | 2384.4 | 11.54 | 5.25 |
+
+The reusable seed cost another 600.4 MiB and 2.12 s on XFS, or 585.0 MiB and 3.33 s on Btrfs. With that seed, four snapshots occupied about 606.5 MiB, compared with 2,344 MiB for four regular worktrees on Btrfs. An isolated checkout could cost more disk with the seed. Neither method tracked changes to the original project after the seed was created. An actual implementation would have to manage one or more commit-specific seeds.
+
+Btrfs cleanup explicitly waited for pending subvolume deletion, adding visible latency. Git on ext4 had the lowest median ready time here. The worker used nested filesystems, small volumes, cached Git objects and fresh directories. Results can vary with physical storage, metadata layout, checkout worker count and tree size. These experiments do not justify a new volume layout or a snapshot manager.

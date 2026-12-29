@@ -80,3 +80,5 @@ The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded
 ## Repeated installs
 
 [Dependency reuse](dependencies/README.md) measures disk, CPU, installation and upstream TypeScript tests on fresh T3 Code and Vue worktrees. It includes the setup costs and two failed parallel Vue test runs.
+
+[Python test environments](dependencies/README.md#python-test-environments) cover 93,600 offline checks across three filesystems. [Snapshot measurements](checkout/README.md#worktree-storage-and-snapshots) include the up-front storage cost and cleanup time.
