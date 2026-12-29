@@ -3,15 +3,19 @@ set -euo pipefail
 umask 077
 
 cli_path=${BASH_SOURCE[0]}
-# A worker already calls the absolute entry point beside its resolved
-# release. Resolve CLI links, relative paths and links to the bin directory.
-if [[ ${1:-} != _guard || $cli_path != /*/bin/agent-desktop || -L $cli_path || -L ${cli_path%/*} ]]; then
+verb=${1:---help}
+# Workers call _guard by its resolved path. The MCP launcher resolves
+# and pins its own release in Python. Both still need to follow CLI links.
+if [[ ( $verb != _guard && $verb != mcp ) || $cli_path != /*/bin/agent-desktop ||
+      -L $cli_path || -L ${cli_path%/*} ]]; then
     cli_path=$(realpath -- "$cli_path")
+fi
+if [[ $verb == mcp ]]; then
+    exec /usr/bin/python3 -IBS "${cli_path%/*/*}/lib/launch.py" "$@"
 fi
 # shellcheck source=../lib/common.sh
 source "${cli_path%/*/*}/lib/common.sh"
 
-verb=${1:---help}
 # Keep installed sessions, pending callers and long-lived CLI helpers pinned.
 # MCP already holds this lock for all of its internal calls, including _guard.
 if [[ $verb != _guard && $verb != _launch && $verb != _env && -f $lib_dir/../.complete ]]; then
@@ -378,7 +382,7 @@ case $verb in
     network) shift; exec /usr/bin/python3 -IBS "$lib_dir/network.py" "$@" ;;
     smoke) shift; exec /usr/bin/python3 -IBS "$lib_dir/smoke.py" "$@" ;;
     doctor) shift; exec /usr/bin/python3 -IBS "$lib_dir/doctor.py" "$@" ;;
-    scope|mcp|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
+    scope|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
 esac
 shift
