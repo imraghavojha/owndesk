@@ -6,7 +6,8 @@ import sys
 
 NAMES = shutil.ignore_patterns(
     "Singleton*", "DevToolsActivePort", "Cache", "Code Cache", "GPUCache", "DawnCache",
-    "GrShaderCache", "ShaderCache", "Crashpad", "component_crx_cache", "BrowserMetrics*")
+    "DawnGraphiteCache", "DawnWebGPUCache", "GraphiteDawnCache", "GrShaderCache", "ShaderCache",
+    "Crashpad", "component_crx_cache", "BrowserMetrics*")
 # Components Chrome downloaded into the user data directory itself.
 DOWNLOADS = {"optimization_guide_model_store", "WasmTtsEngine", "OnDeviceHeadSuggestModel"}
 

@@ -718,7 +718,8 @@ login=$(bash -c 'source "$1"; login_desktop_token' _ lib/common.sh)
 source_profile=$fixture/data/$login/chrome
 mkdir -p "$source_profile/Default/Network" "$source_profile/Default/Cache/Cache_Data" "$source_profile/GrShaderCache" \
     "$source_profile/optimization_guide_model_store/43" "$source_profile/Default/Extensions/WasmTtsEngine" \
-    "$source_profile/Default/Code Cache/js"
+    "$source_profile/Default/Code Cache/js" "$source_profile/GraphiteDawnCache" \
+    "$source_profile/Default/DawnGraphiteCache" "$source_profile/Default/DawnWebGPUCache"
 echo cookie > "$source_profile/Default/Network/Cookies"
 echo state > "$source_profile/Local State"
 ln -s fixture-host-1 "$source_profile/SingletonLock"
@@ -737,7 +738,7 @@ target=$fixture/data/$seeded/chrome
 [[ $(<"$target/Default/Network/Cookies") == cookie && -f "$target/Local State" ]]
 [[ -d $target/Default/Extensions/WasmTtsEngine ]]
 for name in SingletonLock DevToolsActivePort BrowserMetrics-spare.pma Default/Cache GrShaderCache Default/linked \
-    optimization_guide_model_store \
+    optimization_guide_model_store GraphiteDawnCache Default/DawnGraphiteCache Default/DawnWebGPUCache \
     'Default/Code Cache'; do
     [[ ! -e $target/$name && ! -L $target/$name ]]
 done
