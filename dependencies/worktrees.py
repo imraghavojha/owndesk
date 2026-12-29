@@ -53,7 +53,18 @@ def install(path, mode):
 def verify(path):
     root = path / ROOT
     result = path / "report.json"
-    invoke(root, *COMMAND, "--maxWorkers=1", "--reporter=json", "--outputFile=" + str(result), *TESTS)
+    try:
+        invoke(root, *COMMAND, "--maxWorkers=1", "--reporter=json", "--outputFile=" + str(result), *TESTS)
+    except RuntimeError:
+        if result.is_file():
+            data = json.loads(result.read_text())
+            for suite in data["testResults"]:
+                if suite.get("message"):
+                    print(Path(suite["name"]).name, suite["message"][:800], file=sys.stderr)
+                for test in suite["assertionResults"]:
+                    if test["status"] == "failed":
+                        print(test["fullName"], str(test.get("failureMessages", []))[:1400], file=sys.stderr)
+        raise
     data = json.loads(result.read_text())
     outcomes = sorted((Path(t["name"]).name, a["fullName"], a["status"])
                       for t in data["testResults"] for a in t["assertionResults"])
