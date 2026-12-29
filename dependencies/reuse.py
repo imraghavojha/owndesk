@@ -1,0 +1,101 @@
+"""Simultaneous cold compiler-cache misses. Preserve independent workspaces and tests."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib, json, os, re, shutil, sys, tempfile, time
+from pathlib import Path
+from build import cpu, run, stats
+
+project=sys.argv[1]
+assert project in ("zlib","fmt")
+src=Path(project+"-new").resolve()
+workers=len(os.sched_getaffinity(0))
+assert workers>=2
+modes=("plain","queue","cache","queue-cache")
+
+
+def prepare(path,i):
+    shutil.copytree(src,path,ignore=shutil.ignore_patterns(".git"))
+    if project=="zlib":
+        p=path/"test/minigzip.c"
+        old="#define BUFLEN      16384"
+        assert p.read_text().count(old)==1
+        p.write_text(p.read_text().replace(old,f"#define BUFLEN      {8192<<i}"))
+    else:
+        with (path/"test/format-test.cc").open("a") as f:
+            f.write('\nTEST(workspace, sample_%d) { EXPECT_EQ(fmt::format("{}", %d), "%d"); }\n'%(i,i,i))
+
+
+def check(path,i,env):
+    if project=="zlib":
+        tests=run(path,env,"make","test")
+        passed=tests.count(b"test OK")
+        assert passed==3
+        binary=path/"minigzip"
+        raw=(path/"zlib.h").read_bytes()*3
+        data=run(path,env,binary,"-c",data=raw)
+        assert run(path,env,"gzip","-dc",data=data)==raw
+        assert run(path,env,binary,"-d",data=data)==raw
+    else:
+        binary=path/"build/bin/format-test"
+        tests=run(path,env,binary,"--gtest_color=no")
+        assert f"[       OK ] workspace.sample_{i} ".encode() in tests
+        passed=int(re.search(rb"\[\s+PASSED\s+\] (\d+) tests?", tests)[1])
+        assert passed>120
+    return passed,hashlib.sha256(binary.read_bytes()).hexdigest()
+
+
+def batch(base,mode):
+    cached="cache" in mode
+    queued="queue" in mode
+    jobs=workers if queued else 2
+    env=dict(HOME=str(base),PATH="/usr/bin:/bin",LC_ALL="C",TZ="UTC")
+    cache=base/"cache"
+    if cached:
+        cache.mkdir()
+        env["CCACHE_DIR"]=str(cache)
+    trees=[base/f"client{i}" for i in range(4)]
+    for i,path in enumerate(trees):
+        prepare(path,i)
+    def work(i):
+        path=trees[i]
+        options=env.copy()
+        build=["flock",base] if queued else []
+        if project=="zlib":
+            run(path,options,"./configure")
+            build+=["make",f"-j{jobs}","CC=ccache gcc" if cached else "CC=gcc"]
+        else:
+            if cached:
+                options.update(CCACHE_BASEDIR=str(path),CMAKE_CXX_COMPILER_LAUNCHER="ccache")
+            run(path,options,"cmake","-S",".","-B","build","-G","Ninja","-DCMAKE_BUILD_TYPE=Release")
+            build+=["cmake","--build","build",f"-j{jobs}","--target","format-test"]
+        run(path,options,*build)
+        passed,digest=check(path,i,options)
+        return dict(passed=passed,binary=digest,done_s=round(time.perf_counter()-start,4))
+    start_cpu=cpu()
+    start=time.perf_counter()
+    with ThreadPoolExecutor(4) as pool:
+        results=list(pool.map(work,range(4)))
+    elapsed=time.perf_counter()-start
+    used=cpu()-start_cpu
+    hits,misses=stats(base,env) if cached else (0,0)
+    disk=int(run(base,env,"du","-s","-B1",base).split()[0])
+    cache_bytes=int(run(base,env,"du","-s","-B1",cache).split()[0]) if cached else 0
+    if cached:shutil.rmtree(cache)
+    for path in trees:shutil.rmtree(path)
+    assert len({r["binary"] for r in results})==4
+    return dict(project=project,mode=mode,jobs=jobs,wall_s=round(elapsed,4),cpu_s=round(used,4),
+                first_s=min(i["done_s"] for i in results),results=results,hits=hits,misses=misses,
+                disk_bytes=disk,cache_bytes=cache_bytes)
+
+with tempfile.TemporaryDirectory() as tmp:
+    hashes={}
+    counts={}
+    for trial,pattern in enumerate(["0132","1203","2310","3021"]):
+        for pos in pattern:
+            key=modes[int(pos)]
+            row=batch(Path(tmp),key)
+            for i,r in enumerate(row["results"]):
+                assert r["passed"]==counts.setdefault(i,r["passed"])
+                # The two relative-path fmt builds have a different __FILE__ from the absolute-path pair.
+                group="relative" if project=="fmt" and "cache" in key else "absolute"
+                assert r["binary"]==hashes.setdefault((group,i),r["binary"])
+            print(json.dumps(dict(trial=trial,**row)),flush=True)

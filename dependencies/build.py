@@ -79,7 +79,7 @@ def measure(base, source, project, mode, label, sequence, revision):
     return value
 
 
-with tempfile.TemporaryDirectory() as temp:
+def main(temp):
     base = Path(temp)
     for project in ("zlib", "fmt"):
         expected = {}
@@ -103,3 +103,8 @@ with tempfile.TemporaryDirectory() as temp:
                 rows.append(row)
         assert len({r["sha"] for r in rows}) == 2
         assert all(len({r["binary"] for r in rows if r["mode"]==k}) >= 2 for k in ("plain","default","root"))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        main(temp)
