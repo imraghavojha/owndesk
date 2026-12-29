@@ -837,8 +837,8 @@ def repeat_delay():
             if active:
                 window = client.create_resource_object("window", active)
                 names = window.get_wm_class() or ()
-                if any(name.lower() in {"mousepad", "gedit", "code", "google-chrome",
-                                        "chromium", "chromium-browser", "firefox"} for name in names):
+                if any(name.lower() in {"mousepad", "org.xfce.mousepad", "gedit", "code",
+                                        "google-chrome", "chromium", "chromium-browser", "firefox"} for name in names):
                     return .005
         except Exception:
             pass  # A closing window must not disable conservative pacing.

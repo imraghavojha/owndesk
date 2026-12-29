@@ -71,6 +71,16 @@ class StartupTests(unittest.TestCase):
             worker.type_text("example")
         send.assert_not_called()
 
+    def test_repeated_keys_in_editors_and_calculators(self):
+        with patch.object(worker, "fast_session", True), patch.object(worker, "desktop_x11") as display, \
+                patch.object(worker, "desktop_clients", return_value=(None, None, 42)):
+            window = display.return_value.create_resource_object.return_value
+            for name in ("mousepad", "org.xfce.mousepad"):
+                window.get_wm_class.return_value = (name, name.title())
+                self.assertEqual(worker.repeat_delay(), .005)
+            window.get_wm_class.return_value = ("galculator", "Galculator")
+            self.assertEqual(worker.repeat_delay(), .15)
+
     def test_pause_for_pastes(self):
         hotkey = Mock()
         gui = Mock(hotkey=hotkey, PAUSE=.005)
