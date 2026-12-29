@@ -1,0 +1,14 @@
+e2beecab4028a767a55c68f8eeecdc3fac4b303e
+ee36e101e8f8c0acde4bb148b738ab7034e902a0
+5a750d1a8cbf7911424c0d3515eadaba4a784d44
+ripgrep 14.1.0
+
+features:-simd-accel,+pcre2
+simd(compile):+SSE2,-SSSE3,-AVX2
+simd(runtime):+SSE2,+SSSE3,+AVX2
+
+PCRE2 10.42 is available (JIT is available)
+Python 3.12.3
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+4
+Model name:                              AMD EPYC 7763 64-Core Processor
