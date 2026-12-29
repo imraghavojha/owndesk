@@ -101,12 +101,12 @@ start_session() {
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
     # Let glibc return temporary heap allocations after X initialization.
     # Scope glibc's threshold to the X server, preserving any operator override.
-    # X writes its display number only when it can accept clients. Keep it
-    # initialized between clients for this unit's lifetime.
+    # Keep X initialized between clients. Use a fixed display without
+    # -displayfd, which suppresses the ownership lock needed after a crash.
     MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" -noreset \
-        -displayfd 3 -s 0 -v -dpms -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
+        -s 0 -v -dpms -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
-        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 3>"$runtime/x.ready" &
+        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
     server_pid=$!
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Only the full desktop needs the XFCE profile and autostart filters.
@@ -129,7 +129,7 @@ start_session() {
     exec {timer}<> <(:)
     for ((attempt=0; attempt<110; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
-        if [[ -s $runtime/x.ready && $(<"$runtime/x.ready") == "$number" ]]; then break; fi
+        if [[ -S /tmp/.X11-unix/X$number ]] && xdpyinfo >/dev/null 2>&1; then break; fi
         if (( attempt == 10 )); then delay=.1; fi
         read -r -t "$delay" -u "$timer" || :
     done
