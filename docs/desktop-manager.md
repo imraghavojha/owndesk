@@ -10,16 +10,20 @@ The manager and worker factory start on demand and exit when idle. Threads in th
 
 ## What the measurements show
 
-[Run 52477084578](https://github.com/imraghavojha/owndesk/tree/9eecdc824a73b35ca5d4648f8483731d97a86dab/52477084578) tested [f3bfa69](https://github.com/imraghavojha/owndesk/commit/f3bfa695a9f2cdaeeb4fb55a71bc8227ce0258a1) on four Ubuntu 26.04 runners. The stress test sent web input once a visible page reported focus, which can happen before Chrome paints the page. In the six-task mix, OwnDesk passed 167 of 168 jobs. T3 OS passed 121. OwnDesk submitted one correct order but missed the CSV download with four desktops active.
+On four fresh Ubuntu 26.04 runners, [the desktop clients waited for Chrome to paint](https://github.com/imraghavojha/owndesk/tree/193c73bc41935cca64590277b04555ac99218374/52482576750) before typing. OwnDesk completed all 168 jobs in the six-task mix. T3 OS missed editor focus once. OwnDesk finished the matched jobs about 5% sooner and used 11% less proportional memory. It took 4% longer through cleanup and used 8% more CPU.
 
-| Measurement | OwnDesk relative to T3 OS |
-|---|---:|
-| Time to finish the 120 jobs both passed | 0.885 |
-| Time through cleanup on batches both passed | 1.018 |
-| CPU on those batches | 1.071 |
-| Proportional memory on matched samples | 0.897 |
+| Measurement | After first contentful paint | [Early input stress](https://github.com/imraghavojha/owndesk/tree/193c73bc41935cca64590277b04555ac99218374/52477084578) |
+|---|---:|---:|
+| Correct jobs out of 168, OwnDesk / T3 OS | 168 / 167 | 167 / 121 |
+| Correct jobs per hour, OwnDesk / T3 OS | 5,097 / 4,507 | 4,316 / 1,537 |
+| Time ratio on matched successes | 0.949 | 0.885 |
+| Time ratio through cleanup | 1.042 | 1.018 |
+| CPU ratio through cleanup | 1.075 | 1.071 |
+| Proportional memory ratio | 0.892 | 0.897 |
 
-Lower is better. These ratios use medians within and across hosts. Faster editor work did not offset browser startup and shutdown costs on every task. Across **all** attempts, including time spent on failures, the two systems delivered 4,316 and 1,537 correct jobs per hour respectively. The success-rate difference drives much of this throughput gap. OwnDesk ran at 1280×800 and T3 OS at 1440×900.
+Both runs used the same desktop code and inputs on separate sets of four hosts. The stress test typed as soon as a visible page reported focus. That can precede first paint. The large throughput gap under stress shrank to 13% when both systems waited for content. That wait counts toward the result.
+
+Throughput includes time spent on failures. Ratios divide OwnDesk by T3 OS and use medians within and across hosts. Cleanup and memory comparisons require matched successful batches. Memory was sampled on a subset. OwnDesk ran at 1280×800 and T3 OS at 1440×900.
 
 The [agent trials](https://github.com/imraghavojha/owndesk/tree/9eecdc824a73b35ca5d4648f8483731d97a86dab/model) tested a different question. How long did the same model take to complete each task using the tools it chose? On one guest, GPT-6.3 Astra at high effort passed all nine web tasks on both desktops. Median elapsed times were 45.5 seconds on OwnDesk and 130.7 seconds on T3 OS. They include inference and network delays and exclude desktop cleanup. The OwnDesk agent used Playwright. The T3 OS agent used desktop controls.
 
