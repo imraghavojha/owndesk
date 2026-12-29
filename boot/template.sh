@@ -30,6 +30,8 @@ for kernel in /boot/vmlinuz-*; do
     export SUPERMIN_KERNEL_VERSION="$version"
     export SUPERMIN_MODULES="/lib/modules/$version"
     export SUPERMIN_KERNEL="$dir/vmlinuz-$version"
+    # Only the read needs privilege. The appliance file belongs to the user.
+    # shellcheck disable=SC2024
     sudo cat "$kernel" > "$SUPERMIN_KERNEL"
     break
 done

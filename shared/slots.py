@@ -1,7 +1,8 @@
 """Measure a shared GNU Make jobserver, compiler output and foreground tool calls."""
 from pathlib import Path
 from types import SimpleNamespace
-import hashlib, json, os, re, shutil, subprocess as sp, sys, time
+import hashlib, json, shutil, subprocess as sp, sys, time
+from xml.etree import ElementTree as ET
 import trial
 
 here=Path(__file__).resolve().parents[1]
@@ -38,7 +39,7 @@ workers={"independent":len(order),"shared":jobs,"spare":jobs-1,"queue":1}[mode]
 all: {targets}
 {targets}:
 \t$(MAKE) -C $@ -s {flags} >$@.log 2>&1
-\tctest --test-dir $@ --no-tests=error --output-on-failure >>$@.log 2>&1
+\tctest --test-dir $@ --no-tests=error --output-on-failure --output-junit '$(CURDIR)/$@.xml' >>$@.log 2>&1
 """)
 cpu=trial.sample()[0]
 start=time.monotonic()
@@ -63,11 +64,13 @@ tests={}
 digests={}
 for p in projects:
     log=(out/f"{p}.log").read_text(errors="replace")
-    m=re.search(r"100% tests passed, 0 tests failed out of (\d+)",log)
-    if not m or "jobserver unavailable" in log:
+    report=out/f"{p}.xml"
+    if not report.is_file() or "jobserver unavailable" in log:
         print(p,log[-1050:],file=sys.stderr)
         raise RuntimeError("build or test failed")
-    tests[p]=int(m[1])
+    cases=ET.parse(report).findall(".//testcase")
+    assert cases and all(c.find("failure") is None and c.find("error") is None for c in cases)
+    tests[p]=sorted(c.attrib["name"] for c in cases if c.find("skipped") is None)
     libs=sorted((out/p).rglob("*.a"))
     assert libs and tests[p]
     for lib in libs:
