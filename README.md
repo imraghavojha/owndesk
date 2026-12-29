@@ -1,6 +1,6 @@
 # Headless agent measurements
 
-Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. Both run the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
+Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
 
 ## Paired replays
 
@@ -40,3 +40,25 @@ The T3 Code checkout took 6,074 inotify watches per monitor. The combined settin
 ## Pre-build resources
 
 [Pre-build resource checks](capacity/README.md) include 148 paired comparisons and an integration test with sibling jobs under a shared CPU and memory budget. The raw files record elapsed time, CPU, output size and whether each limit was visible.
+
+## T3 Code end-to-end server benchmark
+
+We ran the upstream [server reporter](https://github.com/pingdotgg/t3code/blob/5a750d1a8cbf7911424c0d3515eadaba4a784d44/docs/internals/16_performance-regressions.md) on Ubuntu 24.04 with four logical CPUs. This exercises an unmodified T3 Code server and a real Claude CLI with a local mock provider. It measures server overhead with agent scopes disabled. It does not exercise the complete T3 OS image, answer quality or real model latency.
+
+The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded02116054dacda6dce52c/.github/workflows/ci.yml) pins the upstream revision and CLI. Each experiment used its own worker. Compare settings only within the same run. Times are milliseconds. Throughput is turns per minute. The two runs of each setting are shown individually in execution order.
+
+| Run | Setting | Ready | First request in place | First request in worktree | Pipeline per turn | 5 threads | 20 threads | Median turn at 20 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Control](https://github.com/imraghavojha/owndesk/actions/runs/52555738154) | [server](52555738154/24.04/server.json) | 3688 | 1279 | 1839 | 1326 | 125.5 | 236.3 | 5391 |
+| [Cache](https://github.com/imraghavojha/owndesk/actions/runs/52556790621) | [base1](52556790621/24.04/base1.json) | 3946 | 1341 | 1833 | 1350 | 125.3 | 221.3 | 5748 |
+| [Cache](https://github.com/imraghavojha/owndesk/actions/runs/52556790621) | [trial1](52556790621/24.04/trial1.json) | 3776 | 1219 | 1860 | 1333 | 125.4 | 224.7 | 5539 |
+| [Cache](https://github.com/imraghavojha/owndesk/actions/runs/52556790621) | [trial2](52556790621/24.04/trial2.json) | 1958 | 1225 | 1856 | 1334 | 125.3 | 221.6 | 5522 |
+| [Cache](https://github.com/imraghavojha/owndesk/actions/runs/52556790621) | [base2](52556790621/24.04/base2.json) | 3880 | 1254 | 1849 | 1356 | 122.4 | 221.8 | 5483 |
+| [Git](https://github.com/imraghavojha/owndesk/actions/runs/52556796316) | [base1](52556796316/24.04/base1.json) | 3080 | 1184 | 1849 | 1172 | 134.6 | 242.3 | 4717 |
+| [Git](https://github.com/imraghavojha/owndesk/actions/runs/52556796316) | [trial1](52556796316/24.04/trial1.json) | 3064 | 1056 | 1701 | 1218 | 137.5 | 155.2 | 9255 |
+| [Git](https://github.com/imraghavojha/owndesk/actions/runs/52556796316) | [trial2](52556796316/24.04/trial2.json) | 3174 | 1130 | 1730 | 1192 | 131.4 | 233.6 | 5009 |
+| [Git](https://github.com/imraghavojha/owndesk/actions/runs/52556796316) | [base2](52556796316/24.04/base2.json) | 3072 | 1068 | 1720 | 1158 | 134.7 | 213.9 | 5258 |
+
+- **Cache** set `NODE_COMPILE_CACHE` only during the trials. The first populated a new directory (40,584,285 bytes by `du -sb`), and the second reused it. A warm restart improved once. Steady-state throughput barely changed.
+- **Git** supplied an isolated global config with `core.fsmonitor=true` and `core.untrackedCache=true` during the trials. This tests a configuration change, without proving which repositories the reporter monitored. The first trial lost throughput at 20 threads. The second was within the control range. Faster isolated Git scans do not imply faster agent turns.
+- **Decision** Leave both settings out of the defaults. These short trials warrant further investigation before changing the host.
