@@ -1,0 +1,6 @@
+{"event":"host","kernel":"7.0.0-1020-azure","cpu":" AMD EPYC 9V45 96-Core Processor","cpus":"0,2","chrome":"Google Chrome 158.0.8127.88 ","chrome_sha256":"4d7a44aee38b1a1aa1f8d52b13b76208c6230098dc9a29b47a65d3f3a9c42998","image":"20261129.29.1","lifecycle":"fresh","candidate":"122e6aaabbbeca3c82a0c9cbd92092987dfb23ed","t3":"d40d76f0d684dceb67251a382da00bfffab57d78","harness":"122e6aaabbbeca3c82a0c9cbd92092987dfb23ed","run":"52435740432","seed":29103,"suite":"combined"}
+{"event":"versions","packages":["google-chrome-stable=158.0.8127.88-1","libxres1=2:1.2.1-1build1","mousepad=0.6.1-1build2","openbox=3.6.1-12build5","python3=3.12.3-0ubuntu2.1","systemd=255.4-1ubuntu8.19","tigervnc-standalone-server=1.13.1+dfsg-2build2","tint2=17.0.1-1.1build2","xdotool=1:3.20160805.1-5build1","xfce4-session=4.18.3-1build2","xfwm4=4.18.0-1build3"]}
+{"event":"order","arms":["t3","box"]}
+{"event":"session","arm":"box","session":"openbox"}
+{"event":"release","arm":"t3","sha":"d40d76f0d684dceb67251a382da00bfffab57d78"}
+{"event":"release","arm":"box","sha":"122e6aaabbbeca3c82a0c9cbd92092987dfb23ed"}

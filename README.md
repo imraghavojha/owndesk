@@ -1,0 +1,30 @@
+# OwnDesk and T3 OS desktop measurements
+
+These development runs compare the Openbox profile of OwnDesk with the [T3 OS 0.0.8 desktop](https://github.com/pingdotgg/t3os/tree/d40d76f0d684dceb67251a382da00bfffab57d78). Each run uses four fresh Ubuntu hosts. Each host runs both systems, in balanced order, with the same Chrome binary and a two-CPU limit. The result covers agent desktops only. It says nothing about model latency, boot time or a complete T3 OS installation.
+
+| Run | OwnDesk commit | Correct jobs, OwnDesk / T3 OS | Successful pairs | Time ratio | With stop | CPU | PSS | Decision |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [52435740432](52435740432) | [122e6aa](https://github.com/imraghavojha/owndesk/commit/122e6aaabbbeca3c82a0c9cbd92092987dfb23ed) | 168 / 154 | 154 | 0.940 | 1.035 | 1.162 | 0.856 | Starting point |
+| [52438867295](52438867295) | [15b5b05](https://github.com/imraghavojha/owndesk/commit/15b5b0575ba1bb546ff0ffe53eb1a5b94412e447) | 168 / 155 | 155 | 0.900 | 0.964 | 1.106 | 0.853 | Rejected after installed X lock and profile checks |
+| [52441260254](52441260254) | [a9ee319](https://github.com/imraghavojha/owndesk/commit/a9ee31956836bd8325830467d85f1f6b796c338d) | 163 / 122 | 119 | 0.970 | 1.032 | 1.137 | 0.882 | Reverted Chrome rendering and window changes |
+| [52443813142](52443813142) | [a58e084](https://github.com/imraghavojha/owndesk/commit/a58e0847bc859f5c1f523aee2528f11d9fcef0cc) | 167 / 162 | 161 | 0.875 | 0.979 | 1.100 | 0.853 | One missed clipboard transfer at width four |
+
+Each system attempts 168 primary jobs per run. The table shows the median of per-host median ratios, OwnDesk divided by T3 OS. Smaller is better. Time compares the same correct jobs. The other ratios use complete successful batches with both measurements. PSS is whole-user proportional memory, sampled on a subset of batches. The trials use different hosts and inputs across rows. Compare systems within a row. The table alone cannot establish the effect of an individual change.
+
+The target is a time ratio at most 0.80 on every workload and width, including cleanup where available, with fewer errors and lower memory. Zero observed errors on both sides is a tie. All four runs missed the target. The per-run score includes counts, timing ratios and correct jobs per hour. Failed attempts consume time in throughput calculations. The two later runs add continuous orders, screenshot clicks and reconnects.
+
+OwnDesk uses 1280×800 and T3 OS uses 1440×900. The extra tools probe uses Playwright on OwnDesk and keyboard input on T3 OS. In run 52443813142 the private release footprint was 197,344,357 bytes for OwnDesk including a Python environment and Node, and 338,413 bytes for T3 OS desktop files. Shared system packages and Chrome are excluded. The [method](https://github.com/imraghavojha/owndesk/tree/a58e0847bc859f5c1f523aee2528f11d9fcef0cc/bench/cloud-paired) describes the workloads and limits.
+
+## Replay a run
+
+Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
+
+From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/a58e0847bc859f5c1f523aee2528f11d9fcef0cc/bench/cloud-paired/score.py) at `a58e084`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
+
+```sh
+git fetch origin evidence/t3os-v0.0.8
+archive=$(mktemp -d)
+git archive FETCH_HEAD | tar -x -C "$archive"
+(cd "$archive" && sha256sum --quiet -c SHA256SUMS)
+python3 -B bench/cloud-paired/score.py "$archive/52443813142" --require 0.8
+```
