@@ -1,13 +1,11 @@
 """Explicit client launch and shell attachment. Never source a project's files."""
-import argparse
 from hashlib import sha256
 import os
-from pathlib import Path
-import re
 import sys
-import uuid
+from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = os.path.realpath(__file__)
+ROOT = os.path.dirname(os.path.dirname(SCRIPT))
 RUNTIME = f"/run/user/{os.getuid()}"
 IDS = {"t3": "T3CODE_THREAD_ID", "codex": "CODEX_THREAD_ID", "claude": "CLAUDE_CODE_SESSION_ID"}
 PRIVATE = """
@@ -21,6 +19,7 @@ PRIVATE = """
 
 def identity(args, env):
     if args.new:
+        import uuid
         return str(uuid.uuid4())
     if args.agent:
         value = env.get(IDS[args.agent])
@@ -33,7 +32,7 @@ def identity(args, env):
         if len(values) != 1:
             sys.exit("Select one session with --agent or --id. Use scope --new for a new client.")
         value, = values
-    if (not value or not value.strip() or re.search(r"[\x00-\x1f\x7f$]", value)
+    if (not value or not value.strip() or any(ord(c) < 32 or ord(c) == 127 or c == "$" for c in value)
             or value in ("%T3CODE_THREAD_ID%", "owndesk-login")):
         sys.exit("A resolved, non-login session ID is required.")
     return value
@@ -41,11 +40,20 @@ def identity(args, env):
 
 def delegated():
     try:
-        cgroups = Path("/proc/self/cgroup").read_text()
+        with open("/proc/self/cgroup") as f:
+            cgroups = f.read()
     except (OSError, UnicodeError):
         return False
     return any(line.startswith("0::") and f"/user@{os.getuid()}.service/" in line
                for line in cgroups.splitlines())
+
+
+def desktop_bin(path):
+    prefix = f"{RUNTIME}/agent-desktop-"
+    if not path.startswith(prefix):
+        return False
+    import re
+    return re.fullmatch(r"[a-f0-9]{12}/bin/?", path[len(prefix):]) is not None
 
 
 def clean(env):
@@ -59,9 +67,40 @@ def clean(env):
     for key in PRIVATE:
         env.pop(key, None)
     env["PATH"] = ":".join(p for p in env.get("PATH", os.defpath).split(":")
-                           if p and not re.fullmatch(rf"{RUNTIME}/agent-desktop-[a-f0-9]{{12}}/bin/?", p))
+                           if p and not desktop_bin(p))
     env["XDG_RUNTIME_DIR"] = RUNTIME
     env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={RUNTIME}/bus"
+
+
+def start_mcp(env):
+    sys.path.insert(0, os.path.join(ROOT, "mcp"))
+    from server import serve
+
+    env["OWNDESK_PROJECT_DIR"] = env["PWD"]
+    serve(env, os.path.join(ROOT, "mcp/.venv/bin/python"))
+
+
+def parse(mode, argv):
+    args = SimpleNamespace(agent=None, id=None, new=False, cwd=None, command=[])
+    if mode == "mcp" and not argv:
+        return args  # Registered clients supply the session via the environment.
+    import argparse
+
+    parser = argparse.ArgumentParser(prog=f"agent-desktop {mode}", allow_abbrev=False)
+    parser.add_argument("--cwd", help="project directory (default: current working directory)")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--agent", choices=IDS)
+    choice.add_argument("--id")
+    if mode != "shell":
+        choice.add_argument("--new", action="store_true", help="allocate a fresh session identity")
+    if mode != "mcp":
+        parser.add_argument("command", nargs=argparse.REMAINDER, help="-- COMMAND [ARGS...]")
+    parser.parse_args(argv, namespace=args)
+    if args.command[:1] == ["--"]:
+        args.command = args.command[1:]
+    if mode != "mcp" and not args.command:
+        parser.error("supply an existing session and -- COMMAND [ARG ...]")
+    return args
 
 
 def main(mode, argv):
@@ -72,30 +111,13 @@ def main(mode, argv):
         clean(env)
         env["PWD"] = os.getcwd()
         if mode == "_inside-mcp":
-            env["OWNDESK_PROJECT_DIR"] = os.getcwd()
+            return start_mcp(env)
         os.execvpe(argv[0], argv, env)
 
-    parser = argparse.ArgumentParser(prog=f"agent-desktop {mode}", allow_abbrev=False)
-    parser.add_argument("--cwd", type=Path, help="project directory (default: current working directory)")
-    choice = parser.add_mutually_exclusive_group()
-    choice.add_argument("--agent", choices=IDS)
-    choice.add_argument("--id")
-    if mode != "shell":
-        choice.add_argument("--new", action="store_true", help="allocate a fresh session identity")
-    if mode != "mcp":
-        parser.add_argument("command", nargs=argparse.REMAINDER, help="-- COMMAND [ARGS...]")
-    parser.set_defaults(new=False, command=[])
-    args = parser.parse_args(argv)
+    args = parse(mode, argv)
     command = args.command
-    if command[:1] == ["--"]:
-        command = command[1:]
-    if mode == "mcp":
-        command = [str(ROOT / "mcp/.venv/bin/python"), "-Bu", str(ROOT / "mcp/server.py")]
-    elif not command:
-        parser.error("supply an existing session and -- COMMAND [ARG ...]")
     env = dict(os.environ)
     key = identity(args, env)
-    token = sha256(os.fsencode(key)).hexdigest()[:12]
     inherited = env.get("AGENT_DESKTOP_TOKEN")
     expected = env.get("AGENT_DESKTOP_LEASE_ID")
     display = env.get("DISPLAY")
@@ -108,6 +130,7 @@ def main(mode, argv):
         os.chdir(args.cwd)
     env.update(T3CODE_THREAD_ID=key, PWD=os.getcwd())
     if mode == "shell":
+        token = sha256(os.fsencode(key)).hexdigest()[:12]
         if inherited == token:
             if not expected or not display or not bus:
                 sys.exit("Missing inherited desktop lease or display. Attach from a clean shell.")
@@ -116,7 +139,7 @@ def main(mode, argv):
         elif inherited is not None and not (args.id or args.agent):
             sys.exit("Inherited a different desktop. Select the inner session explicitly.")
         env["AGENT_DESKTOP_ID"] = key
-        cli = str(ROOT / "bin/agent-desktop")
+        cli = os.path.join(ROOT, "bin/agent-desktop")
         os.execve(cli, [cli, "_shell", *command], env)
     if not delegated():
         # A scope may be unable to move an sshd child across the delegation boundary.
@@ -126,10 +149,10 @@ def main(mode, argv):
                    "--service-type=exec", "--pty" if os.isatty(0) and os.isatty(1) else "--pipe",
                    "--same-dir", "--expand-environment=no", "--description=OwnDesk client",
                    "--setenv=T3CODE_THREAD_ID", "--setenv=PATH", "--", "/usr/bin/python3",
-                   "-IBS", str(Path(__file__).resolve()), "_inside-mcp" if mode == "mcp" else "_inside",
+                   "-IBS", SCRIPT, "_inside-mcp" if mode == "mcp" else "_inside",
                    *command]
     elif mode == "mcp":
-        env["OWNDESK_PROJECT_DIR"] = os.getcwd()
+        return start_mcp(env)
     os.execvpe(command[0], command, env)
 
 

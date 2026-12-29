@@ -189,10 +189,12 @@ userctl() {
 
     def test_delegated_mcp(self):
         with patch.dict(os.environ, self.env, clear=True), patch.object(launch, "delegated", return_value=True), \
-                patch.object(os, "execvpe") as execute:
+                patch.object(os, "execve") as execute:
             launch.main("mcp", [])
-        _, cmd, env = execute.call_args.args
-        self.assertTrue(cmd[-1].endswith("/mcp/server.py"))
+        binary, cmd, env = execute.call_args.args
+        self.assertEqual(binary, str(ROOT / "mcp/owndesk-mcp"))
+        self.assertEqual(cmd[1], str(ROOT / "mcp/.venv/bin/python"))
+        self.assertEqual((Path(cmd[2]) / "thread-id").read_text(), "outer\n")
         self.assertEqual(env["OWNDESK_PROJECT_DIR"], os.getcwd())
         self.assertNotIn("DISPLAY", env)
 

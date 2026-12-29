@@ -773,10 +773,9 @@ for _ in range(256):
     assert not response["error"] and response["text"] == expected
     assert peak < 2 << 20, f"capturing a bounded reply used {peak} bytes"
 
-    import importlib
-    with patch.dict(os.environ):
-        os.environ.pop("OWNDESK_CALL_SECONDS", None)
-        assert importlib.import_module("server").call_seconds() == 100
+    from server import call_seconds
+    assert call_seconds({}) == 100
+    assert call_seconds({"OWNDESK_CALL_SECONDS": "12.5"}) == 12.5
 
 
 def test_launch_wait():

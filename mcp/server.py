@@ -4,23 +4,22 @@ import math
 import os
 import sys
 
-thread_id = os.environ.get("T3CODE_THREAD_ID")
 
-
-def call_seconds():
+def call_seconds(env):
     try:
-        seconds = float(os.environ.get("OWNDESK_CALL_SECONDS", 100))
+        seconds = float(env.get("OWNDESK_CALL_SECONDS", 100))
     except ValueError:
         return 100.0
     return seconds if math.isfinite(seconds) and seconds > 0 else 100.0
 
 
-def state_dir():
+def state_dir(env):
+    thread_id = env.get("T3CODE_THREAD_ID")
     if not thread_id or not thread_id.strip() or any(
         ord(char) < 32 or ord(char) == 127 or char == "$" for char in thread_id
     ) or thread_id == "%T3CODE_THREAD_ID%":
         raise RuntimeError("A resolved T3CODE_THREAD_ID is required.")
-    if os.environ.get("AGENT_DESKTOP_ID", thread_id) != thread_id:
+    if env.get("AGENT_DESKTOP_ID", thread_id) != thread_id:
         raise RuntimeError("AGENT_DESKTOP_ID does not match T3CODE_THREAD_ID.")
     token = sha256(os.fsencode(thread_id)).hexdigest()[:12]
     home = os.path.expanduser("~")
@@ -45,16 +44,19 @@ def pin_release(root):
     os.set_inheritable(fd, True)
 
 
-if __name__ == "__main__":
+def serve(env, python=sys.executable):
     root = os.path.dirname(os.path.realpath(__file__))
-    python = sys.executable
     if os.path.isfile(os.path.join(root, "..", ".complete")):
         pin_release(root)
         python = os.path.join(root, ".venv/bin/python")
     try:
-        state = state_dir()
+        state = state_dir(env)
         error = ""
     except RuntimeError as invalid:
         state, error = "", str(invalid)
     binary = os.path.join(root, "owndesk-mcp")
-    os.execv(binary, [binary, python, state, str(call_seconds()), error])
+    os.execve(binary, [binary, python, state, str(call_seconds(env)), error], env)
+
+
+if __name__ == "__main__":
+    serve(os.environ)
