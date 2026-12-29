@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python]
         default: server
         required: true
       verification:
@@ -277,7 +277,7 @@ jobs:
           path: reports/
           retention-days: 14
   storage:
-    if: inputs.suite == 'storage'
+    if: inputs.suite == 'storage' || inputs.suite == 'python'
     runs-on: ubuntu-26.04
     timeout-minutes: 85
     steps:
@@ -286,16 +286,18 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          repository: pingdotgg/t3code
-          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          repository: ${{ inputs.suite == 'storage' && 'pingdotgg/t3code' || 'pallets/flask' }}
+          ref: ${{ inputs.suite == 'storage' && '5a750d1a8cbf7911424c0d3515eadaba4a784d44' || '7ee9ceb71e868944a46e1ff00b506772a53a4f1d' }}
           path: sample
           persist-credentials: false
-      - name: Compare complete checkouts on fresh loopback volumes
+      - name: Compare agent workspaces on fresh loopback volumes
+        env:
+          suite: ${{ inputs.suite }}
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xfsprogs btrfs-progs e2fsprogs
+          sudo apt-get install -y -qq xfsprogs btrfs-progs e2fsprogs python3-pip
           mkdir reports
           base=$(mktemp -d "$RUNNER_TEMP/volumes.XXXXXXXX")
           cleanup() {
@@ -331,11 +333,29 @@ jobs:
             sudo chown "$(id -u):$(id -g)" "$base/$fs"
             findmnt -no FSTYPE,OPTIONS "$base/$fs" | tee -a reports/host.txt
           done
-          python3 -B checkout/storage.py sample "$base" | tee reports/storage.jsonl
-          jq -es 'length == 45 and ([.[]|select(.verified == true)]|length) == 40' reports/storage.jsonl
+          if [[ "$suite" == storage ]]; then
+            python3 -B checkout/storage.py sample "$base" | tee reports/storage.jsonl
+            jq -es 'length == 45 and ([.[]|select(.verified == true)]|length) == 40' reports/storage.jsonl
+            exit
+          fi
+          python3 -m pip install -q --target "$base/tools" 'uv==0.9.28'
+          export PATH="$base/tools/bin:$PATH" UV_PYTHON_INSTALL_DIR="$base/managed"
+          uv python install 3.11.14 --no-bin
+          py=$(uv python find --managed-python 3.11.14)
+          { uv --version; "$py" -V; sha256sum dependencies/test.lock; } | tee -a reports/host.txt
+          for fs in xfs btrfs ext4; do
+            "$py" -B dependencies/python.py prepare "$base/$fs"
+          done | tee reports/python.jsonl
+          "$py" -B dependencies/python.py schedule > "$base/runs"
+          while read -r fs mode agents trial; do
+            sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              --setenv="PATH=$PATH" --setenv="HOME=$HOME" --working-directory="$PWD" -p PrivateNetwork=yes \
+              -- "$py" -B dependencies/python.py sample "$base" "$fs" "$mode" "$agents" "$trial" </dev/null
+          done < "$base/runs" | tee -a reports/python.jsonl
+          jq -es 'length == 147 and ([.[]|.verified // 0]|add) == 93600' reports/python.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: storage-ubuntu-26.04
+          name: ${{ inputs.suite }}-ubuntu-26.04
           path: reports/
           retention-days: 14
