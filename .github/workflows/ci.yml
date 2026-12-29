@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots]
         default: server
         required: true
       samples:
@@ -174,7 +174,7 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
-    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm","period","mask","reserve","slices","ordinary"]'), inputs.suite)
+    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm","period","mask","reserve","slices","ordinary","slots"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
     strategy:
@@ -206,19 +206,40 @@ jobs:
           path: sample
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'ordinary' || inputs.suite == 'slices' || inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
+        if: inputs.suite == 'slots' || inputs.suite == 'ordinary' || inputs.suite == 'slices' || inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
         with:
           repository: madler/zlib
           ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
           path: zlib
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'ordinary' || inputs.suite == 'slices' || inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
+        if: inputs.suite == 'slots' || inputs.suite == 'ordinary' || inputs.suite == 'slices' || inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
         with:
           ref: 57782b3ae606581810f892158fb124d71b2117ae
           path: focused
           persist-credentials: false
           sparse-checkout: bin
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'slots'
+        with:
+          repository: DaveGamble/cJSON
+          ref: c859b25da02955fef659d658b8f324b5cde87be3
+          path: cjson
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'slots'
+        with:
+          repository: ebiggers/libdeflate
+          ref: 96836d7d9d10e3e0d53e6edb54eb908514e336c4
+          path: deflate
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'slots'
+        with:
+          repository: yaml/libyaml
+          ref: 2c891fc7a770e8ba2fec34fc6b545c672beb37e6
+          path: yaml
+          persist-credentials: false
       - run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq bubblewrap ripgrep zstd
@@ -243,6 +264,26 @@ jobs:
             lscpu | grep 'Model name:'
           } | tee reports/host.txt
           git -C candidate apply "$PWD/shared/replay.patch"
+          if [[ $SUITE == slots ]]; then
+            set -euo pipefail
+            [[ $RUNNER_ENVIRONMENT == github-hosted ]]
+            (cd candidate && python3 -B ../shared/slots.py plan) > "$RUNNER_TEMP/plan"
+            make --version | head -1 >> reports/host.txt
+            cmake --version | head -1 >> reports/host.txt
+            gcc --version | head -1 >> reports/host.txt
+            home="$RUNNER_TEMP/slots"
+            while read -r t mode; do
+              mkdir -m 700 "$home"
+              sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                --working-directory="$PWD/candidate" -p PrivateNetwork=yes -p RuntimeMaxSec=450s -- \
+                /usr/bin/env -i HOME="$home" USER="$USER" LANG=C.UTF-8 PATH="$PATH" T3="$PWD/t3os" \
+                python3 -B "$PWD/shared/slots.py" "$t" "$mode" </dev/null
+              rm -rf -- "$home"
+            done < "$RUNNER_TEMP/plan" | tee reports/slots.jsonl
+            jq -se 'length==16 and ([.[]|.sessions[]|.calls[]]|length)==768
+                     and ([.[].libraries]|unique|length)==1 and ([.[].tests]|unique|length)==1' reports/slots.jsonl
+            exit
+          fi
           if [[ $SUITE == turns || $SUITE == warm ]]; then
             git -C sample update-index --test-untracked-cache
             git -C sample rev-parse HEAD | tee -a reports/host.txt
