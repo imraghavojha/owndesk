@@ -1,0 +1,5 @@
+6276f470cea9c21de7398fddc0bc4fece670cded8b054792a797e5f80586fd2b  ubuntu-26.04-minimal-cloudimg-amd64.img
+download_bytes 403728896
+9931e1f56c9d39f1d30d1d3ebf22d2d0e52c1a4eba7d0ffb9727a493aed4f042  owndesk.yaml
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+Linux 7.0.0-1020-azure x86_64 GNU/Linux

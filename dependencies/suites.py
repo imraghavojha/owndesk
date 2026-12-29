@@ -21,7 +21,7 @@ def prepare():
 
 def schedule():
     # In each column, each mode occupies each position once.
-    order=["ordinary", "one", "queue", "both"]
+    order=["ordinary", "two", "queue", "two_one"]
     for index,pattern in enumerate(["0132", "1203", "2310", "3021"]):
         for quota,limit in ([(400,8192),(200,3072)] if index%2==0 else [(200,3072),(400,8192)]):
             for pos in pattern:
@@ -30,7 +30,7 @@ def schedule():
 
 def measure():
     trial,quota,limit=map(int,sys.argv[6:])
-    assert mode in ("ordinary","one","queue","both")
+    assert mode in ("ordinary","two","queue","two_one")
     parent=Path("/sys/fs/cgroup")/Path("/proc/self/cgroup").read_text().strip().split("::")[1].lstrip("/")
     assert int((parent/"memory.max").read_text())==limit*2**20
     value,period=map(int,(parent/"cpu.max").read_text().split())
@@ -38,8 +38,11 @@ def measure():
     def cpu():
         return int((parent/"cpu.stat").read_text().split()[1])
     def check(path):
-        workers=1 if mode in ("one","both") else None
-        lock=base/"tests.lock" if mode in ("queue","both") else None
+        workers=1 if mode=="two_one" else None
+        lock=None
+        if mode=="queue":
+            lock=Path(wt.invoke(path,"git","rev-parse","--path-format=absolute","--git-common-dir").strip())
+            assert lock.samefile(base/"repo")
         (path/"report.json").unlink(missing_ok=True)
         try:
             count,digest=wt.verify(path,workers,lock)
@@ -49,7 +52,7 @@ def measure():
 
     before=cpu()
     start=time.perf_counter()
-    with ThreadPoolExecutor(4) as pool:
+    with ThreadPoolExecutor(2 if mode in ("two","two_one") else 4) as pool:
         results=list(pool.map(check,trees))
     elapsed=[r["seconds"] for r in results]
     print(json.dumps(dict(project=wt.SUITE,mode=mode,trial=trial,quota=quota,limit_mib=limit,

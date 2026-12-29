@@ -14,6 +14,8 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These 
 
 [Tool coverage](boot/coverage.md) measures the cost of adding Python modules, developer commands and the entire T3 OS base package list on Ubuntu Minimal.
 
+[Instruction discovery](boot/README.md#how-the-client-finds-the-tools) checks which guides reach Codex when user and project settings already exist. [Concurrent test runs](dependencies/suites.md) measure time to first and last result, memory and failures across four worktrees.
+
 ## Paired replays
 
 | Run | Harness | Access modes | Verified calls |

@@ -120,3 +120,14 @@ The third guest installed the [T3 OS v0.0.8 base package list](https://github.co
 - That job failed on the 26.04 comparison guest. We initially used cloud-init's packages module for T3 OS's list. Its installed-name check rejected `dnsutils`. Using apt directly on the same list passed. We confirmed `/usr/bin/dig` came from `bind9-dnsutils`. This was a problem with the first comparison harness.
 
 To reproduce, select `boot` in the [manual workflow](../.github/workflows/ci.yml). The comparison targets 26.04. For the earlier two-version smoke test see [revision ceb342c](https://github.com/imraghavojha/owndesk/tree/ceb342ce8166a6ff3f1a64bca3b1d2b73e469045/boot). The Ubuntu release URL rolls forward. Keep the recorded image SHA-256 when comparing workers.
+
+## How the client finds the tools
+
+[Run 52593057203](https://github.com/imraghavojha/owndesk/actions/runs/52593057203) started 45 Codex CLI 0.180.0 sessions on each fresh [24.04](../52593057203/24.04/minimal/guidance.jsonl) and [26.04](../52593057203/26.04/minimal/guidance.jsonl) VM. From a subdirectory of a new Git repository, [the probe](guidance.py) directed the client's first request to a local endpoint and counted markers in the decoded body. The endpoint returned a canned reply. This checks discovery only. It measures neither whether a model follows the instructions nor task speed.
+
+- Project instructions reached the model input once in all 90 sessions. Simply installing the tools on a plain guest left the shell guide out.
+- A symlink from the account's `AGENTS.md` to the packaged guide loaded it once in all six trials, including custom `CODEX_HOME` and `--ignore-user-config`. Creating the link without force preserved existing files. `AGENTS.override.md` took precedence.
+- [T3 OS's managed configuration](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-desktop-setup#L36-L54) made the upstream guide available in all 24 sessions with that layer. It superseded a developer instruction in user config. The system layer also made the OwnDesk guide available in 24 sessions. We changed these layers only inside the disposable guests.
+- With the link, serialized first requests grew by 705–843 bytes relative to matched plain controls. The full T3 OS guide supplied via the command line added 3,514–3,583 bytes. It covers more functions including graphical sessions, networking and recovery. These are sizes after JSON reserialization, not wire bytes or token counts.
+
+Select `discovery` in the [manual workflow](../.github/workflows/ci.yml) to reproduce the [layer setup](guidance.sh) at [cf80416](https://github.com/imraghavojha/owndesk/tree/cf8041626d14944e670fcad0270c00b1e661fa7d/boot).

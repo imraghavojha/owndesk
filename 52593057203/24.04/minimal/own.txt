@@ -1,0 +1,24 @@
+ssh_ready_s 9
+initialized_s 36
+os ubuntu 24.04
+root_used_bytes 1317703680
+packages 404
+installed_kib 787842
+available_kib 2511964
+active_services 13
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+configure_build_test_s 2.00 cpu_user 3.43 cpu_system 0.32 max_rss_kib 44248
+verified
+before_client 1335107584
+codex-cli 0.180.0
+client_install_s 5
+client_bytes 516239262
+namespace_policy 1
+stock_sandbox pass
+after_client 1851555840
+guidance_verified

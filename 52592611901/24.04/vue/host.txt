@@ -1,0 +1,8 @@
+79fb253e7fc416c8d38f2473cec57aa9527a74df
+v26.15.1
+12.29.0
+Linux 7.0.0-1018-aws x86_64 GNU/Linux
+4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+MemTotal:       16078388 kB
+SwapTotal:       3145724 kB
