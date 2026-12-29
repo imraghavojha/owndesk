@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog]
         default: server
         required: true
       project:
@@ -952,7 +952,7 @@ jobs:
           path: reports/
           retention-days: 14
   release:
-    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts' || inputs.suite == 'resident'
+    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts' || inputs.suite == 'catalog' || inputs.suite == 'resident'
     strategy:
       fail-fast: false
       matrix:
@@ -975,7 +975,7 @@ jobs:
           sparse-checkout: tests
       - uses: actions/checkout@v6
         with:
-          ref: ${{ matrix.variant == 'resident' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
+          ref: ${{ matrix.variant == 'catalog' && '57782b3ae606581810f892158fb124d71b2117ae' || matrix.variant == 'resident' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
           path: focused
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -985,7 +985,7 @@ jobs:
           path: source
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'resident' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts'
+        if: inputs.suite == 'catalog' || inputs.suite == 'resident' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts'
         with:
           path: candidate
           ref: e2beecab4028a767a55c68f8eeecdc3fac4b303e
@@ -1055,7 +1055,7 @@ jobs:
             echo 'source "$GITHUB_WORKSPACE/boot/paired.sh"' >> t3os/tests/vm-install.sh
           elif [[ $COMPARE == sizing ]]; then
             echo 'source "$GITHUB_WORKSPACE/boot/sizing.sh"' >> t3os/tests/vm-install.sh
-          elif [[ $COMPARE == resident ]]; then
+          elif [[ $COMPARE == catalog || $COMPARE == resident ]]; then
             echo 'source "$GITHUB_WORKSPACE/boot/resident.sh"' >> t3os/tests/vm-install.sh
           elif [[ $COMPARE == native ]]; then
             echo 'source "$GITHUB_WORKSPACE/boot/native.sh"' >> t3os/tests/vm-install.sh

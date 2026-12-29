@@ -56,7 +56,7 @@ def run(folder,variant,count,trip):
     cmd=[app,"app-server","--listen","stdio://"]
     for feature in ("apps","plugins","browser_use","image_generation"):
         cmd+=["--disable",feature]
-    if variant=="eager":
+    if variant in {"eager","forced"}:
         cmd+=["--disable","mcp_connection_sharing","--disable","mcp_lazy_stdio_startup"]
     if variant!="shell":
         args=[str(source)]
@@ -76,7 +76,11 @@ def run(folder,variant,count,trip):
             server=stack.enter_context(trial.HTTPServer(("127.0.0.1",0),trial.replay.Replay))
             opts=SimpleNamespace(task="coding",sandbox="workspace-write",profile="shell")
             params=trial.prepare(server,root,None,1900+trip*40+i,opts)
-            (root/"identity").write_text(str(i))
+            if variant in {"project","sequence","forced"}:
+                params["cwd"]=str(folder/"client0")
+                (folder/"client0"/f"identity{i}").write_text(str(i))
+            else:
+                (root/f"identity{i}").write_text(str(i))
             thread=threading.Thread(target=server.serve_forever,args=(.02,),daemon=True)
             thread.start()
             stack.callback(thread.join)
@@ -87,9 +91,21 @@ def run(folder,variant,count,trip):
             trial.request(p,"initialize",dict(clientInfo=dict(name="bench",version="1")),0)
             trial.wait(p,1)
             trial.request(p,"initialized",{})
+            opened={}
+            primed=variant in {"sequence","stagger","forced"}
             for i,(_,params) in enumerate(cases,1):
                 trial.request(p,"thread/start",params,i)
-            opened=trial.wait(p,count)
+                if i==1 and primed:
+                    opened.update(trial.wait(p,1))
+                    first=cases[0][0]
+                    first.offset=10
+                    first.steps=[("identity","cat identity0","0")]
+                    trial.request(p,"turn/start",dict(threadId=opened[1]["thread"]["id"],
+                                  input=[dict(type="text",text="prime")]),1001)
+                    trial.wait(p,1,turns=True)
+                    assert len(first.calls)==1 and first.calls[0]["ok"]
+            if len(opened)<count:
+                opened.update(trial.wait(p,count-len(opened)))
             ids=[opened[i]["thread"]["id"] for i in range(1,count+1)]
             assert len(set(ids))==count
             setup=trial.ms(time.monotonic()-start)
@@ -100,7 +116,7 @@ def run(folder,variant,count,trip):
                     server.calls=[]
                     server.index=0
                     server.offset=r*2
-                    server.steps=[("wake","probe","ok")] if probe else [("identity","cat identity",str(i))]
+                    server.steps=[("wake","probe","ok")] if probe else [("identity",f"cat identity{i}",str(i))]
                 before=time.monotonic()
                 for i,tid in enumerate(ids,1):
                     trial.request(p,"turn/start",dict(threadId=tid,input=[dict(type="text",text=label)]),100*(r+1)+i)
@@ -112,7 +128,7 @@ def run(folder,variant,count,trip):
             p.stdin.close()
             p.wait(timeout=20)
     print(json.dumps(dict(profile=variant,sessions=count,trial=trip,setup_ms=setup,phases=phases,
-                          verified=4*count)),flush=True)
+                          verified=4*count+int(primed))),flush=True)
 
 
 with tempfile.TemporaryDirectory(dir=Path.home()) as temp:
@@ -121,10 +137,13 @@ with tempfile.TemporaryDirectory(dir=Path.home()) as temp:
     subprocess.run(["/usr/bin/python3","-IS","-m","py_compile",cached/"desktop_mcp.py"],check=True)
     modes=["shell","stock","isolated","compiled","eager"]
     samples=[1,12]
-    if len(sys.argv)>2:
+    if sys.argv[2:]==["--projects"]:
+        modes=["stock","project","stagger","sequence","forced"]
+        samples=[12]
+    elif len(sys.argv)>2:
         modes=sys.argv[2:]
-        samples=[2]
-    for trip in range(1 if len(sys.argv)>2 else len(modes)):
+        samples=[4]
+    for trip in range(1 if samples==[4] else len(modes)):
         for count in (samples if trip%2==0 else reversed(samples)):
             for variant in modes[trip:]+modes[:trip]:
                 with tempfile.TemporaryDirectory(dir=Path.home()) as home:
