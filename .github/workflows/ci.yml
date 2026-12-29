@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime]
         default: server
         required: true
       samples:
@@ -1240,11 +1240,11 @@ jobs:
           path: reports/
           retention-days: 14
   release:
-    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts' || inputs.suite == 'layer' || inputs.suite == 'image' || inputs.suite == 'catalog' || inputs.suite == 'resident'
+    if: inputs.suite == 'runtime' || inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing' || inputs.suite == 'paired' || inputs.suite == 'roots' || inputs.suite == 'layouts' || inputs.suite == 'layer' || inputs.suite == 'image' || inputs.suite == 'catalog' || inputs.suite == 'resident'
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ inputs.suite == 'layouts' && fromJSON('["xfs-root-both","both-root-xfs"]') || inputs.suite == 'roots' && fromJSON('["rootonly","both"]') || inputs.suite == 'paired' && fromJSON('["xfs-first","zstd-first"]') || inputs.suite == 'sizing' && fromJSON('["xfs","btrfs","zstd","indexes"]') || inputs.suite == 'crossover' && fromJSON('["integrated"]') || inputs.suite == 'native' && fromJSON('["release","integrated"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
+        variant: ${{ inputs.suite == 'runtime' && fromJSON('["defaultnode","ltsnode"]') || inputs.suite == 'layouts' && fromJSON('["xfs-root-both","both-root-xfs"]') || inputs.suite == 'roots' && fromJSON('["rootonly","both"]') || inputs.suite == 'paired' && fromJSON('["xfs-first","zstd-first"]') || inputs.suite == 'sizing' && fromJSON('["xfs","btrfs","zstd","indexes"]') || inputs.suite == 'crossover' && fromJSON('["integrated"]') || inputs.suite == 'native' && fromJSON('["release","integrated"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
     env:
       SUITE: ${{ matrix.variant }}
       COMPARE: ${{ inputs.suite }}
@@ -1263,7 +1263,7 @@ jobs:
           sparse-checkout: tests
       - uses: actions/checkout@v6
         with:
-          ref: ${{ (matrix.variant == 'layer' || matrix.variant == 'image' || matrix.variant == 'catalog') && '57782b3ae606581810f892158fb124d71b2117ae' || matrix.variant == 'resident' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
+          ref: ${{ inputs.suite == 'runtime' && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (matrix.variant == 'layer' || matrix.variant == 'image' || matrix.variant == 'catalog') && '57782b3ae606581810f892158fb124d71b2117ae' || matrix.variant == 'resident' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
           path: focused
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -1312,6 +1312,11 @@ jobs:
           fi
           grep -qx 'commit=d40d76f0d684dceb67251a382da00bfffab57d78' t3os/VERSION
           cp -R upstream/tests t3os/
+          if [[ $SUITE == ltsnode ]]; then
+            (cd t3os && patch -p1 < ../boot/runtime.patch)
+            bash -n t3os/stick/install-linux-user.sh
+            bash -n t3os/stick/root/usr/local/sbin/t3os-firstboot
+          fi
           if [[ $COMPARE == roots ]]; then
             # The alternate root layout is only for the upstream blank UEFI VM.
             grep -Fq 'qemu-img create -q -f qcow2 "$work/disk.qcow2" 256G' t3os/tests/vm-install.sh
@@ -1358,6 +1363,9 @@ jobs:
           hook=overlay
           if [[ $SUITE != release ]]; then hook=integrated; fi
           printf 'source "$GITHUB_WORKSPACE/boot/%s.sh"\n' "$hook" >> t3os/tests/vm-install.sh
+          if [[ $COMPARE == runtime ]]; then
+            echo 'box "python3 -B -" < boot/runtime.py | tee reports/runtime.jsonl' >> t3os/tests/vm-install.sh
+          fi
           if [[ $COMPARE == image ]]; then
             git -C candidate apply ../shared/replay.patch
             echo 'source "$GITHUB_WORKSPACE/boot/snapshot.sh"' >> t3os/tests/vm-install.sh

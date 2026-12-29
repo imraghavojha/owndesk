@@ -1,0 +1,22 @@
+--- a/stick/root/usr/local/sbin/t3os-firstboot
++++ b/stick/root/usr/local/sbin/t3os-firstboot
+@@ -185,7 +185,7 @@
+ 
+ tools() {
+   # Get Node and npx before an optional GitHub release can stop the tool list.
+-  try_tool_install 'command -v vp >/dev/null || curl -fsSL https://vite.plus | bash' 'Vite+'
++  try_tool_install 'command -v vp >/dev/null || curl -fsSL https://vite.plus | VP_SETUP_NODE_VERSION=lts bash' 'Vite+'
+   try_tool_install 'command -v uv >/dev/null || curl -fsSL https://astral.sh/uv/install.sh | UV_NO_MODIFY_PATH=1 sh' 'uv'
+   try_tool_install 'bash /usr/local/share/t3os/install-linux-user.sh' 'user tools'
+   one_apt try_tool_install 'npx -y playwright@latest install-deps chromium' 'Playwright dependencies'
+--- a/stick/install-linux-user.sh
++++ b/stick/install-linux-user.sh
+@@ -167,7 +167,7 @@
+ 
+ if ! have vp; then
+   log "Installing Vite+ (provides vp, node, npm, npx)"
+-  curl -fsSL https://vite.plus | bash
++  curl -fsSL https://vite.plus | VP_SETUP_NODE_VERSION=lts bash
+ fi
+ 
+ if ! have pnpm; then
