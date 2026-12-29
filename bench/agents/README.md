@@ -1,0 +1,36 @@
+# Agent execution benchmarks
+
+Measure what the environment spends on a fixed sequence of requests. A local HTTP server supplies scripted tool calls to real Codex clients. This keeps inference, network time and model choices out of the measurement. The results cover the specified tool paths on one Linux installation. They cannot establish a whole-OS ranking or the success rate of an autonomous agent.
+
+## Reproduce a run
+
+Use Linux with cgroup v2, a working Codex sandbox, Bash, Git, Python 3.10+, ripgrep and zstd. The CI job uses Codex CLI 0.180.0. Checkout and inspect the pinned T3 OS source before running. The benchmark checks the shell hook's SHA-256 before executing it.
+
+```bash
+git clone --depth 1 --branch v0.0.8 https://github.com/pingdotgg/t3os.git /path/to/t3os
+systemd-run --user --scope --quiet -- python3 -B bench/agents/replay.py \
+  --task coding --t3os /path/to/t3os --agents 1 > coding.jsonl
+systemd-run --user --scope --quiet -- python3 -B bench/agents/replay.py \
+  --task analysis --t3os /path/to/t3os --agents 4 > analysis.jsonl
+python3 bench/agents/score.py coding.jsonl analysis.jsonl
+```
+
+Choose 1, 2 or 4 clients. Six rounds balance order across all permutations. Use a new `--seed` range for additional runs. CI's manual `agents` suite runs each combination on Ubuntu 24.04 and 26.04. Keep each host's results separate.
+
+## What runs
+
+- **Coding** starts from a disposable Git commit, inspects files, searches source and history, reproduces a test failure, edits the source, checks the diff, compiles, reruns tests and checks the worktree. The driver also reads the resulting source. Clients use a workspace-write sandbox.
+- **Analysis** reads seeded JSONL and SQLite data from a read-only sandbox. Every arm runs the same snippets, reopening its inputs each time. The driver computes the answers when it generates the rows.
+
+Each client gets an isolated home, a clean environment and its own working directory. No API key, user configuration or desktop is required. The server sends only the code from [workloads.py](workloads.py). The local MCP approval setting is for this fixed test alone.
+
+The `t3os` arm uses the [v0.0.8 Codex shell settings](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-desktop-setup#L49-L52) and upstream Bash hook. The `shell` arm uses Codex defaults, which OwnDesk leaves in place. The `python` arm adds a sandboxed [agent-python](../../bin/agent-python) interpreter for analysis. Neither shell arm starts a desktop.
+
+## Reading the output
+
+The first untimed client initializes each profile's Codex home without executing tools. Each measured session starts a new process. Add `--fresh` to include first-use database creation every time.
+
+- **Call** runs from dispatch of the fixed request to arrival of the next model request. It includes client processing, sandbox and tool overhead. Startup runs from launch to first request.
+- **Wall** runs from the first client launch through the last client exit in a cohort. **CPU** uses the dedicated cgroup's `cpu.stat` delta, including the harness and sandbox descendants. Both exclude fixture creation.
+- **Speedup** is the median of T3 OS wall time divided by the other arm's wall time for the same seed and concurrency. Other fields show medians and nearest-rank p95s in milliseconds. With six cohorts the wall p95 is just the maximum.
+- Any wrong output fails the run. Scoring rejects incomplete sessions, duplicate seeds and unmatched arms. Save the raw JSONL as well as the summary.

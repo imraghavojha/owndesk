@@ -99,6 +99,8 @@ Monitor and doctor leave leases alone. Smoke creates a disposable, unseeded desk
 
 ## Verification
 
+[Replay agent workloads](bench/agents/README.md) with one, two or four real Codex clients. Measure shell commands, code edits, tests and data analysis with a fixed local request sequence.
+
 See the [disposable Ubuntu test guide](docs/verification.md) for installed checks, synthetic sign-ins, fault replay and GUI task grading. The [first-round results](docs/results.md) and [experiment log](docs/experiments.md) cover earlier desktop resource use and latency. The [candidate review record](https://github.com/imraghavojha/owndesk/blob/cloud/owndesk-release-candidate/docs/round2.md) accompanies the tested source after verification.
 
 See [measured XPS and T3OS results](docs/desktop-manager.md), [manager operations](docs/operations.md#openbox-manager), the [feature comparison](docs/t3os-comparison.md) and [Openbox instructions](docs/xps.md#try-an-agent-desktop-with-openbox) for the experimental lightweight session.

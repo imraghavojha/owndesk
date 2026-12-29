@@ -6,7 +6,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [installed, isolation, profiles, gui, tasks, faults, soak, transfers, extended, all, baseline, pair, compare, profile, web, pressure, reclaim, budget, endurance, first, first-pressure]
+        options: [installed, isolation, profiles, gui, tasks, faults, soak, transfers, extended, all, baseline, pair, compare, profile, web, pressure, reclaim, budget, endurance, first, first-pressure, agents]
         default: installed
         required: true
       control:
@@ -42,7 +42,7 @@ jobs:
           fetch-depth: 0
       - run: tests/verify/ubuntu.sh fast
   installed:
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: inputs.suite != 'agents' && (github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
       matrix:
@@ -83,3 +83,53 @@ jobs:
           path: reports/
           if-no-files-found: warn
           retention-days: 7
+  agents:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'agents'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3os
+          ref: d40d76f0d684dceb67251a382da00bfffab57d78
+          path: t3os
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap ripgrep zstd
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @openai/codex@0.180.0
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: |
+          mkdir reports
+          {
+            git rev-parse HEAD
+            git -C t3os rev-parse HEAD
+            codex --version
+            git --version
+            python3 --version
+            uname -srmo
+            nproc
+            lscpu | grep 'Model name:'
+          } | tee reports/host.txt
+          for agents in 1 2 4; do
+            for task in coding analysis; do
+              sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                --working-directory="$PWD" --setenv="PATH=$PATH" -- \
+                python3 -B bench/agents/replay.py --t3os t3os --agents "$agents" --task "$task" >> reports/raw.jsonl
+            done
+          done
+          python3 bench/agents/score.py reports/raw.jsonl | tee reports/summary.jsonl
+        shell: bash
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: agents-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
