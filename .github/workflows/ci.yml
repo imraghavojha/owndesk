@@ -7,6 +7,11 @@ on:
         options: [server, node, monitor, shared, checkouts, groups, dependencies, vue]
         default: server
         required: true
+      verification:
+        description: Test scheduling for dependency trials
+        type: choice
+        options: [concurrent, serial]
+        default: concurrent
 permissions:
   contents: read
 jobs:
@@ -212,6 +217,7 @@ jobs:
     if: contains(fromJSON('["dependencies","vue"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
+      CHECKS: ${{ inputs.verification }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -262,7 +268,7 @@ jobs:
           sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             --working-directory="$PWD" -p PrivateNetwork=yes -- \
             /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
-            python3 -B dependencies/worktrees.py sample "$d/store" "$SUITE" > reports/install.jsonl
+            python3 -B dependencies/worktrees.py sample "$d/store" "$SUITE" "$CHECKS" > reports/install.jsonl
           jq -se 'length == 18 and all(.[]; .passed > 0) and (map(.digest)|unique|length) == 1' reports/install.jsonl
       - uses: actions/upload-artifact@v6
         if: always()

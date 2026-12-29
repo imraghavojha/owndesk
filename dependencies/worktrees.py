@@ -4,7 +4,9 @@ import hashlib, json, os, resource, subprocess, sys, tempfile, time
 from pathlib import Path
 
 STORE = Path(sys.argv[2]).resolve()
-SUITE = sys.argv[3] if len(sys.argv) == 4 else "dependencies"
+SUITE = sys.argv[3]
+CHECKS = sys.argv[4]
+assert CHECKS in ("concurrent", "serial")
 if SUITE == "dependencies":
     PROJECTS = ["--filter", "@t3tools/monorepo", "--filter", "@t3tools/shared..."]
     ROOT = "packages/shared"
@@ -98,14 +100,14 @@ def measure(source, temp):
             assert len(set(resolved)) == (1 if mode == "global" else count)
             added = size(STORE, *group) - initial
             start = time.perf_counter()
-            outcomes = list(pool.map(verify, group))
+            outcomes = list(pool.map(verify, group)) if CHECKS == "concurrent" else list(map(verify, group))
             tests = time.perf_counter() - start
             if reference is None:
                 reference = outcomes[0]
             assert all(x == reference for x in outcomes)
             for path in group:
                 invoke(repo, "git", "worktree", "remove", "--force", path)
-            print(json.dumps(dict(mode=mode, agents=count, trial=trial, install_s=round(duration, 4),
+            print(json.dumps(dict(mode=mode, agents=count, trial=trial, tests=CHECKS, install_s=round(duration, 4),
                   cpu_s=round(cost, 4), extra_bytes=added, verify_s=round(tests, 4), passed=reference[0],
                   digest=reference[1])), flush=True)
 
