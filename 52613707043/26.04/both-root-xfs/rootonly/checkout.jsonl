@@ -1,0 +1,13 @@
+{"version": "git version 2.53.0", "source": "5bb26063d1d50fd024d6f5e22b0245e6075c751f", "files": 41725, "cpus": 6, "filesystem": "xfs"}
+{"arm": "stock", "trial": 0, "agents": 1, "wall_ms": 5482.46, "cpu_ms": 5639.51, "times": [{"add_ms": 4197.97, "status_ms": 1284.11}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 1, "wall_ms": 3794.97, "cpu_ms": 6021.94, "times": [{"add_ms": 3644.85, "status_ms": 149.91}], "verified": true}
+{"arm": "auto", "trial": 0, "agents": 1, "wall_ms": 4683.85, "cpu_ms": 10331.26, "times": [{"add_ms": 2475.11, "status_ms": 2208.56}], "verified": true}
+{"arm": "stock", "trial": 0, "agents": 4, "wall_ms": 13309.48, "cpu_ms": 28662.64, "times": [{"add_ms": 9845.9, "status_ms": 378.8}, {"add_ms": 9730.23, "status_ms": 394.61}, {"add_ms": 10496.01, "status_ms": 2423.31}, {"add_ms": 13044.28, "status_ms": 263.39}], "verified": true}
+{"arm": "two", "trial": 0, "agents": 4, "wall_ms": 13404.99, "cpu_ms": 39389.57, "times": [{"add_ms": 10967.17, "status_ms": 2202.93}, {"add_ms": 13224.57, "status_ms": 178.92}, {"add_ms": 11049.91, "status_ms": 259.64}, {"add_ms": 10746.92, "status_ms": 2437.86}], "verified": true}
+{"arm": "auto", "trial": 0, "agents": 4, "wall_ms": 13914.83, "cpu_ms": 40916.38, "times": [{"add_ms": 10468.83, "status_ms": 568.18}, {"add_ms": 13424.7, "status_ms": 489.56}, {"add_ms": 13256.14, "status_ms": 309.84}, {"add_ms": 11079.27, "status_ms": 169.63}], "verified": true}
+{"arm": "stock", "trial": 1, "agents": 4, "wall_ms": 12747.07, "cpu_ms": 29585.95, "times": [{"add_ms": 11942.82, "status_ms": 803.67}, {"add_ms": 11536.76, "status_ms": 862.2}, {"add_ms": 11804.22, "status_ms": 848.87}, {"add_ms": 11601.47, "status_ms": 1006.62}], "verified": true}
+{"arm": "auto", "trial": 1, "agents": 4, "wall_ms": 13947.26, "cpu_ms": 41579.6, "times": [{"add_ms": 13055.2, "status_ms": 211.96}, {"add_ms": 13500.53, "status_ms": 392.51}, {"add_ms": 13529.87, "status_ms": 416.93}, {"add_ms": 13461.96, "status_ms": 459.25}], "verified": true}
+{"arm": "two", "trial": 1, "agents": 4, "wall_ms": 13445.61, "cpu_ms": 38958.18, "times": [{"add_ms": 13193.25, "status_ms": 186.78}, {"add_ms": 12834.76, "status_ms": 610.46}, {"add_ms": 10229.34, "status_ms": 207.98}, {"add_ms": 12470.59, "status_ms": 343.16}], "verified": true}
+{"arm": "stock", "trial": 1, "agents": 1, "wall_ms": 5435.15, "cpu_ms": 5421.22, "times": [{"add_ms": 4506.76, "status_ms": 928.18}], "verified": true}
+{"arm": "auto", "trial": 1, "agents": 1, "wall_ms": 3615.34, "cpu_ms": 9300.71, "times": [{"add_ms": 2608.61, "status_ms": 1006.56}], "verified": true}
+{"arm": "two", "trial": 1, "agents": 1, "wall_ms": 3732.92, "cpu_ms": 6408.62, "times": [{"add_ms": 3362.02, "status_ms": 370.73}], "verified": true}

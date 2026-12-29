@@ -10,6 +10,8 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). The ex
 
 [Live terminal tasks](live/terminal.md) include 32 runs over eight problems. T3 OS solved 16/16 and OwnDesk solved 14/16 on this subset. [Private workspaces](dependencies/overlay.md) compare full and sparse worktrees, disposable overlays and ordinary copies. [Tool discovery](boot/resident.md) measures memory with 12 Codex sessions before and after the first tool request.
 
+[Six fresh installations](boot/size.md) measure the tradeoff between disk footprint, cold startup and concurrent checkouts. [Parallel numerical checks](capacity/nested.md) compare elapsed time, CPU and exact output under several thread settings.
+
 ## Running on T3 OS
 
 The [source map](boot/source.md) explains which settings are inherited from the complete release. [The complete installer test](boot/parity.md) boots the published T3 OS release and runs the focused OwnDesk tools inside the resulting VM. A separate test measures how the T3 OS file-watcher settings affect 12 simultaneous worktrees on Ubuntu Minimal. [Final profile checks](boot/parity.md#shipped-cloud-profile) repeat those watches, logout tests and 2,688 sandboxed calls using the committed configuration.
