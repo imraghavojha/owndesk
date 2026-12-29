@@ -63,7 +63,7 @@ The [clean installation comparison](footprint/) records the package plan with an
 
 The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP server for 36 attempts on three web tasks and three editor tasks. Its timings include model and network delays and use separate scores.
 
-The [32-minute endurance run](installed/) checks two concurrent OwnDesk desktops on XFCE against an earlier OwnDesk build.
+The [installed tests](installed/) cover long XFCE browser sessions and exact file saves after transferring text between applications on Openbox. They compare OwnDesk builds.
 
 ## Replay a run
 
