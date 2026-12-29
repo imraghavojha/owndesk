@@ -1,0 +1,16 @@
+ssh_ready_s 13
+initialized_s 43
+tool_checks own
+os ubuntu 24.04
+root_used_bytes 2384142336
+packages 626
+installed_kib 1551926
+active_services 13
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+configure_build_test_s 3.32 cpu_user 5.28 cpu_system 0.88 max_rss_kib 44348
+verified

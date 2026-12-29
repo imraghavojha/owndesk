@@ -2,15 +2,17 @@
 
 Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
 
-[The focused branch](https://github.com/imraghavojha/owndesk/tree/90f95e7104754bb21227f4a27b7170d4eb8173b0) ships two tools. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
+[The focused branch](https://github.com/imraghavojha/owndesk/tree/0735d3a172f72aaf316d39c9f473f10f7613d4aa) ships three small tools. [Named jobs](boot/README.md#named-jobs-on-the-three-tool-profile) check process exit, logs and cleanup across SSH sessions. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
 
 ## Starting a coding VM
 
-[The shipped profile](boot/README.md#sandboxed-client-on-the-shipped-profile) passed 2,688 sandboxed tool calls on fresh Ubuntu Minimal guests. Both shell profiles had similar elapsed time on each guest.
+[The two-tool profile](boot/README.md#sandboxed-client-on-the-two-tool-profile) passed 2,688 sandboxed tool calls on fresh Ubuntu Minimal guests. Both shell profiles had similar elapsed time on each guest.
 
 [Fresh Ubuntu guests](boot/README.md) verified the coding tools and ran a real C build over SSH. The comparison with the published T3 OS package list uses the same cloud image. It separates the benefits of shipping fewer tools from build speed.
 
 [Image size](boot/README.md#standard-and-minimal-images) compares the same package requests on two Ubuntu image variants. [Client trials](boot/README.md#client-setup-and-isolation) cover sandbox prerequisites, both shell profiles and guest setup failures. [SSH jobs](boot/README.md#jobs-after-logout) check completed work and failure output after a disconnect.
+
+[Tool coverage](boot/coverage.md) measures the cost of adding Python modules, developer commands and the entire T3 OS base package list on Ubuntu Minimal.
 
 ## Paired replays
 

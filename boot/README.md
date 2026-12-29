@@ -6,7 +6,26 @@ We tested on disposable hosted Linux workers. [The boot script](boot.sh) verifie
 
 [The guest checks](verify.sh) run as the ordinary login user. For both coding profiles they set up a venv, read Git status, search source, compile [zlib](https://github.com/madler/zlib/tree/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf), run upstream static, shared and 64-bit tests, check a compression round trip byte for byte and run a SQLite query. The original OwnDesk checks also cover capacity, two parallel checks, a deliberate failed check, an MCP shell request and two stateful Python calls. No inference, credentials for a model or application-specific optimizations are involved.
 
-## Sandboxed client on the shipped profile
+## Named jobs on the three-tool profile
+
+[0735d3a](https://github.com/imraghavojha/owndesk/tree/0735d3a172f72aaf316d39c9f473f10f7613d4aa) adds an optional wrapper for transient systemd user services. The new package has no dependency on the experimental MCP tool. We verified the checksums of the [CI artifact](https://github.com/imraghavojha/owndesk/actions/runs/52588245357), compared each installed tool, the license and notes against the archive and used the unpacked job helper to run two checks.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| owndesk-headless.tar.gz | 3,968 | `43339e653ed21067c2b8ddba7bf719fe9bcd93ef5281162481c5a6c17434c718` |
+| owndesk-headless.yaml | 10,315 | `9931e1f56c9d39f1d30d1d3ebf22d2d0e52c1a4eba7d0ffb9727a493aed4f042` |
+
+These are the archive and installation instructions. Ubuntu, packages from its mirrors and agent clients cost extra disk space.
+
+[Run 52588462848](https://github.com/imraghavojha/owndesk/actions/runs/52588462848) verified the generated cloud-init file against this hash. The [driver](jobs.sh) started a delayed test of a real zlib build and a separate job that exited with 7. It checked for running jobs, disconnected for 31 seconds and reconnected in another directory. [24.04](../52588462848/24.04/minimal/own.txt) and [26.04](../52588462848/26.04/minimal/own.txt) both passed.
+
+- With stock session settings both jobs disappeared on logout. The wrapper rejected the missing results, kept their start logs and let the caller clean them up.
+- With lingering enabled, all three zlib tests passed, compressed data round-tripped, the failing job reported 7, and the output and error logs matched. The test checked that cleanup removed the jobs and logs.
+- The [user service tests](https://github.com/imraghavojha/owndesk/blob/0735d3a172f72aaf316d39c9f473f10f7613d4aa/tests/owndesk-job.sh) also verify duplicate names, timeouts and a process terminated by SIGTERM. A signal can produce `Result=success` with `ExecMainStatus=15`, so the wrapper checks both.
+
+Run the `named` suite to reproduce the SSH tests. The package leaves login settings unchanged. Use [the setup instructions](https://github.com/imraghavojha/owndesk/blob/0735d3a172f72aaf316d39c9f473f10f7613d4aa/docs/agents.md#keep-a-job-running-after-ssh-logout) for dedicated accounts that should keep working after logout.
+
+## Sandboxed client on the two-tool profile
 
 [Commit 90f95e7](https://github.com/imraghavojha/owndesk/tree/90f95e7104754bb21227f4a27b7170d4eb8173b0) includes Bubblewrap and handles Ubuntu's user namespace restriction. [The CI artifact](https://github.com/imraghavojha/owndesk/actions/runs/52584244180) contains two tools, agent notes and the license, plus a separate cloud-init file.
 

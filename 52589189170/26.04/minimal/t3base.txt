@@ -1,0 +1,11 @@
+ssh_ready_s 9
+initialized_s 70
+tool_checks t3base
+os ubuntu 26.04
+root_used_bytes 2973437952
+packages 715
+installed_kib 2066051
+active_services 13
+extended_verified
+configure_build_test_s 2.75 cpu_user 4.69 cpu_system 0.45 max_rss_kib 50056
+verified
