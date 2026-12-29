@@ -10,7 +10,7 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). The ex
 
 [Live terminal tasks](live/terminal.md) include 32 runs over eight problems. T3 OS solved 16/16 and OwnDesk solved 14/16 on this subset. [Private workspaces](dependencies/overlay.md) compare full and sparse worktrees, disposable overlays and ordinary copies. [Prepared worktrees](dependencies/pool.md) compare repeated edits against temporary overlays and full copies on XFS and ext4. [Tool discovery](boot/resident.md) measures memory with 12 Codex sessions before and after the first tool request.
 
-[Source navigation](live/navigation.md) compares 64 new cloud repair attempts against 16 failing baselines and passing historical fixes. [Shared VM images](boot/images.md) compare four boots from one installation with and without compression.
+[Git status during Codex turns](shared/git.md) measures CPU, elapsed time, consistency after deletes and sandbox behavior. [Source navigation](live/navigation.md) compares 64 new cloud repair attempts against 16 failing baselines and passing historical fixes. [Shared VM images](boot/images.md) compare four boots from one installation with and without compression.
 
 [Six fresh installations](boot/size.md) measure the tradeoff between disk footprint, cold startup and concurrent checkouts. [Parallel numerical checks](capacity/nested.md) compare elapsed time, CPU and exact output under several thread settings.
 

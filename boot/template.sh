@@ -26,10 +26,13 @@ start=$(tick)
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.
 chmod 0400 "$stock"
-sudo env LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$dir/stage.qcow2" \
+# An unprivileged libguestfs appliance needs to read the hosted runner's kernel.
+sudo setfacl -m "u:$USER:rw" /dev/kvm
+sudo setfacl -m "u:$USER:r" "/boot/vmlinuz-$(uname -r)"
+LIBGUESTFS_BACKEND=direct virt-customize --format qcow2 -a "$dir/stage.qcow2" \
     --upload "$dir/apt-options:/etc/apt/apt.conf.d/90-owndesk" --chmod 0644:/etc/apt/apt.conf.d/90-owndesk \
     --run "$dir/prepare" --no-logfile
-sudo chown "$(id -u):$(id -g)" stage.qcow2
+sudo setfacl -x "u:$USER" "/boot/vmlinuz-$(uname -r)"
 prepared=$(tick)
 qemu-img check -f qcow2 stage.qcow2
 qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 ready.img
