@@ -1,0 +1,27 @@
+diff --git a/tools/cloud-init.sh b/tools/cloud-init.sh
+index cc58ee2..9b3e581 100755
+--- a/tools/cloud-init.sh
++++ b/tools/cloud-init.sh
+@@ -11,17 +11,20 @@ runcmd:
+     set -eu
+     sysctl -p /etc/sysctl.d/90-owndesk.conf
+     export DEBIAN_FRONTEND=noninteractive
+-    apt-get install -y --no-install-recommends \
++    apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends \
+       bubblewrap build-essential curl file git jq python-is-python3 \
+       python3-bs4 python3-pil python3-requests python3-venv ripgrep sqlite3 time tmux unzip
+     # Ubuntu 24.04 ships Bubblewrap's AppArmor profile separately.
+     profile=/etc/apparmor.d/bwrap-userns-restrict
+     if [ ! -e "$profile" ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+-        apt-get install -y --no-install-recommends apparmor-profiles
++        apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends apparmor-profiles
+         install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
+         apparmor_parser -r "$profile"
+     fi
+ write_files:
++  - path: /etc/apt/apt.conf.d/90-owndesk
++    content: |
++      Acquire::IndexTargets::deb::Packages::KeepCompressed "true";
+   - path: /etc/sysctl.d/90-owndesk.conf
+     content: |
+       fs.inotify.max_user_watches = 524288
