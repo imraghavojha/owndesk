@@ -8,7 +8,7 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). The ex
 
 [Installed Codex trials](boot/installed.md) compare the release, the full overlay and a proposed startup change on the same guest. [Four simultaneous builders](dependencies/reuse.md) cover compiler caches with cold, warm and mixed revisions. [Cloud image storage](boot/packages.md) includes update and reinstall checks.
 
-[Live terminal tasks](live/terminal.md) include 32 runs over eight problems. T3 OS solved 16/16 and OwnDesk solved 14/16 on this subset. [First workspace measurements](52615443859/26.04/overlay.jsonl) use `bwrap` on Ubuntu 26.04. The child CPU counter in that first run missed work across PID namespaces. Use only its wall times, patch checks and disk counts.
+[Live terminal tasks](live/terminal.md) include 32 runs over eight problems. T3 OS solved 16/16 and OwnDesk solved 14/16 on this subset. [Private workspaces](dependencies/overlay.md) compare full and sparse worktrees, disposable overlays and ordinary copies. [Tool discovery](boot/resident.md) measures memory with 12 Codex sessions before and after the first tool request.
 
 ## Running on T3 OS
 

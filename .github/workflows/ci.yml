@@ -617,7 +617,7 @@ jobs:
       - uses: actions/checkout@v6
         if: inputs.suite != 'boot'
         with:
-          ref: ${{ (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '06cab19a79d0078e61a1af599cf3cf283baf0f07' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
+          ref: ${{ (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the pinned profile
@@ -646,7 +646,7 @@ jobs:
             expected=a3381620ca10fa18003a1f89a26cb359d2593c5269728ed89b5d1151ca1a467c
           fi
           if [[ "${{ inputs.suite }}" == confirm ]]; then
-            expected=2020aadfc9ac2c9038fea2bb528b4317b4b823bd32cf2c1aa99ddb80d82fc7fc
+            expected=c8f1366aa169888e36564ce567f65b74743552a81356064c1bc813c1df41aaa9
           fi
           if [[ "${{ inputs.suite }}" == waiting ]]; then
             expected=eb32ccdefe5a390b7efd9ce1e079a7a188f58252436b0956a7cd8d2fc406d77c
