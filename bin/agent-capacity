@@ -36,8 +36,17 @@ BEGIN {
         sub(/\/[^/]+$/, "", dir)
     }
 
-    cmd = "nproc && df -B1M --output=avail ."
+    cmd = "nproc"
     cmd | getline n
+    if (close(cmd)) exit 1
+    if (ARGV[1] == "jobs") {
+        # Keep the last worker for fractional cores, bounded by CPU affinity.
+        if (quota && quota < n) n = int(quota) + (quota > int(quota))
+        print n
+        exit
+    }
+
+    cmd = "df -B1M --output=avail ."
     cmd | getline
     cmd | getline free
     if (close(cmd)) exit 1

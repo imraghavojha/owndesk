@@ -1,10 +1,12 @@
 # Shell and code
 
-Group related reads and searches in one shell call. Keep output focused. When practical, run the relevant check immediately after editing.
+Group related reads in one shell call. For all lines matching any of several strings in the same files, use one search like `rg -nF -e first -e second src`. Keep output focused. When practical, run the relevant check immediately after editing.
 
 Before a large build, use `agent-capacity` when available to check CPU quotas, shared memory limits and disk space.
 
-For independent pass/fail checks, use `agent-check -j 2 'check one' 'check two'` when available (`bin/agent-check` in this checkout). Run heavy builds one at a time. Use the shell directly for full logs or interactive commands.
+For independent pass/fail checks, use `agent-check 'check one' 'check two'` when available. Run heavy builds one at a time. Use the shell directly for full logs or interactive commands.
+
+For trusted background jobs in a systemd login shell, see `owndesk-job --help` when available. Surviving logout requires user lingering. Keep sandboxed work in its sandbox.
 
 # Private desktop
 

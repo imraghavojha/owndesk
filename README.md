@@ -8,19 +8,21 @@
 
 ## Run independent checks
 
-Use the regular shell for coding and data work. Group related reads and searches into one call. For independent checks, run this from the checkout with Bash 5.1+ and GNU coreutils. No installation or service is required.
+Use the regular shell for coding and data work. Group related reads and searches into one call. For independent checks, run this from the checkout on Linux with Bash 5.1+, awk and coreutils. No installation or service is required.
 
 ```sh
-bin/agent-check -j 2 'bash -n bin/agent-check' 'tests/agent-check.sh'
+bin/agent-check 'bash -n bin/agent-check' 'tests/agent-check.sh'
 ```
 
-Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
+Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. By default, `agent-check` uses `nproc` capped at the visible CPU quota rounded up. Run `bin/agent-capacity jobs` to see the worker count. Use `-j 1` for heavy builds on a shared machine.
 
-Before a large build, run `bin/agent-capacity` on Linux. It uses awk and GNU coreutils to show CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
+Before a large build, run `bin/agent-capacity` on Linux. It shows CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
 
-For several agents working on one repository, see [parallel worktrees](bench/agents/README.md#parallel-worktrees) for checkout costs and an optional way to reuse installed packages.
+For long builds in a systemd login session, [run a named job](docs/agents.md#keep-a-job-running-after-ssh-logout) with `bin/owndesk-job start build -- make`. Check the result with `bin/owndesk-job status build --wait 60`.
 
-For repeated Python analysis, the [experimental workspace server](bench/agents/README.md#experimental-workspace-server) keeps imports and variables between calls. Per-call approvals can outweigh the time it saves.
+For several agents working on one repository, see [parallel worktrees](docs/agents.md#parallel-worktrees) for checkout costs and an optional way to reuse installed packages.
+
+For repeated Python analysis, the [experimental workspace server in this checkout](bench/agents/README.md#experimental-workspace-server) keeps imports and variables between calls. Per-call approvals can outweigh the time it saves.
 
 ## Use the tools from another project
 
@@ -33,13 +35,31 @@ export PATH="$PWD/owndesk/bin:$PATH"
 agent-capacity
 ```
 
-The archive contains the three executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
+The archive contains `agent-capacity`, `agent-check`, `owndesk-job`, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
+
+## Build on the full T3 OS installer
+
+For a dedicated PC, use the [T3 OS 0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8) with OwnDesk’s three shell tools. From the OwnDesk checkout, choose a new directory outside the project.
+
+```sh
+tools/t3os.sh ~/t3os
+```
+
+This downloads the pinned release, verifies its SHA-256 and prepares a local installer tree. It adds the tools to `/usr/local/bin` in the image and appends the shell guide to the instructions that T3 OS gives Codex and Claude. The upstream installer handles storage, agents, development tools, networking and the T3 OS desktop. The separate OwnDesk desktop below stays optional.
+
+**Use a spare machine.** The script only prepares files. The T3 OS installer can erase a disk and grants the agent account passwordless sudo. Review [T3 OS security](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/security.md) and keep the built image private because it contains host keys.
+
+Follow the [setup guide](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/setup-by-hand.md) in `~/t3os`. In step 1, install the prerequisites, skip the download and extraction, then run `cd ~/t3os` and check your SSH key. Set `T3OS_INSTALL_PING=0` in the build settings to turn off the upstream installation ping.
 
 ## Start a coding VM
 
-For a fresh Ubuntu cloud image, run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
+Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
 
-First boot installs the three tools in `/usr/local/bin`, plus Git, the C/C++ build tools, Python virtual environments, ripgrep, SQLite and a few shell utilities. It needs access to the Ubuntu package mirrors. Bring your own agent client and project-specific runtimes. The profile leaves login settings alone and starts no OwnDesk service.
+First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service.
+
+The VM uses [T3 OS’s file limits](https://github.com/imraghavojha/owndesk/blob/0a44ffcd6940ff9bd0b4587be8efce660258e34b/boot/parity.md#file-watching-in-parallel-worktrees). Each user gets 524,288 file watches and 1,024 inotify instances. New user logins and systemd user services get open-file limits of 65,536 soft and 1,048,576 hard. This let 12 simultaneous T3 Code worktrees watch edits on both Ubuntu releases. Three worked with the original limits.
+
+The VM includes Bubblewrap for sandboxed commands. On images that restrict user namespaces and lack the Bubblewrap profile, it installs and loads [Ubuntu’s AppArmor profile](https://developers.openai.com/codex/concepts/sandboxing#prerequisites). The system-wide restriction stays in place.
 
 After connecting, run
 
@@ -47,8 +67,17 @@ After connecting, run
 cloud-init status --wait
 agent-capacity
 agent-check 'git --version' 'python -c "import sqlite3"'
-cat /usr/local/share/owndesk/shell.md
+python -c 'import bs4, requests, PIL'
 ```
+
+For Codex, use the [CLI installer](https://developers.openai.com/codex/cli) as your login user. Sign in after boot. Keep credentials out of cloud-init. To load the [shell instructions](AGENTS.md#shell-and-code) across projects on a fresh account, run
+
+```sh
+mkdir -p "${CODEX_HOME:-$HOME/.codex}"
+ln -sT /usr/local/share/owndesk/shell.md "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
+```
+
+The link leaves any existing file in place. If you already have instructions, copy in the relevant lines. [Codex reads an override first](https://developers.openai.com/codex/guides/agents-md). For unattended work, see [jobs that survive SSH logout](docs/agents.md#keep-a-job-running-after-ssh-logout).
 
 ## Use a private desktop
 
