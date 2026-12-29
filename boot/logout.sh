@@ -12,7 +12,7 @@ if [[ $1 == start ]]; then
     fi
     loginctl show-user "$USER" -p Linger
     opts=(--user --quiet -d -E PATH --expand-environment=no --service-type=exec --remain-after-exit)
-    systemd-run "${opts[@]}" --unit="$ok" -- bash -ec '
+    systemd-run "${opts[@]}" --unit="$ok" -p "StandardOutput=append:$PWD/$2.build-out" -p StandardError=inherit -- bash -ec '
         echo starting > "$1.started"
         sleep 24
         make test > "$1.log"
@@ -20,10 +20,10 @@ if [[ $1 == start ]]; then
         ./minigzip -c < zlib.h | gzip -dc | cmp - zlib.h
         echo "verified-$1" | tee "$1.done"
     ' bash "$2"
-    systemd-run "${opts[@]}" --unit="$bad" -- bash -ec '
+    systemd-run "${opts[@]}" --unit="$bad" -p "StandardOutput=append:$PWD/$2.exit-out" -p StandardError=inherit -- bash -ec '
         echo starting > "$1.failure-started"
         sleep 24
-        echo "known-failure-$1"
+        echo "known-failure-$1" >&2
         exit 7
     ' bash "$2"
     for _ in {1..50}; do
@@ -50,8 +50,8 @@ for item in "$ok:success:0" "$bad:exit-code:7"; do
     [[ $(systemctl --user show -p Result --value "$unit") == "$result" ]]
     [[ $(systemctl --user show -p ExecMainStatus --value "$unit") == "$code" ]]
 done
-journalctl --user -u "$ok" --no-pager -o cat | grep -Fx "verified-$2"
-journalctl --user -u "$bad" --no-pager -o cat | grep -Fx "known-failure-$2"
+grep -Fx "verified-$2" "$2.build-out"
+grep -Fx "known-failure-$2" "$2.exit-out"
 systemctl --user stop "$ok"
 systemctl --user reset-failed "$bad"
 echo "jobs_verified $2"
