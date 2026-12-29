@@ -2,7 +2,7 @@
 
 These development runs compare the Openbox profile of OwnDesk with the [T3 OS 0.0.8 desktop](https://github.com/pingdotgg/t3os/tree/d40d76f0d684dceb67251a382da00bfffab57d78). Each run uses four fresh Ubuntu hosts. Each host runs both systems, in balanced order, with the same Chrome binary and a two-CPU limit. The result covers agent desktops only. It says nothing about model latency, boot time or a complete T3 OS installation.
 
-## Ubuntu 24.04
+## Ubuntu 24.04, input at focus
 
 | Run | OwnDesk commit | Correct jobs, OwnDesk / T3 OS | Successful pairs | Time ratio | With stop | CPU | PSS | Decision |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -27,7 +27,7 @@ In 52456468124 both systems passed admission and all scroll, drop and screenshot
 
 In 52460425441 OwnDesk finished all four continuous workflows on each host and all admission checks. T3 OS missed editor focus in one six-save run and one admission check. On the three hosts where both systems completed all six saves, the elapsed ratio was 0.260 and the repeat-edit ratio was 0.103. The screenshot-click workflow took 0.634 times as long, but resuming the same session took 1.245 times as long. The private release measured 42,295,981 bytes. All four jobs reported failures in the T3 OS arm. The archive includes every attempt.
 
-## Ubuntu 26.04
+## Ubuntu 26.04, input at focus
 
 | Run | OwnDesk commit | Correct jobs, OwnDesk / T3 OS | Successful pairs | Time ratio | With stop | CPU | PSS | Decision |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
@@ -43,6 +43,20 @@ In 52469074555, the adapter launches the registered `agent-desktop mcp` command.
 
 In 52477084578 OwnDesk missed one CSV at width four on seed 30003. The form reached the correct receipt, but the server received no download request. OwnDesk passed all 168 additional trials. T3 OS missed 47 primary and 20 additional trials. Across all primary attempts, including time spent on failures, the two systems delivered 4,316 and 1,537 correct jobs per hour respectively. The 2.81× throughput ratio includes the difference in errors. On matched successes, the median elapsed time ratio was 0.885 and time through cleanup was 1.018. OwnDesk occupied 41,619,707 bytes against 338,413 bytes for T3 OS desktop files.
 
+## Ubuntu 26.04, input after visible content
+
+The focus test can send a keystroke after the visible tab reports focus and before Chrome has painted it. In this separate series both desktops also wait for the first contentful paint on the order, copy and return-visit pages. The wait counts towards task time. No failed input is replayed. Each arm records its selected readiness condition. Interpret each row within its own protocol.
+
+| Run | OwnDesk commit | Correct jobs, OwnDesk / T3 OS | Successful pairs | Time ratio | With stop | CPU | PSS | Decision |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| [52482576750](52482576750) | [88e277a](https://github.com/imraghavojha/owndesk/commit/88e277a54e9841da7adcff71638db5ecc294f00b) | 168 / 167 | 167 | 0.949 | 1.042 | 1.075 | 0.892 | Same product and inputs as 52477084578 with web input after first contentful paint. |
+
+In 52482576750 all 168 additional trials, 16 continuous workflows and four admission tests passed on both systems. The only primary miss was T3 OS losing editor focus at width four on seed 30003. The observed rates were 5,097 and 4,507 correct jobs per hour, a 13.1% lead. In the earlier focus run the lead was 2.81×. These rounds used the same seeds and different fresh hosts. Their difference shows why the result depends on when input starts. It does not isolate the exact effect of paint timing.
+
+For six consecutive edits, OwnDesk took 0.581 times as long overall and 0.152 times as long after the first save. For five web orders the ratios were 0.927 and 0.793. Scroll and drop took 0.779 overall. The screenshot and click workflow took 0.652 overall, but its reconnect step took 1.583. OwnDesk's private release still occupied 41,619,707 bytes versus 338,413 bytes for the T3 OS desktop files.
+
+## Other measurements
+
 The [separate Tk and Chrome replay](replay/) compares first input immediately after readiness and after a one-second pause on one Ubuntu 26.04 guest. It is outside the hosted scores.
 
 The [clean installation comparison](footprint/) records the package plan with and without XFCE and shows why the size ranking depends on which tools and fonts are shared.
@@ -53,12 +67,12 @@ The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP 
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
 
-From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/f3bfa695a9f2cdaeeb4fb55a71bc8227ce0258a1/bench/cloud-paired/score.py) at `f3bfa69`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
+From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/88e277a54e9841da7adcff71638db5ecc294f00b/bench/cloud-paired/score.py) at `88e277a`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
 
 ```sh
 git fetch origin evidence/t3os-v0.0.8
 archive=$(mktemp -d)
 git archive FETCH_HEAD | tar -x -C "$archive"
 (cd "$archive" && sha256sum --quiet -c SHA256SUMS)
-python3 -B bench/cloud-paired/score.py "$archive/52477084578" --require 0.8
+python3 -B bench/cloud-paired/score.py "$archive/52482576750" --require 0.8
 ```
