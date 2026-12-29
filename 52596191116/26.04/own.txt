@@ -1,0 +1,35 @@
+os ubuntu 26.04
+root_used_bytes 5864689664
+packages 1188
+installed_kib 5116902
+available_kib 9173436
+active_services 24
+nproc 6
+Host available 8959 MiB, disk here 87273 MiB free
+Host stalls (10s) cpu 2.71% memory 0.00% io 3.47%
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+		*** zlib test OK ***
+		*** zlib shared test OK ***
+		*** zlib 64-bit test OK ***
+verified
+LoadState=loaded
+SubState=exited
+Result=success
+ExecMainStatus=0
+ExecMainStatus=0
+verified linger-build
+LoadState=loaded
+SubState=failed
+Result=exit-code
+ExecMainStatus=7
+ExecMainStatus=7
+failure linger-fail
+jobs_verified linger
+LoadState=not-found
+LoadState=not-found
+cleaned linger

@@ -1,0 +1,17 @@
+ssh_ready_s 12
+initialized_s 26
+os ubuntu 26.04
+root_used_bytes 1513287680
+packages 410
+installed_kib 1007465
+available_kib 2435652
+active_services 13
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!
+Failed to watch .; upper limit on inotify watches reached!

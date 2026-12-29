@@ -4,6 +4,10 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These 
 
 [The focused branch](https://github.com/imraghavojha/owndesk/tree/0735d3a172f72aaf316d39c9f473f10f7613d4aa) ships three small tools. [Named jobs](boot/README.md#named-jobs-on-the-three-tool-profile) check process exit, logs and cleanup across SSH sessions. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
 
+## Running on T3 OS
+
+[The complete installer test](boot/parity.md) boots the published T3 OS release and runs the focused OwnDesk tools inside the resulting VM. A separate test measures how the T3 OS file-watcher settings affect 12 simultaneous worktrees on Ubuntu Minimal.
+
 ## Starting a coding VM
 
 [The two-tool profile](boot/README.md#sandboxed-client-on-the-two-tool-profile) passed 2,688 sandboxed tool calls on fresh Ubuntu Minimal guests. Both shell profiles had similar elapsed time on each guest.
