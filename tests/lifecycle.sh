@@ -91,8 +91,8 @@ bash -euo pipefail <<'BUS_FIXTURE'
         printf '[D-BUS Service]\n Name = %s \t\n' "$alias" > "$XDG_DATA_HOME/dbus-1/services/$alias.service"
     done
     printf 'Name=org.freedesktop.secrets\r\n' > "$XDG_DATA_HOME/dbus-1/services/alias.service"
-    source lib/session
-    seed_session_bus
+    export XDG_CONFIG_HOME=$fixture/roots/config
+    python3 -IBS lib/session-setup.py "$runtime"
     [[ $runtime/dbus-services/files.service -ef $XDG_DATA_HOME/dbus-1/services/files.service ]]
     [[ $runtime/dbus-services/reader.service -ef $XDG_RUNTIME_DIR/dbus-1/services/reader.service ]]
     for file in "$XDG_DATA_HOME"/dbus-1/services/*.service; do

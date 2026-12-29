@@ -15,10 +15,8 @@ import time
 def private_bus(runtime):
     """Bring up the same filtered activation directory while X initializes."""
     import runpy
-    lib = Path(__file__).resolve().parent
-    runpy.run_path(str(lib / "session-bus.py"))["prepare"](runtime / "dbus-services")
-    config = runtime / "session-bus.conf"
-    config.write_bytes((lib.parent / "config/session-bus.conf").read_bytes())
+    setup = runpy.run_path(str(Path(__file__).with_name("session-setup.py")))
+    config = setup["prepare"](runtime)
     daemon = subprocess.Popen(["dbus-daemon", "--nofork", "--print-address=1", "--config-file=" + str(config)],
                               stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
     with daemon.stdout as out:
@@ -28,24 +26,6 @@ def private_bus(runtime):
     os.environ["DBUS_SESSION_BUS_ADDRESS"] = address
     print(address, flush=True)
     return daemon
-
-
-def office_defaults(config):
-    # Assemble the whole default tree beside the destination, as in the
-    # XFCE path. Never replace a user's existing preference directory.
-    import tempfile
-    profile = config / "libreoffice"
-    if profile.exists() or profile.is_symlink():
-        return
-    config.mkdir(parents=True, exist_ok=True)
-    source = Path(__file__).resolve().parents[1] / "config/libreoffice-preferences.xcu"
-    with tempfile.TemporaryDirectory(dir=config, prefix=".libreoffice.") as temporary:
-        staging = Path(temporary) / "profile"
-        user = staging / "4/user"
-        user.mkdir(parents=True)
-        (user / "registrymodifications.xcu").write_bytes(source.read_bytes())
-        if not profile.exists() and not profile.is_symlink():
-            staging.rename(profile)
 
 
 class DesktopApps(socketserver.UnixStreamServer):
@@ -67,10 +47,6 @@ class DesktopApps(socketserver.UnixStreamServer):
                 prefs["seed_preferences"](profile / "Default/Preferences", Path(os.environ["OWNDESK_DOWNLOADS"]))
             except (OSError, ValueError, TypeError, AttributeError):
                 print("Could not seed Chrome preferences.", file=sys.stderr)
-            try:
-                office_defaults(Path(os.environ["XDG_CONFIG_HOME"]))
-            except OSError:
-                print("Could not seed LibreOffice preferences.", file=sys.stderr)
             super().__init__(str(runtime / "apps.sock"), AppRequest)
             (runtime / "apps.ready").touch()
             return

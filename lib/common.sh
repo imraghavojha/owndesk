@@ -214,13 +214,13 @@ set_desktop_env() {
     export DCONF_PROFILE=$lib_dir/../config/dconf-profile GSETTINGS_BACKEND=dconf
     export XDG_CONFIG_DIRS=/etc/xdg XDG_DATA_DIRS=/usr/local/share:/usr/share
     # The current CLI can also attach to desktops started by an older release.
-    if [[ -x $runtime/bin/google-chrome ]]; then
+    if [[ ${1:-} == prepare || -x $runtime/bin/google-chrome ]]; then
         if [[ $PATH != "$runtime/bin:"* ]]; then export PATH="$runtime/bin:$PATH"; fi
         # XFCE may open URLs through Debian's sensible-browser helper.
         export BROWSER=$runtime/bin/google-chrome
         export XDG_DATA_DIRS=$runtime/share:$XDG_DATA_DIRS
     fi
-    if [[ -r $runtime/dconf-profile ]]; then
+    if [[ ${1:-} == prepare || -r $runtime/dconf-profile ]]; then
         export DCONF_PROFILE=$runtime/dconf-profile
         export XDG_CONFIG_DIRS=$runtime/config:$XDG_CONFIG_DIRS
     fi

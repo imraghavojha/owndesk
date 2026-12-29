@@ -28,22 +28,6 @@ managed_helper() {
     exec "$@"
 }
 
-seed_session_bus() {
-    python3 -IBS "$lib_dir/session-bus.py" "$runtime/dbus-services"
-    cp -- "$lib_dir/../config/session-bus.conf" "$runtime/session-bus.conf"
-}
-
-seed_libreoffice_config() (
-    local profile=$XDG_CONFIG_HOME/libreoffice staged
-    [[ ! -e $profile && ! -L $profile ]] || return 0
-    staged=$(mktemp -d -- "$XDG_CONFIG_HOME/.libreoffice.XXXXXXXX") || return
-    trap 'rm -rf -- "$staged"' EXIT
-    install -D -m 0600 -- "$lib_dir/../config/libreoffice-preferences.xcu" \
-        "$staged/4/user/registrymodifications.xcu" || return
-    # Publish the complete profile only if it is still absent.
-    mv -nT -- "$staged" "$profile"
-)
-
 openbox_config() {
     # The interactive switcher can miss Alt release when XTEST sends all
     # four events together. Commit the focus change on Tab instead.
@@ -70,51 +54,6 @@ seed_config() {
     fi
     for channel in "$lib_dir/../config"/xfce/*.xml; do
         [[ -e $config/${channel##*/} ]] || cp -- "$channel" "$config/"
-    done
-    seed_libreoffice_config || log "Could not seed LibreOffice preferences for $token."
-}
-
-seed_dialog_defaults() {
-    # Both layers supply defaults beneath the desktop's writable profile.
-    dconf compile "$runtime/chooser-defaults" "$lib_dir/../config/session-config/dconf"
-    ln -sfnT -- "$lib_dir/../config/session-config" "$runtime/config"
-    cat -- "$lib_dir/../config/dconf-profile" > "$runtime/dconf-profile"
-    printf 'file-db:%s\n' "$runtime/chooser-defaults" >> "$runtime/dconf-profile"
-}
-
-migrate_chrome_launcher() (
-    local generated=$1 personal=$2 staged
-    local command_pattern="^(Exec|TryExec)=$runtime/bin/google-chrome([[:blank:]]|$)"
-    [[ -f $personal && ! -L $personal ]] || return 0
-    if cmp -s -- "$personal" "$generated"; then
-        rm -- "$personal"
-    elif grep -Eq -- "$command_pattern" "$personal"; then
-        # Keep edits to an older generated entry and make its command portable.
-        # The session PATH resolves it to the wrapper while the desktop is running.
-        staged=$(mktemp -- "${personal%/*}/.chrome-launcher.XXXXXXXX")
-        trap 'rm -- "$staged"' EXIT
-        sed -E "s#$command_pattern#\1=google-chrome\2#" "$personal" > "$staged"
-        chmod --reference="$personal" "$staged"
-        mv -fT -- "$staged" "$personal"
-        trap - EXIT
-    fi
-)
-
-seed_chrome_launchers() {
-    local name entry generated applications=$runtime/share/applications
-    mkdir -p -- "$runtime/bin" "$applications"
-    ln -sfnT -- "$lib_dir/sudo" "$runtime/bin/sudo"
-    ln -sfnT -- "$lib_dir/chrome-launch" "$runtime/bin/chrome-temp"
-    # The distro also registers com.google.Chrome as a URL handler.
-    for name in google-chrome google-chrome-stable chromium chromium-browser com.google.Chrome; do
-        ln -sfnT -- "$lib_dir/chrome-launch" "$runtime/bin/$name"
-        entry=/usr/share/applications/$name.desktop
-        [[ -r $entry ]] || continue
-        generated=$applications/$name.desktop
-        # Preserve the vendor entry's URL field codes and desktop actions.
-        sed -E "s#^(Exec|TryExec)=[^[:blank:]]+#\1=$runtime/bin/google-chrome#" \
-            "$entry" > "$generated"
-        migrate_chrome_launcher "$generated" "$data/share/applications/$name.desktop"
     done
 }
 
@@ -155,7 +94,7 @@ start_session() {
     DISPLAY=:$number
     printf '%s\n' "$DISPLAY" > "$runtime/display-reservation"
     exec {display_lock}>&-
-    set_desktop_env
+    set_desktop_env prepare
     install -d -m 0700 -- "$XDG_RUNTIME_DIR" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$state" "$data"
     : >> "$XAUTHORITY"
     xauth -q add "$DISPLAY" MIT-MAGIC-COOKIE-1 "$(mcookie)"
@@ -174,11 +113,6 @@ start_session() {
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Only the full desktop needs the XFCE profile and autostart filters.
     if [[ $session == openbox ]]; then
-        # X needs only its display and cookie. Join the two independent
-        # setup jobs before any private D-Bus or app inherits these paths.
-        wait "$launchers_pid"
-        wait "$defaults_pid"
-        set_desktop_env
         # Listen while X starts. No application is accepted by the CLI or
         # MCP until this service has published its checked display and lease.
         coproc LAUNCHER { managed_helper serve python3 -IS "$lib_dir/apps.py" serve --bind "$runtime" "$state" "${width}x${height}"; }
@@ -439,23 +373,12 @@ case $1 in
             *) die "Unknown OWNDESK_SESSION: $OWNDESK_SESSION" ;;
         esac
         unset DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
-        # Build independent launcher and chooser trees during scratch setup.
-        # Join before D-Bus inherits any of these paths.
-        seed_chrome_launchers &
-        launchers_pid=$!
-        seed_dialog_defaults &
-        defaults_pid=$!
         if [[ -e $scratch || -L $scratch ]]; then
             [[ -d $scratch && -O $scratch && ! -L $scratch ]] || die "Remove the unexpected path $scratch."
             rm -rf -- "$scratch"
         fi
         mkdir -m 0700 -- "$scratch"
         mkdir -p -- "$downloads" "$runtime/xdg"
-        if [[ ${OWNDESK_SESSION:-xfce} != openbox ]]; then
-            wait "$launchers_pid"
-            wait "$defaults_pid"
-            set_desktop_env
-        fi
         # Only this launcher may announce readiness. Do not pass the notify
         # socket to private D-Bus or applications it activates.
         export DESKTOP_NOTIFY_SOCKET=${NOTIFY_SOCKET:?Missing systemd notification socket}
@@ -464,7 +387,8 @@ case $1 in
             start_session
             exit
         fi
-        seed_session_bus
+        set_desktop_env prepare
+        python3 -IBS "$lib_dir/session-setup.py" "$runtime"
         # dbus-run-session uses direct Exec= activation. Do not enable systemd
         # activation: services need the private XDG paths and desktop cgroup.
         exec dbus-run-session --config-file="$runtime/session-bus.conf" -- \
