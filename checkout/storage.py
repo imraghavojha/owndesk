@@ -2,7 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from checkout import ENV, git, report, cpu
-import argparse, os, subprocess, time
+import argparse, os, shutil, subprocess, time
 
 clock = time.perf_counter
 
@@ -58,7 +58,7 @@ def measure(base, expected, arm, n, trial, pool):
                 stub = path.with_suffix(".stub")
                 path.rename(stub)
                 invoke("btrfs", "subvolume", "snapshot", seed, path)
-                (stub / ".git").rename(path / ".git")
+                shutil.move(stub / ".git", path / ".git")
                 stub.rmdir()
             else:
                 invoke("cp", "-a", "--reflink=always", str(seed) + "/.", path)
