@@ -50,11 +50,12 @@ if [[ $node && $("$node" -p 'parseInt(process.versions.node) >= 22') == true ]];
     ln -s "$node" .venv/lib/python*/site-packages/playwright/driver/
 else
     "${install_deps[@]}"
-    # The Linux wheel includes debugging symbols. Strip the private copy
-    # before checking the driver and sealing this release.
+    # The Linux wheel includes debugging symbols in its private Node.
     strip --strip-unneeded .venv/lib/python*/site-packages/playwright/driver/node
 fi
 
+# These wheels also ship debug symbols. Only strip the release's own files.
+strip --strip-unneeded .venv/lib/python*/site-packages/{PIL,greenlet}/*.so
 check_runtime
 touch .venv/.runtime-ready
 trap - EXIT

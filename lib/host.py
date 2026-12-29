@@ -199,7 +199,7 @@ def preflight(report, prefix, *, build=False, clients=(), runtime=RUNTIME, link=
     atomic = run(["/usr/bin/python3", "-IB", "-c", "import ctypes; ctypes.CDLL('libatomic.so.1')"])
     report.check("deps.libatomic", not atomic.code, "Install libatomic1 for the Playwright driver.")
     if build:
-        programs(report, "build", "git tar cargo rustc cc python3")
+        programs(report, "build", "git tar cargo rustc cc strip python3")
         # Loading LLVM from a cold package cache can take longer than a status probe.
         result = run(["rustc", "--version"], timeout=20)
         version = re.search(r"(?m)^rustc (\d+)\.(\d+)", result.out)
