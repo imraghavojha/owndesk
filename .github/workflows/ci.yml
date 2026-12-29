@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped]
         default: server
         required: true
       verification:
@@ -263,7 +263,7 @@ jobs:
           path: reports/
           retention-days: 14
   dependencies:
-    if: contains(fromJSON('["dependencies","vue"]'), inputs.suite)
+    if: contains(fromJSON('["dependencies","vue","scoped"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
       CHECKS: ${{ inputs.verification }}
@@ -293,7 +293,7 @@ jobs:
           echo "$path" > "$d/path"
           cd sample
           projects=()
-          if [[ $SUITE == dependencies ]]; then projects=(--filter @t3tools/monorepo --filter @t3tools/shared...); fi
+          if [[ $SUITE != vue ]]; then projects=(--filter @t3tools/monorepo --filter @t3tools/shared...); fi
           env -i HOME="$d/home" PATH="$path" LANG=C.UTF-8 USER="$(id -un)" \
             pnpm "${projects[@]}" install --ignore-scripts \
               --frozen-lockfile --store-dir "$d/store"
@@ -314,11 +314,18 @@ jobs:
             stat -fc %T "$d"
             du -s -B1 "$d/store" | cut -f1
           } | tee reports/host.txt
+          script=worktrees
+          expected=18
+          if [[ $SUITE == scoped ]]; then
+            script=scoped
+            SUITE=dependencies
+            expected=36
+          fi
           sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             --working-directory="$PWD" -p PrivateNetwork=yes -- \
             /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
-            python3 -B dependencies/worktrees.py sample "$d/store" "$SUITE" "$CHECKS" > reports/install.jsonl
-          jq -se 'length == 18 and all(.[]; .passed > 0) and (map(.digest)|unique|length) == 1' reports/install.jsonl
+            python3 -B "dependencies/$script.py" sample "$d/store" "$SUITE" "$CHECKS" > reports/install.jsonl
+          jq -se --argjson total "$expected" 'length == $total and all(.[]; .passed > 0) and (map(.digest)|unique|length) == 1' reports/install.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
