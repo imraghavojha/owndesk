@@ -81,27 +81,12 @@ class StartupTests(unittest.TestCase):
             worker.type_text("example")
         send.assert_not_called()
 
-    def test_only_animated_buttons_require_extra_key_pacing(self):
-        with patch.object(worker, "desktop_x11") as display, \
-                patch.object(worker, "desktop_clients", return_value=(None, None, 42)), \
-                patch.object(worker.time, "sleep") as sleep, patch.dict(worker.button_times, clear=True):
-            window = display.return_value.create_resource_object.return_value
-            for names in (("new-notes", "NewNotes"), None):
-                window.get_wm_class.return_value = names
-                writer = Mock()
-                worker.steady_typing(writer)("coffee")
-                self.assertEqual([c.args[0] for c in writer.typewrite.call_args_list], [(c,) for c in "coffee"])
-                sleep.assert_not_called()
-            window.get_wm_class.return_value = ("galculator", "Galculator")
-            with patch.object(worker.time, "monotonic", return_value=10) as clock:
-                worker.steady_typing(Mock())("101")
-                self.assertAlmostEqual(sleep.call_args.args[0], .15)
-                clock.return_value += .04
-                # Follow write() with native key chords on the same animated buttons.
-                keys = [("*",), ("1",)]
-                self.assertEqual(list(worker.paced_keys(keys)), keys)
-                self.assertAlmostEqual(sleep.call_args.args[0], .11)
-                self.assertEqual(sleep.call_count, 2)
+    def test_write_preserves_the_callers_typing_options(self):
+        gui = Mock()
+        with patch.object(worker, "settle_launch") as settle:
+            worker.guarded_typing(gui)("coffee", interval=.12, _pause=False)
+        settle.assert_called_once_with(False)
+        gui.typewrite.assert_called_once_with("coffee", interval=.12, _pause=False)
 
     def test_pause_for_pastes(self):
         hotkey = Mock()

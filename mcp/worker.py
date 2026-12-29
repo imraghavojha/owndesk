@@ -827,35 +827,6 @@ def pixel(x, y):
     return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
 
-def animated_buttons():
-    try:
-        client = desktop_x11()
-        active = desktop_clients(client)[2]
-        if active:
-            window = client.create_resource_object("window", active)
-            return any(name.lower() == "galculator" for name in window.get_wm_class() or ())
-    except Exception:
-        pass
-    return False
-
-
-button_times = {}
-
-
-def paced_keys(keys):
-    if not animated_buttons():
-        yield from keys
-        return
-    for key in keys:
-        # Galculator animates each button independently. It can drop the
-        # second 1 in 101, or the second 7 in 7 * 7 across two calls.
-        wait = button_times.get(key, 0) + .15 - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        button_times[key] = time.monotonic()
-        yield key
-
-
 def settle_paste(names, paused):
     # X can deliver Ctrl+S while the editor is still waiting for clipboard
     # data from another application. Allow time only after a paste.
@@ -977,9 +948,6 @@ def send_keys(chords):
                 codes.append(client.keysym_to_keycode(XK.XK_Shift_L))
             codes.append(code)
         mapping[chord] = codes
-    # A shortcut such as Ctrl+S cannot repeat a text key.
-    if all(len(chord) == 1 for chord in chords):
-        chords = paced_keys(chords)
     for chord in chords:
         codes = mapping[chord]
         point = root.query_pointer()
@@ -1001,16 +969,13 @@ def send_keys(chords):
     return True
 
 
-def steady_typing(module):
+def guarded_typing(module):
     typewrite = module.typewrite
 
     def write(message, interval=0.0, _pause=True):
         if message:
             settle_launch(False)
-        chords = ((key,) for key in message)
-        for chord in paced_keys(chords):
-            typewrite(chord, interval=interval, _pause=False)
-        module._handlePause(_pause)
+        return typewrite(message, interval=interval, _pause=_pause)
 
     return write
 
@@ -1057,7 +1022,7 @@ def input_modules():
                 module.PAUSE = 0.005 if fast_session else 0.04
                 if fast_session:
                     module.hotkey = paced_hotkey(module)
-                module.write = module.typewrite = steady_typing(module)
+                module.write = module.typewrite = guarded_typing(module)
 
     for name in ("pyscreeze", "pyautogui"):
         spec = util.find_spec(name)
