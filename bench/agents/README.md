@@ -17,10 +17,12 @@ python3 bench/agents/score.py coding.jsonl analysis.jsonl
 
 Choose 1, 2 or 4 clients. Six rounds balance order across all permutations. Use a new `--seed` range for additional runs. CI's manual `agents` suite runs each combination on Ubuntu 24.04 and 26.04. Keep each host's results separate.
 
+**Access modes.** The local commands above use a sandbox. CI repeats the same workloads on disposable runners with `--full-access`, which removes per-command sandboxing and launches the MCP server directly. Use that comparison only in a disposable environment without credentials. This matches the [T3 Code full-access mode](https://github.com/pingdotgg/t3code/blob/5a750d1a8cbf7911424c0d3515eadaba4a784d44/apps/server/src/provider/CodexProvider.ts) for the client. Scoring keeps the modes separate.
+
 ## What runs
 
-- **Coding** starts from a disposable Git commit, inspects files, searches source and history, reproduces a test failure, edits the source, checks the diff, compiles, reruns tests and checks the worktree. The driver also reads the resulting source. Clients use a workspace-write sandbox.
-- **Analysis** reads seeded JSONL and SQLite data from a read-only sandbox. Every arm runs the same snippets, reopening its inputs each time. The driver computes the answers when it generates the rows.
+- **Coding** starts from a disposable Git commit, inspects files, searches source and history, reproduces a test failure, edits the source, checks the diff, compiles, reruns tests and checks the worktree. The driver also reads the resulting source. The default sandbox allows workspace writes.
+- **Analysis** reads seeded JSONL and SQLite data. The default sandbox is read-only. Every arm runs the same snippets, reopening its inputs each time. The driver computes the answers when it generates the rows and checks that write access matches the requested mode.
 
 Each client gets an isolated home, a clean environment and its own working directory. No API key, user configuration or desktop is required. The server sends only the code from [workloads.py](workloads.py). The local MCP approval setting is for this fixed test alone.
 

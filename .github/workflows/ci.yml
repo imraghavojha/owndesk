@@ -123,11 +123,16 @@ jobs:
             nproc
             lscpu | grep 'Model name:'
           } | tee reports/host.txt
-          for agents in 1 2 4; do
-            for task in coding analysis; do
-              sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
-                --working-directory="$PWD" --setenv="PATH=$PATH" -- \
-                python3 -B bench/agents/replay.py --t3os t3os --agents "$agents" --task "$task" >> reports/raw.jsonl
+          for mode in sandboxed full; do
+            flags=()
+            if [[ $mode == full ]]; then flags+=(--full-access); fi
+            for agents in 1 2 4; do
+              for task in coding analysis; do
+                sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                  --working-directory="$PWD" --setenv="PATH=$PATH" -- \
+                  python3 -B bench/agents/replay.py --t3os t3os --agents "$agents" --task "$task" \
+                  "${flags[@]}" >> reports/raw.jsonl
+              done
             done
           done
           python3 bench/agents/score.py reports/raw.jsonl | tee reports/summary.jsonl

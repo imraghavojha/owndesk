@@ -98,7 +98,7 @@ class Replay(BaseHTTPRequestHandler):
 
 
 def client(server, hook):
-    sandbox = "read-only" if server.task == "analysis" else "workspace-write"
+    sandbox = server.sandbox
     args = [CODEX, "exec", "--skip-git-repo-check", "--ephemeral", "--no-read-memories",
             "--no-subagents", "--ignore-user-config", "--sandbox", sandbox, "--json",
             "--model", "gpt-6.3-astra", "-c", 'approval_policy="never"', "-c", 'model_provider="loopback"',
@@ -107,8 +107,10 @@ def client(server, hook):
     for feature in ("apps", "plugins", "browser_use", "image_generation", "mcp_connection_sharing"):
         args.extend(["--disable", feature])
     if server.profile == "work":
-        command = ["sandbox", "-c", f'sandbox_mode="{sandbox}"', "--", str(WORK_TOOL)]
-        args.extend(["-c", f'mcp_servers.work={{command={json.dumps(CODEX)},args={json.dumps(command)},'
+        command = [str(WORK_TOOL)]
+        if sandbox != "danger-full-access":
+            command = [CODEX, "sandbox", "-c", f'sandbox_mode="{sandbox}"', "--", *command]
+        args.extend(["-c", f'mcp_servers.work={{command={json.dumps(command[0])},args={json.dumps(command[1:])},'
                      'default_tools_approval_mode="approve",required=true,startup_timeout_sec=30}'])
     if server.profile == "t3os":
         args.extend(["-c", "features.shell_snapshot=false", "-c",
@@ -116,7 +118,7 @@ def client(server, hook):
     return [*args, "Run the local test steps and finish."]
 
 
-def session(home, hook, profile, task, seed, barrier):
+def session(home, hook, profile, task, seed, barrier, full):
     root = home / f"work-{seed}"
     root.mkdir(parents=True)
     (home / ".codex").mkdir(exist_ok=True)
@@ -129,7 +131,15 @@ def session(home, hook, profile, task, seed, barrier):
     with HTTPServer(("127.0.0.1", 0), Replay) as server:
         server.index, server.calls = 0, []
         server.profile, server.task = profile, task
-        server.steps = [] if seed is None else list(getattr(workloads, task)(root, seed))
+        server.sandbox = "read-only" if task == "analysis" else "workspace-write"
+        if full:
+            server.sandbox = "danger-full-access"
+        if seed is None:
+            server.steps = []
+        elif task == "analysis":
+            server.steps = list(workloads.analysis(root, seed, full))
+        else:
+            server.steps = list(workloads.coding(root, seed))
         cmd = client(server, hook)
         thread = threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
@@ -163,16 +173,19 @@ def cpu():
     return int(usage["usage_usec"]) / 1e6
 
 
-def cohort(folder, hook, profile, task, seed, agents):
+def cohort(folder, hook, profile, seed, args):
+    agents = args.agents
     baseline = []
     ready = threading.Barrier(agents, action=lambda: baseline.append(cpu()))
     with ThreadPoolExecutor(agents) as pool:
-        run = partial(session, hook=hook, profile=profile, task=task, barrier=ready)
+        run = partial(session, hook=hook, profile=profile, task=args.task,
+                      barrier=ready, full=args.full_access)
         futures = [pool.submit(run, folder / str(i), seed=None if seed is None else seed + i)
                    for i in range(agents)]
         starts, ends, sessions = zip(*(job.result() for job in futures))
         cost = ms(cpu() - baseline[0])
-    return dict(task=task, profile=profile, agents=agents, seed=seed, wall_ms=ms(max(ends)-min(starts)),
+    return dict(task=args.task, profile=profile, agents=agents, seed=seed,
+                full=args.full_access, fresh=args.fresh, wall_ms=ms(max(ends) - min(starts)),
                 cpu_ms=cost, sessions=sessions)
 
 
@@ -184,6 +197,8 @@ def main():
     parser.add_argument("--rounds", type=int, default=6)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--fresh", action="store_true", help="use a new Codex home in every round")
+    parser.add_argument("--full-access", action="store_true",
+                        help="run without client sandboxing on disposable test machines only")
     args = parser.parse_args()
     hook = args.t3os.resolve() / "stick/root/usr/local/lib/t3os/agent-shell.sh"
     if not CODEX or args.rounds < 1 or hashlib.sha256(hook.read_bytes()).hexdigest() != HOOK_SHA256:
@@ -194,15 +209,15 @@ def main():
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
         if not args.fresh:
             for profile in profiles:
-                cohort(Path(tmp) / profile, hook, profile, args.task, None, args.agents)
+                cohort(Path(tmp) / profile, hook, profile, None, args)
         for i in range(args.rounds):
             seed = args.seed + i * args.agents
             for profile in next(orders):
                 folder = Path(tmp) / profile
                 if args.fresh:
                     folder /= str(i)
-                result = cohort(folder, hook, profile, args.task, seed, args.agents)
-                print(json.dumps(dict(fresh=args.fresh, **result)), flush=True)
+                result = cohort(folder, hook, profile, seed, args)
+                print(json.dumps(result), flush=True)
                 passed &= all(c["ok"] for s in result["sessions"] for c in s["calls"])
     return 0 if passed else 1
 

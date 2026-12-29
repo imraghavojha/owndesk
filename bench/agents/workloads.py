@@ -14,7 +14,7 @@ db = sqlite3.connect("file:events.db?mode=ro", uri=True)
 """
 
 
-def analysis(root, seed):
+def analysis(root, seed, full):
     rand = random.Random(seed)
     zones = ["east", "north", "south", "west"]
     rows = [(i, rand.choice(zones), rand.randrange(101)) for i in range(3000)]
@@ -31,7 +31,7 @@ def analysis(root, seed):
     scores = [s for _, _, s in rows]
     counts = Counter(z for _, z, s in rows if s > 42)
     totals = [(z, sum(s for _, tag, s in rows if z == tag)) for z in zones]
-    yield "access", "import os; print(os.access('.', os.W_OK))", False
+    yield "access", "import os; print(os.access('.', os.W_OK))", full
     yield "rows", READ + "print(len(events), len({e['id'] for e in events}))", "3000 3000"
     yield "filter", READ + "print(sum(e['score'] > 42 for e in events))", sum(counts.values())
     yield "group", READ + """from collections import Counter

@@ -15,7 +15,7 @@ def score(rows):
     groups = defaultdict(dict)
     for line in rows:
         row = json.loads(line)
-        key = row["task"], row["fresh"], row["agents"], row["profile"]
+        key = row["task"], row["full"], row["fresh"], row["agents"], row["profile"]
         runs = groups[key]
         seed = row["seed"]
         sessions = row["sessions"]
@@ -29,17 +29,17 @@ def score(rows):
     if not groups:
         raise ValueError("no measurements")
 
-    for task, fresh, agents in sorted({k[:3] for k in groups}):
+    for task, full, fresh, agents in sorted({k[:4] for k in groups}):
         profiles = ["t3os", "shell", "work"]
-        base = groups[task, fresh, agents, "t3os"]
+        base = groups[task, full, fresh, agents, "t3os"]
         for profile in profiles:
-            runs = groups[task, fresh, agents, profile]
+            runs = groups[task, full, fresh, agents, profile]
             if not base or base.keys() != runs.keys():
                 raise ValueError(f"unpaired {task} {profile} results")
             sessions = [s for r in runs.values() for s in r["sessions"]]
             times = [c["ms"] for s in sessions for c in s["calls"]]
             wall = [r["wall_ms"] for r in runs.values()]
-            yield dict(task=task, fresh=fresh, agents=agents, profile=profile, cohorts=len(wall),
+            yield dict(task=task, full=full, fresh=fresh, agents=agents, profile=profile, cohorts=len(wall),
                        verified=len(times), call_ms=median(times), call_p95_ms=p95(times),
                        startup_ms=median(s["startup_ms"] for s in sessions),
                        wall_ms=median(wall), wall_p95_ms=p95(wall),
