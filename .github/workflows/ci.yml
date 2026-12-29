@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage]
         default: server
         required: true
       verification:
@@ -274,5 +274,68 @@ jobs:
         if: always()
         with:
           name: ${{ inputs.suite }}-ubuntu-24.04
+          path: reports/
+          retention-days: 14
+  storage:
+    if: inputs.suite == 'storage'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          path: sample
+          persist-credentials: false
+      - name: Compare complete checkouts on fresh loopback volumes
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xfsprogs btrfs-progs e2fsprogs
+          mkdir reports
+          base=$(mktemp -d "$RUNNER_TEMP/volumes.XXXXXXXX")
+          cleanup() {
+            for fs in ext4 btrfs xfs; do
+              if mountpoint -q "$base/$fs"; then sudo umount "$base/$fs"; fi
+            done
+          }
+          trap cleanup EXIT
+          {
+            git -C sample rev-parse HEAD
+            uname -srmo
+            git --version
+            python3 --version
+            lscpu | grep 'Model name:'
+            nproc
+            df -h "$base"
+            mkfs.xfs -V
+            btrfs --version
+          } | tee reports/host.txt
+          for fs in xfs btrfs ext4; do
+            volume="$base/$fs.img"
+            mkdir "$base/$fs"
+            test ! -e "$volume"
+            truncate -s 5G "$volume"
+            test -f "$volume"
+            opts=loop,noatime
+            case $fs in
+              xfs) mkfs.xfs -m reflink=1 "$volume" ;;
+              btrfs) mkfs.btrfs "$volume"; opts+=,user_subvol_rm_allowed ;;
+              ext4) mkfs.ext4 -q "$volume" ;;
+            esac
+            sudo mount -t "$fs" -o "$opts" "$volume" "$base/$fs"
+            sudo chown "$(id -u):$(id -g)" "$base/$fs"
+            findmnt -no FSTYPE,OPTIONS "$base/$fs" | tee -a reports/host.txt
+          done
+          python3 -B checkout/storage.py sample "$base" | tee reports/storage.jsonl
+          jq -es 'length == 45 and ([.[]|select(.verified == true)]|length) == 40' reports/storage.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: storage-ubuntu-26.04
           path: reports/
           retention-days: 14
