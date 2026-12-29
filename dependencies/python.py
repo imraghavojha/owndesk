@@ -118,8 +118,6 @@ def trial(source, base, kind, mode, n, idx):
             invoke(volume, "btrfs", "subvolume", "delete", folder)
         else:
             shutil.rmtree(folder)
-    if kind == "btrfs-subvolume":
-        invoke(volume, "btrfs", "subvolume", "sync", volume)
 
 
 def schedule():
