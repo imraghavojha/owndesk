@@ -3,6 +3,7 @@ from pathlib import Path
 from runpy import run_path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,6 +44,13 @@ class SessionDefaults(unittest.TestCase):
         self.assertEqual(edited.read_bytes(), b"Name=Personal\n" + after.replace(bytes(wrapper), b"google-chrome"))
         self.assertEqual(edited.stat().st_mode & 0o777, 0o740)
         self.assertTrue((personal / names[2]).is_symlink())
+
+    def test_unreadable_entry(self):
+        entry = self.root / "personal.desktop"
+        entry.write_bytes(b"Exec=custom")
+        with patch.object(Path, "read_bytes", side_effect=PermissionError):
+            setup["migrate"](entry, b"vendor", b"/private/google-chrome")
+        self.assertEqual(entry.read_bytes(), b"Exec=custom")
 
     def test_existing_office_preferences(self):
         setup["office_defaults"](self.root)

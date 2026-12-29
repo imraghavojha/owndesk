@@ -45,9 +45,12 @@ def office_defaults(config):
 
 def migrate(personal, generated, wrapper):
     """Preserve edits to old generated launchers without pinning the runtime path."""
-    if personal.is_symlink() or not personal.is_file():
-        return
-    original = personal.read_bytes()
+    try:
+        if personal.is_symlink() or not personal.is_file():
+            return
+        original = personal.read_bytes()
+    except (FileNotFoundError, PermissionError):
+        return  # An inaccessible personal entry must not prevent login.
     if original == generated:
         personal.unlink()
         return
