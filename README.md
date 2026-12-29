@@ -2,6 +2,10 @@
 
 Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
 
+## Starting a coding VM
+
+[Fresh Ubuntu guests](boot/README.md) verified the coding tools and ran a real C build over SSH. The comparison with the published T3 OS package list uses the same cloud image. It separates the benefits of shipping fewer tools from build speed.
+
 ## Paired replays
 
 | Run | Harness | Access modes | Verified calls |

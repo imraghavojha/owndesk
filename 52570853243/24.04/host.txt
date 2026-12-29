@@ -1,0 +1,4 @@
+ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2  ubuntu-24.04-server-cloudimg-amd64.img
+63c6a7003af5cb1de5bebe6c9d08f0dc09bdbe980f39340c57ffef0a24f37abb  owndesk.yaml
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+Linux 7.0.0-1020-azure x86_64 GNU/Linux

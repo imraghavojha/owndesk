@@ -1,0 +1,54 @@
+ssh_ready_s 20
+.............................................................................................status: done
+initialized_s 44
+/usr/local/bin/agent-capacity: OK
+/usr/local/bin/agent-check: OK
+/usr/local/bin/agent-work: OK
+/usr/local/share/owndesk/LICENSE: OK
+/usr/local/share/owndesk/shell.md: OK
+2026-12-29 17:07:44,807 - sources[WARNING]: failed loading pickle in /var/lib/cloud/instance/obj.pkl: [Errno 13] Permission denied: '/var/lib/cloud/instance/obj.pkl'
+2026-12-29 17:07:44,811 - log_util.py[WARNING]: Failed pickling datasource to /var/lib/cloud/instance/obj.pkl
+2026-12-29 17:07:44,812 - log_util.py[WARNING]: Getting data from <class 'cloudinit.sources.DataSourceNone.DataSourceNone'> failed
+2026-12-29 17:07:44,820 - schema.py[WARNING]: datasource not detected, using default instance-data/user-data paths.
+Valid schema profile.yaml
+/usr/bin/cloud-init 26.2-0ubuntu1~26.04.3
+VERSION_ID="26.04"
+ID=ubuntu
+7.0.0-48-generic
+root_used_bytes 2607435776
+packages 721
+installed_kib 1898408
+available_kib 2434516
+active_services 21
+/usr/bin/bash
+/usr/bin/git
+/usr/bin/curl
+/usr/bin/jq
+/usr/bin/gcc
+/usr/bin/g++
+/usr/bin/make
+/usr/bin/python3
+/usr/bin/python
+/usr/bin/rg
+/usr/bin/sqlite3
+time
+/usr/bin/tmux
+/usr/bin/unzip
+3.46.1
+51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+nproc 2
+Host available 2430 MiB, disk here 11206 MiB free
+Host stalls (10s) cpu 4.07% memory 0.00% io 7.92%
+PASS 1
+PASS 2
+missing-test
+true
+configure_build_test_s 3.74 cpu_user 5.80 cpu_system 0.99 max_rss_kib 49912
+gcc -O3 -D_LARGEFILE64_SOURCE=1 -DHAVE_HIDDEN -I. -D_FILE_OFFSET_BITS=64 -c -o minigzip64.o test/minigzip.c
+large_inflate(): OK
+		*** zlib test OK ***
+large_inflate(): OK
+		*** zlib shared test OK ***
+large_inflate(): OK
+		*** zlib 64-bit test OK ***
+verified
