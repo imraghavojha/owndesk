@@ -125,3 +125,24 @@ OwnDesk finished first in 7 of the 13 matched successes. Its median paired time 
 The [six-pair pilot](arithmetic-pilot.jsonl) happened to repeat digits in every expression. We report it separately. The [confirmation](arithmetic.jsonl) used a new seed, 20 additions, 20 multiplications and 20 subtractions in rotation, with operand order chosen to avoid negative differences. We alternated which desktop went first every five expressions. Both runs used two virtual CPUs. OwnDesk used Openbox at 1280×800 and T3 OS used its default 1440×900 desktop.
 
 Run `python3 -B arithmetic-report.py` here to regenerate expressions and check pairing, answers and timing. The [confirmation driver](arithmetic-trial.py) is archived for the [disposable lab](https://github.com/imraghavojha/owndesk/tree/a1e596b98ec39dca3604cdae6f059442db25e0f9/bench/cloud-paired) with Galculator installed and the two test accounts marked with `.paired-disposable`. It takes the arm, seed, first index and count. For example, the first block used `box 37371 0 5` then `t3 37371 0 5`. The pilot used seed 37001, three cases per block, OwnDesk build 8df4f559b and a single clipboard read. The confirmation used guest build 0c666bb73. The guest build labels identify deterministic test archives.
+
+## Waiting for a new window
+
+These comparisons isolate two OwnDesk changes. The main T3 OS comparison launches asynchronously, so it would miss the cost of waiting for a window.
+
+We launched a new Mousepad document, a second one beside a reminder, a Tk window, a Chrome page, a blank Calc document and Galculator. A successful launch returned the ID of the foreground window that showed the expected title. The editor cases also verified the saved bytes and checked that the reminder stayed untouched. Chrome sometimes returned its window before the page title changed. We checked that the same window acquired the right title. These checks do not establish when a page was ready for input.
+
+All 552 launches passed, including the [12-launch pilot](launch-pilot.jsonl). Each row below compares two builds on one guest with two virtual CPUs and Ubuntu 26.04.1. Values are median paired ratios, with lower values better. The batch clock starts after desktop setup and ends after verification, before teardown. CPU covers the test account over the same interval.
+
+| Candidate and control | Desktops | Pairs of batches | Launch reply | Window active | Batch time | CPU per launch |
+|---|---:|---:|---:|---:|---:|---:|
+| [Watcher vs polling](launch.jsonl) | 1 | 48 | 1.111 | 1.088 | 1.152 | 1.199 |
+| [Worker vs watcher helper](launch-direct.jsonl) | 1 | 60 | 0.828 | 0.848 | 0.887 | 0.779 |
+| [Watcher vs polling](launch-wide.jsonl) | 2 and 4 | 36 | 0.981 | 0.990 | 0.881 | 1.022 |
+| [Worker vs polling](launch-wide.jsonl) | 2 and 4 | 36 | 0.917 | 0.924 | 0.867 | 0.908 |
+
+The one-desktop runs alternated the first build each round. The concurrent run rotated all three builds over six rounds for each desktop count, using the editor and Tk cases. We took the median client latency inside each batch. The direct worker won all 12 Tk pairs against polling with a reply ratio of 0.491. The two editor cases came in at 1.075 and 1.054. App startup and contention can outweigh the savings from the wait.
+
+The [isolated wait test](map.jsonl) ran with Xvfb and Openbox. A Tk window appeared after a startup delay of 0, 105, 220 or 460 ms beside an unrelated reminder. All 96 checks identified the correct foreground window. Reusing the worker's launcher reduced median wait CPU from 125 to 23 ms, and median time from the window's map event to the reply from 77 to 36 ms. The CPU counter includes the observer and the helper processes it waited for. It excludes Tk and the display server. This experiment isolates the cost of finding a window.
+
+Run `python3 -B launch-report.py` in this directory to verify coverage, grades and timings. The [installed driver](launch-trial.py) ran under the disposable lab account. It takes the zero-based round, desktop count, run label and case. The labels were 74011 through 74014 for pilot, single, concurrent and direct respectively. The guest build IDs map to [polling](https://github.com/imraghavojha/owndesk/commit/a1e596b98ec39dca3604cdae6f059442db25e0f9) (`0c666bb73`), [watcher](https://github.com/imraghavojha/owndesk/commit/b776d0d7453e3a561c7b6439862252ce4f6a8bae) (`9d4841b94`) and [direct worker](https://github.com/imraghavojha/owndesk/commit/4535e2eb5a7711bf7bd5b3e560a866af34d75f20) (`931554b31`). For the [isolated driver](map-trial.py), put those three revisions of `lib/apps.py` in `base`, `watch` and `direct` respectively, then run `xvfb-run -a dbus-run-session -- /usr/bin/python3 -IBu map-trial.py 8 base watch direct`.
