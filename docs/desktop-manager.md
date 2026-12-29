@@ -25,7 +25,18 @@ Both runs used the same desktop code and inputs on separate sets of four hosts. 
 
 Throughput includes time spent on failures. Ratios divide OwnDesk by T3 OS and use medians within and across hosts. Cleanup and memory comparisons require matched successful batches. Memory was sampled on a subset. OwnDesk ran at 1280×800 and T3 OS at 1440×900.
 
-The [agent trials](https://github.com/imraghavojha/owndesk/tree/9eecdc824a73b35ca5d4648f8483731d97a86dab/model) tested a different question. How long did the same model take to complete each task using the tools it chose? On one guest, GPT-6.3 Astra at high effort passed all nine web tasks on both desktops. Median elapsed times were 45.5 seconds on OwnDesk and 130.7 seconds on T3 OS. They include inference and network delays and exclude desktop cleanup. The OwnDesk agent used Playwright. The T3 OS agent used desktop controls.
+## Tasks run by an agent
+
+In the [agent trials](https://github.com/imraghavojha/owndesk/tree/51682e2be6bab4fa0aef9868a4906f84db4e36e8/model), GPT-6.3 Astra at high effort passed all 18 tasks on each desktop. Each agent chose its own actions and tools. OwnDesk supplied Playwright and accessibility reads. The T3 OS agent used desktop controls. One guest ran three pairs per task, alternating the order.
+
+| Tasks | Median seconds, OwnDesk / T3 OS | Desktop calls, OwnDesk / T3 OS |
+|---|---:|---:|
+| Web applications, reports and dashboards | 45.54 / 130.66 | 54 / 398 |
+| Editor changes, Unicode and receipt transfers | 32.28 / 47.91 | 34 / 168 |
+
+OwnDesk finished first in every pair. Across this mix it delivered 2.37 times as many correct tasks per client hour. Individual tasks varied. The times include model inference and network delays and exclude desktop cleanup. Both arms achieved the same accuracy.
+
+## Installation size
 
 The [installation breakdown](https://github.com/imraghavojha/owndesk/tree/9eecdc824a73b35ca5d4648f8483731d97a86dab/footprint) includes a clean Openbox-only installation. The private OwnDesk release was larger than the T3 OS desktop files. Counting shared packages, fonts and media tools changes the gap.
 
