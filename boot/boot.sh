@@ -109,8 +109,10 @@ for profile in base own t3base; do
         "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
         if [[ ${EXPERIMENT:-} == memory ]]; then
             tar -C "$repo" -cf - fmt boot/memory.py | "${remote[@]}" 'tar -xf - && mv boot/memory.py .'
-            "${remote[@]}" "bash -s" < "$repo/boot/memory.sh"
+            rc=0
+            "${remote[@]}" "bash -s" < "$repo/boot/memory.sh" || rc=$?
             "${remote[@]}" 'cat memory.jsonl' > "$reports/memory.jsonl"
+            (( rc == 0 )) || exit "$rc"
         fi
         if [[ ${EXPERIMENT:-} == logout || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == named ]]; then
             script=logout

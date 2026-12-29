@@ -24,6 +24,7 @@ done
 # filesystems are touched. Each trial starts with an empty swap cache.
 umask 077
 dd if=/dev/zero of=guest.swap bs=1M count=2048 status=none
+sudo chown root:root guest.swap
 sudo mkswap guest.swap
 cleanup() {
     sudo swapoff "$PWD/guest.swap" 2>/dev/null || true
@@ -39,10 +40,23 @@ trial() {
     sudo swapon "$PWD/guest.swap"
     for n in 0 1 2 3; do ninja -C "build-$n" -t clean >/dev/null; done
     sync
-    sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+    local started=$SECONDS clock rc=0 oom=0
+    clock=$(date +%s)
+    # Keep the result file owned by the login user.
+    # shellcheck disable=SC2024
+    sudo systemd-run --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
         --working-directory="$PWD" -p PrivateNetwork=yes -p "MemoryMax=${limit}M" -p MemorySwapMax=2G \
-        -- /usr/bin/python3 -B memory.py "$mode" "$block" "$limit" </dev/null |
-        tee -a memory.jsonl | jq -c '[.block,.mode,.limit_mib,.first,.last,.cpu,.peak,.swap,.zswap,.p90_ms]'
+        -- /usr/bin/python3 -B memory.py "$mode" "$block" "$limit" </dev/null > sample || rc=$?
+    if ((rc)); then
+        sudo journalctl -k -o cat --since="@$clock" --no-pager |
+            grep -Ei 'oom.kill|out of memory|killed process' | tee oom.log || true
+        sudo journalctl -u systemd-oomd -o cat --since="@$clock" --no-pager || true
+        if grep -qi 'killed process' oom.log; then oom=1; fi
+        jq -cn --arg mode "$mode" --argjson b "$block" --argjson l "$limit" --argjson t "$((SECONDS-started))" \
+            --argjson code "$rc" --argjson oom "$oom" \
+            '{block:$b,mode:$mode,limit_mib:$l,verified:false,exit:$code,elapsed:$t,kernel_kill:($oom==1)}' > sample
+    fi
+    jq -ce . sample | tee -a memory.jsonl | jq -c '[.block,.mode,.limit_mib,.verified,.exit,.first,.last,.cpu,.peak,.swap,.zswap,.p90_ms]'
     sudo swapoff "$PWD/guest.swap"
 }
 
