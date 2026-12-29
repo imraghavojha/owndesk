@@ -33,12 +33,15 @@ In 52460425441 OwnDesk finished all four continuous workflows on each host and a
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | [52463194074](52463194074) | [44946b0](https://github.com/imraghavojha/owndesk/commit/44946b0d06576a67eadb1887bb16202ee79bcabb) | 167 / 117 | 117 | 0.908 | 1.065 | 1.105 | 0.896 | All four OwnDesk editor launch probes failed. |
 | [52469074555](52469074555) | [9c60fb9](https://github.com/imraghavojha/owndesk/commit/9c60fb9fc05c0b140796363ac38c2a91efabfb14) | 168 / 120 | 120 | 0.941 | 1.003 | 1.067 | 0.895 | All four editor checks passed. The full registered command is now timed. |
+| [52477084578](52477084578) | [f3bfa69](https://github.com/imraghavojha/owndesk/commit/f3bfa695a9f2cdaeeb4fb55a71bc8227ce0258a1) | 167 / 121 | 120 | 0.885 | 1.018 | 1.071 | 0.897 | One missing download with four desktops. All 16 continuous workflows passed. |
 
 In 52463194074 OwnDesk missed one form at width four. The check that launches a separate Tk editor failed on every host, before the final acceptance checks could run. These failures are outside the 168 primary jobs. The scorer at `3fadeb3` reports the incomplete probes as acceptance failures. All 16 continuous OwnDesk workflows and all four admission checks passed. The component sizes were 41,617,300 bytes for OwnDesk and 338,413 for T3 OS. No aggregate combines operating system versions.
 
 In 52469074555 OwnDesk passed every primary job, all 168 other trials, all 16 continuous workflows and all four admission tests. T3 OS had 48 primary misses, 25 other misses, two continuous order failures and no admission failures. Including time spent on failed trials, the primary mix yielded 4,265 correct jobs per hour on OwnDesk and 1,548 on T3 OS. This 2.76× throughput ratio includes the difference in success rates. It does not imply a 2.76× improvement in individual task latency. OwnDesk occupied 41,619,097 bytes against 338,413 bytes of T3 OS desktop files.
 
-Starting with 52469074555, the adapter launches the registered `agent-desktop mcp` command. Earlier versions started OwnDesk's `mcp/server.py` directly. T3 OS uses its registered Python command throughout. For all 323 trial pairs with recorded discovery on both sides, the ratio of time to list the tools (`connect_ms`) was 0.702. The ratio through the first screen response (`screen_ms`, including connection) was 1.388. For each stage, match by seed, task, width and index whenever both sides reached it, even when a later action failed. Take the median of ratios on each host and then the median of the four hosts. Trial rows with failed enrollment skip the return visit and have no connection time.
+In 52469074555, the adapter launches the registered `agent-desktop mcp` command. Earlier versions started OwnDesk's `mcp/server.py` directly. T3 OS uses its registered Python command throughout. For all 323 trial pairs with recorded discovery on both sides, the ratio of time to list the tools (`connect_ms`) was 0.702. The ratio through the first screen response (`screen_ms`, including connection) was 1.388. For each stage, match by seed, task, width and index whenever both sides reached it, even when a later action failed. Take the median of ratios on each host and then the median of the four hosts. Trial rows with failed enrollment skip the return visit and have no connection time.
+
+In 52477084578 OwnDesk missed one CSV at width four on seed 30003. The form reached the correct receipt, but the server received no download request. OwnDesk passed all 168 additional trials. T3 OS missed 47 primary and 20 additional trials. Across all primary attempts, including time spent on failures, the two systems delivered 4,316 and 1,537 correct jobs per hour respectively. The 2.81× throughput ratio includes the difference in errors. On matched successes, the median elapsed time ratio was 0.885 and time through cleanup was 1.018. OwnDesk occupied 41,619,707 bytes against 338,413 bytes for T3 OS desktop files.
 
 The [separate Tk and Chrome replay](replay/) compares first input immediately after readiness and after a one-second pause on one Ubuntu 26.04 guest. It is outside the hosted scores.
 
@@ -48,12 +51,12 @@ The [clean installation comparison](footprint/) records the package plan with an
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
 
-From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/9c60fb9fc05c0b140796363ac38c2a91efabfb14/bench/cloud-paired/score.py) at `9c60fb9`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
+From a checkout of the [scorer](https://github.com/imraghavojha/owndesk/blob/f3bfa695a9f2cdaeeb4fb55a71bc8227ce0258a1/bench/cloud-paired/score.py) at `f3bfa69`, run the following commands. The final command exits nonzero if any target is missed or unmeasured.
 
 ```sh
 git fetch origin evidence/t3os-v0.0.8
 archive=$(mktemp -d)
 git archive FETCH_HEAD | tar -x -C "$archive"
 (cd "$archive" && sha256sum --quiet -c SHA256SUMS)
-python3 -B bench/cloud-paired/score.py "$archive/52469074555" --require 0.8
+python3 -B bench/cloud-paired/score.py "$archive/52477084578" --require 0.8
 ```
