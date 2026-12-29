@@ -119,3 +119,14 @@ class Replay(unittest.TestCase):
         row["posts"][3][3] = False
         with self.assertRaises(AssertionError):
             score.live_times(row)
+
+    def test_drag_needs_one_trusted_drop_of_the_right_card(self):
+        card = [score.Ticket(19, "drag", 1, 0).item, True, True, True]
+        row = dict(task="drag", seed=19, ms=200, scroll_ms=25, drop_ms=80, hits=["inbox"],
+                   cpu=dict(usage_usec=10), calls=[dict(op=op, ms=1) for op in ("wheel", "drag")],
+                   posts=[["shown", True], ["end", True, [card]]])
+        self.assertEqual(score.live_times(row)["drop"], [80])
+        for drops in ([], [card, card], [["wrong", True, True, True]], [[card[0], False, True, True]]):
+            row["posts"][1][2] = drops
+            with self.assertRaises(AssertionError):
+                score.live_times(row)

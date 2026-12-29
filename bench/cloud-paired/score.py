@@ -21,8 +21,8 @@ def paired(left, right):
 
 def meets(result, target):
     a, b = (result[arm] for arm in ARMS)
-    times = {"orders": ("elapsed", "repeat"), "clicks": ("elapsed", "resume", "click", "frame")}.get(
-        result.get("task"), ("elapsed", "through_stop"))
+    times = {"orders": ("elapsed", "repeat"), "drag": ("elapsed", "scroll", "drop"),
+             "clicks": ("elapsed", "resume", "click", "frame")}.get(result.get("task"), ("elapsed", "through_stop"))
     # Zero observed errors on both sides is parity. Never divide by zero.
     return (not a["stop_errors"] and not b["stop_errors"] and a["errors"] <= .8 * b["errors"]
             and all(result.get(k) is not None and 0 < result[k] <= target for k in times)
@@ -90,9 +90,16 @@ def live_times(row):
             check_download(trial, ticket)
         assert sum(t["ms"] for t in trials) <= row["ms"]
         return dict(elapsed=[row["ms"]], repeat=[t["ms"] for t in trials[1:]])
+    ops = [c["op"].split(".")[-1] for c in calls]
+    if row["task"] == "drag":
+        item = Ticket(row["seed"], "drag", 1, 0).item
+        assert row["hits"] == ["inbox"] and ops.count("drag") == ops.count("wheel") == 1
+        assert row["posts"] == [["shown", True], ["end", True, [[item, True, True, True]]]]
+        scroll, drop = row["scroll_ms"], row["drop_ms"]
+        assert min(scroll, drop) > 0 and scroll + drop <= row["ms"]
+        return dict(elapsed=[row["ms"]], scroll=[scroll], drop=[drop])
     assert row["task"] == "clicks" and row["hits"] == ["targets"]
     assert row["posts"] == [[i, True, True, True, True] for i in range(6)]
-    ops = [c["op"].split(".")[-1] for c in calls]
     assert ops.count("initialize") == ops.count("private") == 2
     first, last = [i for i, op in enumerate(ops) if op == "initialize"]
     assert first == 0 and ops[:last].count("pointer") == ops[last:].count("pointer") == 3
@@ -108,7 +115,8 @@ def live_report(root):
     plan = json.loads((root / "plan.json").read_text())
     if not plan.get("live"):
         return
-    for task in ("orders", "clicks"):
+    tasks = ["orders", "drag", "clicks"] if plan.get("gestures") else ["orders", "clicks"]
+    for task in tasks:
         result = dict(task=task, width=1, hosts=len(plan["seeds"]))
         samples = []
         for arm in ARMS:
@@ -116,7 +124,7 @@ def live_report(root):
             errors = stops = 0
             for seed in plan["seeds"]:
                 records = read(root / f"paired-{seed}" / f"{arm}-live.jsonl")
-                assert [r["task"] for r in records] == ["orders", "clicks"]
+                assert [r["task"] for r in records] == tasks
                 row, = [r for r in records if r["task"] == task]
                 assert row["arm"] == arm and row["seed"] == seed
                 stops += bool(row.get("stop_error"))

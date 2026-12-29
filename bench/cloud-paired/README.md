@@ -17,7 +17,11 @@ The host's `component` records sum apparent bytes in the active OwnDesk release 
 
 The admission probe verifies three editors under a two-slot OwnDesk limit. T3 OS admits the third desktop immediately, so this test gates correctness and cleanup without comparing its wait to an unconstrained start. Each workload needs intact paired memory observations on at least half of the hosts.
 
-Plans with `live` also run two continuous workflows after fresh jobs. The first completes five orders in one browser profile and reports repeat order time separately. The second finds six changing targets from MCP screenshots, clicks them through the desktop, and reconnects by thread ID after the third click. It verifies the same X window, a single page load, and six trusted, focused clicks in order. Its gate covers total time, finding a target, clicking through acknowledgement, and reconnect. Live timing excludes teardown because keyed T3 OS screens are retained. The VM retires the disposable account after the test. Failures are counted per whole workflow.
+Plans with `live` run continuous workflows after fresh jobs. Live timing excludes teardown because keyed T3 OS screens are retained. The VM retires the disposable account after the test. Failures are counted per whole workflow.
+
+- `orders` completes five orders in one browser profile and reports repeat order time separately.
+- Plans with `gestures` also run `drag`. The client finds a scrollable list in a screenshot, scrolls three wheel steps, then locates and drags the revealed item to a changing target. The page checks trusted input, focus and exactly one drop of the right item. Total time, scroll to the bottom and drag through acknowledgement are scored separately.
+- `clicks` finds six changing targets from MCP screenshots, clicks them through the desktop, and reconnects by thread ID after the third click. It verifies the same X window, a single page load, and six trusted, focused clicks in order. Its gate covers total time, finding a target, clicking through acknowledgement, and reconnect.
 
 Use seeds 29101–29104 for the initial 0.0.8 comparison. Reserve 41001–41012 for confirmation after tuning. Use other seeds for development. Keep a failed confirmation if a change leads to another round.
 

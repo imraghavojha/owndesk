@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from client import Desktop, until
 from metrics import counters, limits, milliseconds, now, require, snapshot, spent
 from run import reason
+from schedule import PLAN
 from site_fixture import Site, Ticket
 from tasks import work
 
@@ -61,6 +62,37 @@ class Board(Ticket):
         return 204, "", {}
 
 
+class Dispatch(Board):
+    def page(self, stage):
+        rng = random.Random(self.tag)
+        return f"""<!doctype html><title>Dispatch {self.tag}</title>
+        <style>
+        #orders {{position:fixed;left:12%;top:25%;width:160px;height:140px;overflow:auto}}
+        #slot {{position:fixed;left:{rng.randrange(51,75)}%;top:{rng.randrange(14,64)}%;
+                width:116px;height:86px;background:rgb(98,61,172)}}
+        </style>
+        <div id=orders><div style="height:210px;background:rgb(138,177,43)">Orders</div>
+        <div draggable=true id=card style="height:108px;background:rgb(51,181,121)">{self.item}</div></div>
+        <div id=slot>Dispatch</div>
+        <script>
+        const send=(...args)=>navigator.sendBeacon('hit',JSON.stringify(args));
+        let wheel=false, shown=false, started=false, drops=[];
+        orders.onwheel=e=>{{wheel ||= e.isTrusted && e.deltaY>0}};
+        orders.onscroll=e=>{{
+          if (!shown && orders.scrollTop+orders.clientHeight>=orders.scrollHeight-1) {{
+            shown=true; send('shown',wheel && e.isTrusted);
+          }}
+        }};
+        card.ondragstart=e=>{{started=e.isTrusted; e.dataTransfer.setData('text/plain',card.textContent)}};
+        slot.ondragover=e=>e.preventDefault();
+        slot.ondrop=e=>{{
+          e.preventDefault();
+          drops.push([e.dataTransfer.getData('text/plain'),e.isTrusted,document.hasFocus(),!document.hidden]);
+        }};
+        card.ondragend=e=>send('end',started && e.isTrusted,drops);
+        </script>"""
+
+
 def locate(desk, color):
     # Derive coordinates solely from the public screenshot, including decorations.
     from PIL import Image
@@ -74,6 +106,34 @@ def locate(desk, color):
                   if small.getpixel((x, y)) == color]
         if len(points) > 50:
             return tuple(round(8 * sum(axis) / len(axis) + 4) for axis in zip(*points))
+
+
+def drag(desk, site, row):
+    board = Dispatch(row["seed"], "drag", 1, 0)
+    desk.open_url(site.url(board, "inbox"))
+    desk.focus("Dispatch " + board.tag)
+    try:
+        x, y = until(lambda: locate(desk, (138, 177, 43)), "missing-list")
+        start = now()
+        if desk.t3:
+            desk.text("scroll", "wheel", x=x, y=y, direction="down", amount=3)
+        else:
+            desk.python(f"pyautogui.scroll(-3, {x}, {y})", "wheel")
+        until(lambda: board.posts, "scroll-missed")
+        row["scroll_ms"] = milliseconds(start)
+        require(board.posts == [["shown", True]], "untrusted-scroll")
+        x, y = until(lambda: locate(desk, (51, 181, 121)), "missing-card")
+        tx, ty = until(lambda: locate(desk, (98, 61, 172)), "missing-slot")
+        start = now()
+        if desk.t3:
+            desk.text("drag", "drag", x1=x, y1=y, x2=tx, y2=ty)
+        else:
+            desk.python(f"drag({x}, {y}, {tx}, {ty})", "drag")
+        until(lambda: len(board.posts) > 1, "drag-missed")
+        row["drop_ms"] = milliseconds(start)
+        require(board.posts[1:] == [["end", True, [[board.item, True, True, True]]]], "wrong-drop")
+    finally:
+        row["hits"], row["posts"] = board.hits, board.posts
 
 
 def reconnect(desk, row):
@@ -145,7 +205,8 @@ if __name__ == "__main__":
     limits(arm)
     with Site() as site:
         try:
-            passed = [exercise(arm, int(seed), task, site) for task in (orders, clicks)]
+            tasks = (orders, drag, clicks) if PLAN.get("gestures") else (orders, clicks)
+            passed = [exercise(arm, int(seed), task, site) for task in tasks]
         finally:
             site.shutdown()
     sys.exit(0 if all(passed) else 1)
