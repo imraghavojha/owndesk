@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure]
         default: server
         required: true
       verification:
@@ -16,9 +16,9 @@ permissions:
   contents: read
 jobs:
   server:
-    if: contains(fromJSON('["server","node","monitor"]'), inputs.suite)
+    if: contains(fromJSON('["server","node","monitor","pressure"]'), inputs.suite)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,7 +42,32 @@ jobs:
           pnpm --version
           claude --version
           pnpm --filter=t3... --filter=@t3tools/scripts... install --frozen-lockfile --ignore-scripts
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'pressure'
+        with:
+          path: lab
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'pressure'
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          path: zlib
+          persist-credentials: false
+      - name: Check agent turns under independent build pressure
+        if: inputs.suite == 'pressure'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          sudo systemctl start "user@$(id -u).service"
+          systemctl --user start dbus.socket app.slice
+          export REPORT_PATH="$RUNNER_TEMP/tooling/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
+          python3 -B lab/scheduling/pressure.py
+          jq -es 'length == 6 and all(.samples_with_weights > 0)' "$RUNNER_TEMP/measurements/pressure.jsonl"
       - name: Measure the unmodified server with a local mock model
+        if: inputs.suite != 'pressure'
         env:
           EXPERIMENT: ${{ inputs.suite }}
         shell: bash
@@ -80,7 +105,7 @@ jobs:
         if: always()
         with:
           name: ${{ inputs.suite }}-ubuntu-24.04
-          path: ${{ runner.temp }}/measurements/*.json
+          path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
     if: contains(fromJSON('["shared","groups"]'), inputs.suite)
@@ -170,7 +195,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
         with:
