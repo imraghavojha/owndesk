@@ -78,11 +78,17 @@ def matches(command, path):
     return any(a.startswith("/") and Path(a).exists() and Path(a).samefile(path) for a in command[:4])
 
 
+def is_worker(args, release):
+    # Forked workers retain the factory command line inside the desktop unit.
+    factory = release / "mcp/preload.py"
+    return matches(args, release / "mcp/worker.py") or (factory.is_file() and matches(args, factory))
+
+
 def worker_pid(group, release):
     targets = []
     for pid in pids(group):
         try:
-            if matches(argv(pid), release / "mcp/worker.py"):
+            if is_worker(argv(pid), release):
                 targets.append(pid)
         except (FileNotFoundError, ProcessLookupError):
             continue
@@ -114,7 +120,8 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
         except (FileNotFoundError, ProcessLookupError):
             continue
     root = runtime(thread)
-    session = ("openbox",) if (root / "openbox").exists() else (
+    openbox = (root / "openbox").exists()
+    session = ("openbox",) if openbox else (
         "xfce4-session", "xfwm4", "xfsettingsd", "xfce4-panel", "xfdesktop")
     for app in ("Xtigervnc", *session, "dbus-daemon"):
         assert any(a and Path(a[0]).name == app and Path(f"/proc/{pid}/exe").samefile(f"/usr/bin/{app}")
@@ -122,10 +129,15 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
     # Before first use the systemd listener must be waiting for this release's
     # launcher. Once activated, verify the actual interpreter and program.
     launchers = []
+    manager = int((root / "manager").read_text()) if (root / "manager").is_file() else None
     for pid, args in commands.items():
         if not args:
             continue
-        if Path(args[0]).name == "systemd-socket-activate":
+        if pid == manager:
+            assert openbox and matches(args, release / "lib/pool.py")
+            assert Path(f"/proc/{pid}/exe").samefile("/usr/bin/python3")
+            launchers.append(pid)
+        elif Path(args[0]).name == "systemd-socket-activate":
             assert Path(f"/proc/{pid}/exe").samefile("/usr/bin/systemd-socket-activate")
             assert f"--listen={root}/apps.sock" in args and not (root / "apps.ready").exists()
             assert not chrome and matches(args[args.index("--")+1:], release / "lib/apps.py")
@@ -134,14 +146,24 @@ def verify_desktop(release, thread, *, chrome=False, worker=True):
             assert Path(f"/proc/{pid}/exe").samefile("/usr/bin/python3")
             launchers.append(pid)
     assert len(launchers) == 1 and (root / "apps.sock").is_socket()
-    for script in ("lib/session", *(("mcp/worker.py",) if worker else ())):
-        assert any(matches(a, release / script) for a in commands.values()), f"wrong or missing {script}"
+    if openbox:
+        leader = commands[int(fields["MainPID"])]
+        assert "_service-start" in leader and (matches(leader, release / "bin/agent-desktop")
+                                               or matches(leader, release / "lib/session"))
+    else:
+        assert any(matches(a, release / "lib/session") for a in commands.values())
     if worker:
+        assert any(is_worker(a, release) for a in commands.values()), "missing worker"
         for pid, args in commands.items():
-            if matches(args, release / "mcp/worker.py"):
+            if is_worker(args, release):
                 parent = int(Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[1])
                 binary = release / "mcp/owndesk-mcp"
-                if binary.is_file():
+                factory = release / "mcp/preload.py"
+                if factory.is_file() and matches(args, factory):
+                    assert openbox and matches(argv(parent), factory)
+                    assert Path(f"/proc/{parent}/cgroup").read_text().strip().endswith(
+                        f"/owndesk-workers-{release.name}.service")
+                elif binary.is_file():
                     assert Path(f"/proc/{parent}/exe").samefile(binary) and matches(argv(parent), binary)
                     assert Path(argv(parent)[1]).parent.samefile(release / "mcp/.venv/bin")
                 else:

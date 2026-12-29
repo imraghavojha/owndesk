@@ -35,7 +35,8 @@ def role(pid, args):
         return "handoff"
     if "dbus" in comm:
         return "dbus"
-    if any(s.endswith("/lib/session") for s in args[:4]):
+    if any(s.endswith("/lib/session") or (s.endswith("/bin/agent-desktop") and "_service-start" in args)
+           for s in args[:4]):
         return "session"
     if comm.startswith("at-spi"):
         return "a11y"
