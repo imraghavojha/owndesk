@@ -19,18 +19,22 @@ check=(codex sandbox -c 'sandbox_mode="workspace-write"' -- bash -ec '
     agent-check "test -s zlib.h" "git fsck --no-progress"' --)
 "${check[@]}" base
 test ! -e ../outside
-if owndesk ../worker bash -ec 'cat /proc/self/attr/current; echo worker > entry'; then
-    echo workspace_started
-    owndesk ../worker cat entry | grep -Fx worker
-    if owndesk ../worker "${check[@]}" private; then
-        owndesk ../worker cat entry | grep -Fx private
-        echo nested_verified
-    else
-        echo nested_unavailable
-    fi
-else
-    echo workspace_unavailable
-fi
+owndesk --copy ../worker "${check[@]}" private
+owndesk --copy ../worker cat entry | grep -Fx private
+# shellcheck disable=SC2016 # Run the build and check inside the copy.
+owndesk --copy ../worker bash -ec '
+    sed -i "s/insufficient memory/private diagnostic/" zutil.c
+    make -sj2 test test64 > test.log
+    test "$(grep -c "test OK" test.log)" = 3
+    git add -- zutil.c
+'
+head=$(git rev-parse HEAD)
+owndesk --copy ../worker git diff --cached --binary "$head" > ../private.patch
+test "$(grep -c "^diff --git" ../private.patch)" = 1
+grep -q "^+.*private diagnostic" ../private.patch
+git apply --check ../private.patch
+grep -q 'insufficient memory' zutil.c
+echo private_verified
 grep -Fx base entry
 test ! -e ../outside
 echo untouched

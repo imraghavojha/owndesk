@@ -862,6 +862,7 @@ jobs:
           if [[ "${{ inputs.suite }}" == template || "${{ inputs.suite }}" == sparsevm ]]; then
             git -C focused apply ../boot/preinstall.patch
           fi
+          if [[ "${{ inputs.suite }}" == project ]]; then git -C focused apply ../boot/nativecopy.patch; fi
           focused/tools/cloud-init.sh > boot/owndesk.yaml
           expected=4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117
           if [[ "${{ inputs.suite }}" == ready || "${{ inputs.suite }}" == memory ]]; then
@@ -886,7 +887,7 @@ jobs:
             expected=d86d9d06458829fdee6ca4cd3ea096dc2355818f28f189ec6b1d7df191ecb493
           fi
           if [[ "${{ inputs.suite }}" == metazst || "${{ inputs.suite }}" == template || "${{ inputs.suite }}" == sparsevm ]]; then expected=2020aadfc9ac2c9038fea2bb528b4317b4b823bd32cf2c1aa99ddb80d82fc7fc; fi
-          if [[ "${{ inputs.suite }}" == project ]]; then expected=812c99238d7b522c23325eda22d76f7c25cc1b8a8d85f670a8b549dc2c4404e2; fi
+          if [[ "${{ inputs.suite }}" == project ]]; then expected=e51266b3ede889067788cac431fcf610679818f5d6b7437f468dfaeae373c615; fi
           echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
       - uses: actions/checkout@v6
