@@ -1,5 +1,6 @@
 """Launch desktop apps inside the systemd service, with its display and memory limit."""
 
+from collections import namedtuple
 from contextlib import suppress
 import json
 import os
@@ -253,12 +254,36 @@ def x_client_pid(xid):
         bind(x.XCloseDisplay, c.c_int, c.c_void_p)(connection)
 
 
-def app_windows():
-    try:
-        rows = subprocess.check_output(["wmctrl", "-lp", "-x"], text=True, errors="replace", timeout=2)
-    except subprocess.CalledProcessError:
-        return []  # A window vanished while it was being listed. The caller looks again.
-    return [row.split(maxsplit=5) for row in rows.splitlines() if len(row.split()) >= 5]
+Window = namedtuple("Window", "xid pid classes title")
+
+
+def window_ids():
+    # wmctrl -l crashes on some Tk windows on Ubuntu 26.04. Use the same
+    # client list as windows(), with the same zero-padded IDs.
+    import re
+    clients = subprocess.check_output(["xprop", "-root", "_NET_CLIENT_LIST"], timeout=2)
+    return [f"{int(xid, 16):#010x}" for xid in re.findall(rb"0x[0-9a-fA-F]+", clients)]
+
+
+def app_windows(skip=()):
+    rows = []
+    for xid in window_ids():
+        if xid in skip:
+            continue
+        try:
+            info = subprocess.check_output(
+                ["xprop", "-id", xid, "-notype", "_NET_WM_PID", "WM_CLASS", "_NET_WM_NAME", "WM_NAME",
+                 "_NET_WM_WINDOW_TYPE"], text=True, errors="replace", stderr=subprocess.DEVNULL, timeout=2)
+        except subprocess.CalledProcessError:
+            continue  # The window closed after the client list was read.
+        props = dict(line.split(" = ", 1) for line in info.splitlines() if " = " in line)
+        if "_NET_WM_WINDOW_TYPE_SPLASH" in props.get("_NET_WM_WINDOW_TYPE", ""):
+            continue
+        owner = props.get("_NET_WM_PID", "0")
+        classes = props.get("WM_CLASS", "").strip('"').replace('", "', ".")
+        title = props.get("_NET_WM_NAME", props.get("WM_NAME", "")).strip('"')
+        rows.append(Window(xid, owner, classes, title))
+    return rows
 
 
 def launched_process(owner, pid):
@@ -303,26 +328,24 @@ def wait_window(app, pid, before, timeout, *, new_only=False):
     deadline = start + timeout
     previous = None
     while time.monotonic() < deadline:
-        rows = [row for row in app_windows() if not new_only or row[0] not in before]
-        candidates = [row for row in rows if row[2].isdigit() and
-                      launched_process(int(row[2]) or x_client_pid(row[0]), pid)]
+        rows = app_windows(before if new_only else ())
+        candidates = [row for row in rows if row.pid.isdigit() and
+                      launched_process(int(row.pid) or x_client_pid(row.xid), pid)]
         if not candidates and launcher_exited(pid):
             # Look up desktop metadata only for the class fallback. A live
             # launcher cannot claim an unrelated window of the same class.
             if classes is None:
                 classes = app_classes(app)
-            candidates = [row for row in rows if classes.intersection(row[3].casefold().split("."))]
-        new = [row for row in candidates if row[0] not in before]
+            candidates = [row for row in rows if classes.intersection(row.classes.casefold().split("."))]
+        new = [row for row in candidates if row.xid not in before]
         targets = new or candidates
         if len(targets) == 1:
             row = targets[0]
-            xid = row[0]
+            xid = row.xid
             if xid == previous:
                 info = subprocess.run(["xwininfo", "-id", xid, "-stats"], capture_output=True, timeout=2)
                 if b"Map State: IsViewable" in info.stdout:
-                    kind = subprocess.run(["xprop", "-id", xid, "_NET_WM_WINDOW_TYPE"], capture_output=True, timeout=2)
-                    if kind.returncode == 0 and b"_NET_WM_WINDOW_TYPE_SPLASH" not in kind.stdout:
-                        return row
+                    return row
             previous = xid
         else:
             previous = None
@@ -350,7 +373,7 @@ def main():
             row = wait_window(app, int(pid), set(known.split()), float(seconds), new_only=True)
             if row is None:
                 sys.exit(124)
-            print(row[0])
+            print(row.xid)
         elif operation in {"open", "launch"}:
             worker = operation == "launch"
             if worker:
@@ -359,7 +382,7 @@ def main():
             else:
                 runtime, wait, app, *arguments = args
                 timeout = {"accept": 0, "strict": 15, "observe": 3}[wait]
-                before = {row[0] for row in app_windows()} if timeout else set()
+                before = set(window_ids()) if timeout else set()
             command = launch_command(app, arguments)
             pid = request(Path(runtime), ["open-with-pid", os.getcwd(), *command])
             if worker:
@@ -370,7 +393,7 @@ def main():
                 row = wait_window(app, pid, before, timeout, new_only=worker)
                 if row is None:
                     sys.exit(124)
-                print(row[0] if worker else " ".join(row))
+                print(row.xid if worker else " ".join(row))
             else:
                 print(pid)
         elif operation == "request":

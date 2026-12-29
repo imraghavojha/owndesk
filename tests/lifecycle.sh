@@ -630,19 +630,30 @@ echo 'PASS a queued start takes a slot when one frees'
 mkdir "$fixture/fake"
 cat > "$fixture/fake/wmctrl" <<'FAKE'
 #!/bin/bash
-if [[ $1 == -i ]]; then echo "$3" >> "$fixture/closed"; exit 0; fi
-printf '%s\n' '0x00a00003 -1 xfce4-panel.Xfce4-panel host xfce4-panel' '0x01000007 -1 xfdesktop.Xfdesktop host Desktop'
+[[ $1 == -i ]] && echo "$3" >> "$fixture/closed"
+FAKE
+cat > "$fixture/fake/xprop" <<'FAKE'
+#!/bin/bash
+if [[ $1 == -id ]]; then
+    case $2 in
+        0x00a00003) echo 'WM_CLASS = "xfce4-panel", "Xfce4-panel"' ;;
+        0x01000007) echo 'WM_CLASS = "xfdesktop", "Xfdesktop"' ;;
+        *) echo 'WM_CLASS = "libreoffice", "libreoffice-writer"' ;;
+    esac
+    exit
+fi
+printf '_NET_CLIENT_LIST(WINDOW): window id # 0x00a00003, 0x01000007'
 polls=$(cat "$fixture/polls" 2>/dev/null || echo 0)
 if [[ -e $fixture/closed ]]; then echo "$((polls + 1))" > "$fixture/polls"; fi
 for id in 0x01800024 0x01c00003; do
     # A window outlives its close request by one look, as an app saving its state does.
     if ! grep -qx "$id" "$fixture/closed" 2>/dev/null || (( polls < 1 )); then
-        echo "$id  0 libreoffice.libreoffice-writer host report.odt"
+        printf ', %s' "$id"
     fi
 done
 FAKE
 printf '#!/bin/bash\nexit 1\n' > "$fixture/fake/gdbus"
-chmod +x "$fixture/fake/wmctrl" "$fixture/fake/gdbus"
+chmod +x "$fixture/fake/"*
 PATH=$fixture/fake:$PATH "$fixture/lib/session" _service-stop "${tokens[one]}"
 [[ $(<"$fixture/closed") == $'0x01800024\n0x01c00003' ]]
 (( $(<"$fixture/polls") >= 2 ))  # It kept looking until the windows had gone.

@@ -212,11 +212,18 @@ chrome_running() {
 
 # App windows on this desktop, without the panel and the desktop background.
 app_windows() {
-    local id app
-    while read -r id _ app _; do
-        case $app in xfce4-panel.*|xfdesktop.*) continue ;; esac
-        if [[ $id =~ ^0x[[:xdigit:]]+$ ]]; then printf '%s\n' "$id"; fi
-    done < <(wmctrl -l -x)
+    local id app list
+    local -a clients
+    list=$(xprop -root _NET_CLIENT_LIST) || return 1
+    read -ra clients <<< "${list//,/ }"
+    for id in "${clients[@]}"; do
+        [[ $id =~ ^0x[[:xdigit:]]+$ ]] || continue
+        if [[ ! -e $runtime/openbox ]]; then
+            app=$(xprop -id "$id" -notype WM_CLASS 2>/dev/null) || continue
+            case $app in 'WM_CLASS = "xfce4-panel",'*|'WM_CLASS = "xfdesktop",'*) continue ;; esac
+        fi
+        printf '%s\n' "$id"
+    done
 }
 
 stop_session() {
