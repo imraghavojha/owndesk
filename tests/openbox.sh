@@ -10,11 +10,18 @@ HOME=$runtime XDG_CONFIG_HOME=$runtime/config XDG_RUNTIME_DIR=$runtime \
     xvfb-run -a dbus-run-session -- mcp/.venv/bin/python -IB - "$runtime/openbox-rc.xml" <<'PY'
 from contextlib import ExitStack
 from pathlib import Path
+import os
 import shlex
 import subprocess
 import sys
 import time
 import pyautogui as gui
+
+sys.path.insert(0, "mcp")
+import worker
+
+worker.bound_display = os.environ["DISPLAY"]
+worker.bound_authority = os.environ["XAUTHORITY"]
 
 def start(*args):
     proc = stack.enter_context(subprocess.Popen(args))
@@ -44,11 +51,23 @@ with ExitStack() as stack:
         time.sleep(.005)
     wait_for(["env", "LC_ALL=C", "wmctrl", "-m"], "Name: Openbox", 6)
     for name in ("target", "decoy"):
+        before = worker.open_windows()
         start(sys.executable, "-IB", "-c",
               "import tkinter as tk,sys; root=tk.Tk(); root.title(sys.argv[1]); root.mainloop()", name)
         wait_for(focus, name, 6)
+        change = worker.window_changes(before, "")
+        if name == "target":
+            assert not change
+        else:
+            assert '"decoy"' in change and '"target"' not in change, change
+            assert not worker.window_changes(before, worker.windows())
     for i in range(24):
+        before = worker.open_windows()
         gui.hotkey("alt", "tab")
-        wait_for(focus, "decoy" if i % 2 else "target", 1)
+        name = "decoy" if i % 2 else "target"
+        wait_for(focus, name, 1)
+        change = worker.window_changes(before, "")
+        assert f'"{name}"' in change and change.count("[focused]") == 1, change
+        assert not worker.window_changes(worker.open_windows(), "")
 print("PASS Openbox rapid Alt+Tab reaches the intended window 24 times")
 PY

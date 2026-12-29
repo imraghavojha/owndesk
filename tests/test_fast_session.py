@@ -143,6 +143,14 @@ class WarmTests(unittest.TestCase):
         self.manager.side_effect = subprocess.TimeoutExpired("systemctl", 5)
         self.assertFalse(worker.still_active())
 
+    def test_independent_guards_share_only_the_allocation_lock(self):
+        with (self.runtime.parent / "agent-desktops.lock").open("ab") as pool:
+            fcntl.flock(pool, fcntl.LOCK_SH)
+            self.assertTrue(worker.still_active())
+            with (self.state / "input.lock").open("ab") as gate:
+                fcntl.flock(gate, fcntl.LOCK_SH)
+                self.assertFalse(worker.still_active())
+
     def test_locks_handoff_and_lease(self):
         for file in (self.state / "input.lock", self.runtime.parent / "agent-desktops.lock"):
             with file.open("ab") as lock:

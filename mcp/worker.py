@@ -385,33 +385,47 @@ def desktop_clients(connection):
     return root, clients, active[0] if active else None
 
 
-def window_lines():
+def app_windows(connection):
     from Xlib import Xatom
     from Xlib.error import BadDrawable, BadWindow
 
-    connection = desktop_x11()
-    root, clients, focused = desktop_clients(connection)
+    _, clients, focused = desktop_clients(connection)
+    if not clients:
+        return
     excluded = {connection.get_atom(name) for name in (
         "_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_DOCK",
     )}
-    lines = {}
     for xid in sorted(clients, key=lambda xid: xid != focused):
         window = connection.create_resource_object("window", xid)
-        try:
+        with suppress(BadDrawable, BadWindow):
             kind = x11_property(connection, window, "_NET_WM_WINDOW_TYPE", Xatom.ATOM)
-            if excluded.intersection(kind):
-                continue
+            if not excluded.intersection(kind):
+                yield window, xid == focused
+
+
+def window_lines(before=None, seen=""):
+    from Xlib.error import BadDrawable, BadWindow
+
+    connection = desktop_x11()
+    root = connection.screen().root
+    lines = {}
+    for window, focused in app_windows(connection):
+        xid = window.id
+        if before is not None and xid in before and (not focused or before[xid]):
+            continue
+        if f"{xid:#010x}" in seen:
+            continue
+        try:
             _, app_class = window.get_wm_class() or ("", "?")
             name = window_title(connection, window)
             size = window.get_geometry()
             origin = root.translate_coords(window, 0, 0)
         except (BadDrawable, BadWindow):
-            # The window closed after the client list was read.
-            continue
+            continue  # The window closed after the client list was read.
         line = (f"{xid:#010x} {json.dumps(app_class, ensure_ascii=False)} "
                 f"{json.dumps(name, ensure_ascii=False)} "
                 f"{size.width}x{size.height}{origin.x:+d}{origin.y:+d}")
-        lines[xid] = f"{line} [focused]" if xid == focused else line
+        lines[xid] = f"{line} [focused]" if focused else line
     return lines
 
 
@@ -496,17 +510,21 @@ def filter_ui_coordinates(connection, root, target, pid, bounds, focused, tree):
 
 
 def open_windows():
+    # Only identity and focus are needed before a call. Avoid five more
+    # X11 round trips per window for details that may never be printed.
     with suppress(Exception):
-        return window_lines()
+        return {window.id: focused for window, focused in app_windows(desktop_x11())}
     return {}
 
 
 def window_changes(before, seen):
-    """Name windows that opened or took the focus during a call, unless it printed them."""
-    changed = [line for xid, line in open_windows().items() if f"{xid:#010x}" not in seen
-               and (xid not in before or line.endswith("[focused]") > before[xid].endswith("[focused]"))]
-    # The first window on an empty desktop is no surprise.
-    return "\n".join(["", "New or newly focused window:", *changed, ""]) if before and changed else ""
+    """Name new or newly focused windows unless the call already printed them."""
+    if before:  # The first window on an empty desktop is no surprise.
+        with suppress(Exception):
+            changed = window_lines(before, seen)
+            if changed:
+                return "\n".join(["", "New or newly focused window:", *changed.values(), ""])
+    return ""
 
 
 def ui(window=None, max_lines=100):
@@ -623,8 +641,10 @@ def still_active():
     # or incomplete manager response takes the fully diagnostic path.
     try:
         with (bound_state / "input.lock").open("ab") as gate, (manager / "agent-desktops.lock").open("ab") as pool:
-            for handle in (gate, pool):
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            # Only this desktop's lease changes. Independent guards can
+            # coexist, while admission, takeover and stop remain exclusive.
+            fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(pool, fcntl.LOCK_SH | fcntl.LOCK_NB)
             if (runtime / "last-handoff").exists() or (bound_state / "thread-id").read_text() != bound_thread + "\n":
                 return False
             if (runtime / "display").read_text().splitlines() != [bound_display, bound_session_bus]:

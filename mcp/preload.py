@@ -107,6 +107,7 @@ def main():
     # Import only trusted dependencies. Never open a display in the parent.
     import Xlib.display
     import Xlib.ext.xtest
+    import Xlib.support.unix_connect
     import subprocess
     import tempfile
     import threading
