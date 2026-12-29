@@ -32,7 +32,7 @@ def role(root):
             return "worker"
         if arg.endswith(b"/t3os-space"):
             return "spaces"
-        if arg.endswith(b"/lab/run.py"):
+        if arg.endswith((b"/lab/run.py", b"/lab/live.py")):
             return "harness"
         if b"/playwright/driver/" in arg:
             return "playwright"
@@ -83,7 +83,9 @@ def snapshot(group):
                 unreadable=unreadable, gone=gone, sample_ms=round(1000 * (time.monotonic() - start), 3))
 
 
-def main(arm, seed):
+def main(arm, seed, program="run"):
+    if program not in ("run", "live"):
+        raise ValueError("Unknown replay")
     assert os.getuid() == 0 and arm in ("t3", "own", "opt", "box", "rc3") and seed.isdecimal()
     account = pwd.getpwnam("lab" + arm)
     uid, home = account.pw_uid, account.pw_dir
@@ -102,7 +104,7 @@ def main(arm, seed):
             server.listen(2)
             server.settimeout(.3)
             command = ["/usr/bin/systemd-run", "--user", "--quiet", "--scope", "--",
-                       "/usr/bin/python3", "-Bu", home + "/lab/run.py", arm, seed]
+                       "/usr/bin/python3", "-Bu", home + f"/lab/{program}.py", arm, seed]
             with subprocess.Popen(command, cwd=home, env=env, user=uid,
                                   group=account.pw_gid, extra_groups=[]) as runner:
                 while runner.poll() is None:

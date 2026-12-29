@@ -13,6 +13,12 @@ Run `python3 -B bench/cloud-paired/score.py ARCHIVE --require 0.8` to check a ca
 - `correct_per_hour` includes failed attempts and teardown. The all-attempt p95 is null if too many jobs failed. The time target applies to paired completion and batch time through stop. The check additionally requires lower measured PSS, successful cleanup and at least 20% fewer errors wherever T3 OS had errors. Zero errors on both sides is a tie.
 - The desktop sizes are 1280×800 for OwnDesk and 1440×900 for T3 OS. Report this difference, the asymmetric Playwright probe, and any failed grades alongside comparisons. A successful run describes these scripts and machines only.
 
+The host's `component` records sum apparent bytes in the active OwnDesk release or the installed T3 OS desktop scripts, services and assets. This excludes Chrome, system packages and generated browser profiles. It does not measure whole OS image size.
+
+The admission probe verifies three editors under a two-slot OwnDesk limit. T3 OS admits the third desktop immediately, so this test gates correctness and cleanup without comparing its wait to an unconstrained start. Each workload needs intact paired memory observations on at least half of the hosts.
+
+Plans with `live` also run two continuous workflows after fresh jobs. The first completes five orders in one browser profile and reports repeat order time separately. The second finds six changing targets from MCP screenshots, clicks them through the desktop, and reconnects by thread ID after the third click. It verifies the same X window, a single page load, and six trusted, focused clicks in order. Its gate covers total time, finding a target, clicking through acknowledgement, and reconnect. Live timing excludes teardown because keyed T3 OS screens are retained. The VM retires the disposable account after the test. Failures are counted per whole workflow.
+
 Use seeds 29101–29104 for the initial 0.0.8 comparison. Reserve 41001–41012 for confirmation after tuning. Use other seeds for development. Keep a failed confirmation if a change leads to another round.
 
 ## Recheck an archive

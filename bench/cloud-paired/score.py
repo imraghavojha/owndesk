@@ -6,7 +6,8 @@ from math import ceil
 from pathlib import Path
 from statistics import median
 
-from compare import ALL, ARMS, PRIMARY, load
+from compare import ALL, ARMS, PRIMARY, check_download, check_site, load, read
+from site_fixture import Ticket
 
 
 def paired(left, right):
@@ -20,10 +21,13 @@ def paired(left, right):
 
 def meets(result, target):
     a, b = (result[arm] for arm in ARMS)
+    times = {"orders": ("elapsed", "repeat"), "clicks": ("elapsed", "resume", "click", "frame")}.get(
+        result.get("task"), ("elapsed", "through_stop"))
     # Zero observed errors on both sides is parity. Never divide by zero.
     return (not a["stop_errors"] and not b["stop_errors"] and a["errors"] <= .8 * b["errors"]
-            and all(result[k] is not None and result[k] <= target for k in ("elapsed", "through_stop"))
-            and result["pss"] is not None and result["pss"] < 1)
+            and all(result.get(k) is not None and 0 < result[k] <= target for k in times)
+            and result.get("pss") is not None and 0 < result["pss"] < 1
+            and result["pss_pairs"] * 2 >= result["hosts"])
 
 
 def summary(rows):
@@ -56,7 +60,7 @@ def summary(rows):
                           p95_ms=times[kth - 1] if len(times) >= kth else None,
                           correct_per_hour=len(good) * 3600000 / wall,
                           stop_errors=sum(bool(r.get("error")) for r in selected if r["event"] == "stop")))
-    return dict(zip(ARMS, stats), pairs=len(finish[0].keys() & finish[1].keys()),
+    return dict(zip(ARMS, stats), hosts=len({r["seed"] for r in rows}), pairs=len(finish[0].keys() & finish[1].keys()),
                 elapsed=paired(*finish), through_stop=paired(*full), cpu=paired(*cpu),
                 pss=paired(*memory), pss_pairs=len(memory[0].keys() & memory[1].keys()))
 
@@ -69,14 +73,87 @@ def report(rows):
             yield dict(task=task, width=width, **summary(group))
 
 
+def live_times(row):
+    """Regrade the downloaded files, trusted events and actual reconnect call."""
+    assert row["cpu"]["usage_usec"] > 0 and row["ms"] > 0
+    calls = row["calls"]
+    assert not any(c.get("error") for c in calls)
+    assert sum(c["ms"] for c in calls) <= row["ms"]
+    if row["task"] == "orders":
+        trials = row["orders"]
+        assert len(trials) == 5
+        for i, trial in enumerate(trials):
+            ticket = Ticket(row["seed"], "orders", 1, i)
+            assert trial["tag"] == ticket.tag
+            assert 0 < trial["ready_ms"] <= trial["input_ms"] <= trial["ms"]
+            check_site("form", ticket, trial["site"])
+            check_download(trial, ticket)
+        assert sum(t["ms"] for t in trials) <= row["ms"]
+        return dict(elapsed=[row["ms"]], repeat=[t["ms"] for t in trials[1:]])
+    assert row["task"] == "clicks" and row["hits"] == ["targets"]
+    assert row["posts"] == [[i, True, True, True, True] for i in range(6)]
+    ops = [c["op"].split(".")[-1] for c in calls]
+    assert ops.count("initialize") == ops.count("private") == 2
+    first, last = [i for i, op in enumerate(ops) if op == "initialize"]
+    assert first == 0 and ops[:last].count("pointer") == ops[last:].count("pointer") == 3
+    clicks = row["clicks"]
+    assert len(clicks) == 6 and 0 < row["resume_ms"] <= row["ms"]
+    assert all(0 < c["frame_ms"] <= c["ms"] for c in clicks)
+    assert sum(c["ms"] for c in clicks) + row["resume_ms"] <= row["ms"]
+    return dict(elapsed=[row["ms"]], resume=[row["resume_ms"]], click=[c["ms"] for c in clicks],
+                frame=[c["frame_ms"] for c in clicks])
+
+
+def live_report(root):
+    plan = json.loads((root / "plan.json").read_text())
+    if not plan.get("live"):
+        return
+    for task in ("orders", "clicks"):
+        result = dict(task=task, width=1, hosts=len(plan["seeds"]))
+        samples = []
+        for arm in ARMS:
+            metrics = defaultdict(dict)
+            errors = stops = 0
+            for seed in plan["seeds"]:
+                records = read(root / f"paired-{seed}" / f"{arm}-live.jsonl")
+                assert [r["task"] for r in records] == ["orders", "clicks"]
+                row, = [r for r in records if r["task"] == task]
+                assert row["arm"] == arm and row["seed"] == seed
+                stops += bool(row.get("stop_error"))
+                if row.get("error"):
+                    errors += 1
+                    continue
+                values = live_times(row)
+                sample = row["snapshot"]
+                if not (sample["unreadable"] or sample["gone"]):
+                    values["pss"] = [sum(sample["pss_kib"].values())]
+                for name, measurements in values.items():
+                    for i, value in enumerate(measurements):
+                        assert 0 < value < float("inf")
+                        metrics[name][seed, i] = value
+            samples.append(metrics)
+            result[arm] = dict(attempts=len(plan["seeds"]), errors=errors, stop_errors=stops)
+        a, b = samples
+        result.update({key: paired(a[key], b[key]) for key in sorted(a.keys() | b.keys())})
+        result.update(pairs=len(a["elapsed"].keys() & b["elapsed"].keys()),
+                      pss_pairs=len(a["pss"].keys() & b["pss"].keys()))
+        yield result
+
+
+def admission_errors(rows):
+    # T3 OS admits a third desktop immediately. OwnDesk must respect its
+    # configured cap, so compare correctness and cleanup only.
+    return sum(bool(r.get("error")) for r in rows if r.get("task") == "admission")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--require", type=float, help="fail unless every width meets this time ratio, e.g. 0.8")
     args = parser.parse_args()
     rows = load(args.archive)
-    missed = []
-    for result in report(rows):
+    missed = ["admission"] if args.require is not None and admission_errors(rows) else []
+    for result in (*report(rows), *live_report(args.archive)):
         print(json.dumps(result, allow_nan=False))
         if args.require is None or result["width"] is None or result["task"] == "mix":
             continue

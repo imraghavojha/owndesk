@@ -86,8 +86,36 @@ class Replay(unittest.TestCase):
 
     def test_no_win_from_missing_memory_failed_cleanup_or_pooled_results(self):
         clean = dict(errors=0, stop_errors=0)
-        result = dict(box=clean, t3=clean, elapsed=.8, through_stop=.8, pss=.99)
+        result = dict(box=clean, t3=clean, elapsed=.8, through_stop=.8, pss=.99, hosts=6, pss_pairs=3)
         self.assertTrue(score.meets(result, .8))
-        for change in (dict(through_stop=.81), dict(elapsed=None), dict(pss=None), dict(pss=1),
+        for change in (dict(through_stop=.81), dict(elapsed=None), dict(pss=None), dict(pss=1), dict(pss_pairs=2),
                        dict(box=dict(clean, stop_errors=1)), dict(box=dict(clean, errors=1))):
             self.assertFalse(score.meets(result | change, .8))
+
+    def test_admission_verifies_files_and_all_three_stops(self):
+        rows = compare.load(LAB / "evidence/51914115289")
+        group = [r for r in rows if r.get("task") == "admission" and r["arm"] == "box" and r["seed"] == rows[0]["seed"]]
+        compare.check_admission(group)
+        self.assertFalse(score.admission_errors(group))
+        stop = next(r for r in group if r["event"] == "stop")
+        stop["error"] = "stop"
+        self.assertEqual(score.admission_errors(group), 1)
+        with self.assertRaises(AssertionError):
+            compare.check_admission([r for r in group if r is not stop])
+        next(r for r in group if r["event"] == "admission")["files"]["untouched"]["observed"] = ""
+        with self.assertRaises(AssertionError):
+            compare.check_admission(group)
+
+    def test_live_interactions_require_foreground_and_reconnect(self):
+        ops = ["initialize", "python.private"] + ["python.frame", "python.pointer"] * 3
+        row = dict(task="clicks", ms=100, resume_ms=5, hits=["targets"], cpu=dict(usage_usec=1),
+                   calls=[dict(op=op, ms=1) for op in ops * 2],
+                   clicks=[dict(ms=8, frame_ms=5) for _ in range(6)],
+                   posts=[[i, True, True, True, True] for i in range(6)])
+        self.assertEqual(score.live_times(row)["click"], [8] * 6)
+        for change in (dict(calls=row["calls"][:8]), dict(hits=["targets", "targets"]), dict(resume_ms=0)):
+            with self.assertRaises(AssertionError):
+                score.live_times(row | change)
+        row["posts"][3][3] = False
+        with self.assertRaises(AssertionError):
+            score.live_times(row)

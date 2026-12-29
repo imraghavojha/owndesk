@@ -61,7 +61,7 @@ dpkg-query -W -f='${Package}=${Version}\n' systemd python3 tigervnc-standalone-s
 # lexically. Do not replace an existing installation.
 root=$work/t3os/stick/root
 [[ ! -e /usr/local/bin/t3os-space && ! -e /usr/local/bin/google-chrome ]]
-for path in etc/xdg/t3os usr/local/lib/t3os/{desktop_mcp.py,panel,release} \
+for path in etc/xdg/t3os usr/local/lib/t3os/{desktop_mcp.py,wait_button.py,panel,release} \
         usr/local/bin/{t3os-space,google-chrome} usr/local/share/{t3os,fonts/t3os,themes/t3os}; do
     [[ ! -e /$path ]]
     sudo mkdir -p "/$(dirname "$path")"
@@ -150,6 +150,16 @@ for arm in $order; do
             cmp "$file" "$HOME/.local/lib/owndesk/current/$file"
         done'
     fi
+    # Private desktop component files only. Shared distro packages and
+    # Chrome are common to both arms and no generated profiles exist yet.
+    if [[ $arm == t3 ]]; then
+        paths=(/usr/local/lib/t3os /usr/local/bin/{t3os-space,google-chrome} /etc/xdg/t3os
+               /usr/local/share/{t3os,fonts/t3os,themes/t3os} "$home/.config/systemd/user")
+    else
+        paths=("$home/.local/lib/owndesk/current/.")
+    fi
+    bytes=$(as_lab du -sb -- "${paths[@]}" | awk '{total+=$1} END {print total}')
+    jq -nc --arg arm "$arm" --argjson bytes "$bytes" '{event:"component",arm:$arm,bytes:$bytes}' >> reports/host.jsonl
     sudo systemctl set-property --runtime "user-$uid.slice" "AllowedCPUs=$cpus" CPUQuota=200% \
         MemoryMax=6G MemorySwapMax=0 IPAddressDeny=any IPAddressAllow=localhost
 done
@@ -180,6 +190,10 @@ for arm in $order; do
     else
         status=1
     fi
+    # Finish with the reconnect test. T3 OS retains keyed spaces for 30 minutes.
+    # shellcheck disable=SC2024 # The runner owns the host reports directory.
+    sudo /usr/bin/python3 -I "$lab/observe.py" "$arm" "$seed" live \
+        > "reports/$arm-live.jsonl" || status=1
     if [[ $arm == t3 ]]; then
         sudo journalctl -o cat --no-pager "_UID=$uid" _SYSTEMD_USER_UNIT=t3os-spaced.service | \
             grep -E 'failed|[Ff]ailed|denied|[Ee]rror|not found|not supported|[Tt]imed out' | tail -20 || :

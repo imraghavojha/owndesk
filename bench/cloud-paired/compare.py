@@ -55,6 +55,12 @@ def check_site(task, ticket, site):
     assert site["posts"] == [dict(action=action, exact=True, sha256=digest(body.encode())) for action, body in posts]
 
 
+def check_download(row, ticket):
+    result = row["download"]
+    assert result["expected"] == result["observed"] == digest(ticket.csv)
+    assert result["count"] == row["site"]["downloads"] == 1
+
+
 def check_trial(row):
     task = row["task"]
     ticket = Ticket(row["seed"], "return" if task == "visit" else task, row["n"], row["i"])
@@ -86,11 +92,28 @@ def check_trial(row):
         proof = row["files"][key]
         assert digest(text.encode()) == proof["expected"] == proof["observed"]
     if task in ("form", "tools"):
-        result = row["download"]
-        assert result["expected"] == result["observed"] == digest(ticket.csv)
-        assert result["count"] == row["site"]["downloads"] == 1
+        check_download(row, ticket)
     if task in ("form", "tools", "return", "visit", "mixed"):
         check_site(task, ticket, row["site"])
+
+
+def check_admission(rows):
+    admission, = [r for r in rows if r["event"] == "admission"]
+    assert admission["task"] == "admission" and admission["n"] == 2
+    if not admission["ok"]:
+        assert admission.get("error")
+        return
+    assert not admission.get("error") and 0 < admission["ready_ms"] <= admission["verified_ms"]
+    if admission["arm"] == "box":
+        assert admission["queued"] and 0 < admission["release_ms"] < admission["ready_ms"]
+    files = {f"editor{i}": Ticket(admission["seed"], "admission", 2, i).item for i in range(3)}
+    files["untouched"] = files["editor1"] + "x"
+    for name, text in files.items():
+        proof = admission["files"][name]
+        assert digest(text.encode()) == proof["expected"] == proof["observed"]
+    stops = [r for r in rows if r["event"] == "stop" and r["task"] == "admission"]
+    assert sorted(r["i"] for r in stops) == [0, 1, 2]
+    assert all(0 < r["ms"] < float("inf") for r in stops)
 
 
 def load(root):
@@ -103,7 +126,7 @@ def load(root):
     orders = Counter()
     heads = set()
     seeds = set()
-    for folder in sorted(root.glob("paired-*")):
+    for folder in sorted(p for p in root.glob("paired-*") if p.is_dir()):
         host = read(folder / "host.jsonl")
         seed = int(folder.name.split("-")[1])
         assert host[0]["seed"] == seed and seed not in seeds and host[0]["t3"] == t3
@@ -154,6 +177,8 @@ def load(root):
                 for row in trials:
                     check_trial(row)
             assert not expected
+            if "t3" in plan:
+                check_admission(rows)
             records.extend(rows)
     assert len(heads) == 1 and len(orders) == 2 and len(set(orders.values())) == 1
     assert len(seeds) == len(plan["seeds"]) and seeds == set(plan["seeds"])
