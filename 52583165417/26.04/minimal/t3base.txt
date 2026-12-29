@@ -1,0 +1,19 @@
+ssh_ready_s 11
+initialized_s 77
+os ubuntu 26.04
+root_used_bytes 2930761728
+packages 715
+installed_kib 2066051
+available_kib 2510108
+active_services 13
+extended_verified
+configure_build_test_s 3.53 cpu_user 5.72 cpu_system 0.86 max_rss_kib 49172
+verified
+before_client 2982948864
+codex-cli 0.180.0
+client_install_s 4
+client_bytes 516239262
+namespace_policy 1
+stock_sandbox pass
+after_client 3499388928
+client_verified

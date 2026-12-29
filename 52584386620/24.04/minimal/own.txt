@@ -1,0 +1,57 @@
+ssh_ready_s 20
+initialized_s 63
+os ubuntu 24.04
+root_used_bytes 1317638144
+packages 404
+installed_kib 787842
+available_kib 2588944
+active_services 12
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+configure_build_test_s 2.77 cpu_user 4.33 cpu_system 0.79 max_rss_kib 44076
+verified
+Linger=no
+both_started stock
+trial-stock-build.service
+Result=success
+ExecMainStatus=0
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+trial-stock-exit.service
+Result=success
+ExecMainStatus=0
+LoadState=not-found
+ActiveState=inactive
+SubState=dead
+lost_after_logout stock
+Linger=yes
+both_started linger
+trial-linger-build.service
+Result=success
+ExecMainStatus=0
+LoadState=loaded
+ActiveState=active
+SubState=exited
+trial-linger-exit.service
+Result=exit-code
+ExecMainStatus=7
+LoadState=loaded
+ActiveState=failed
+SubState=failed
+verified-linger
+verified-linger
+known-failure-linger
+jobs_verified linger
+before_client 1335074816
+codex-cli 0.180.0
+client_install_s 6
+client_bytes 516239262
+namespace_policy 1
+stock_sandbox pass
+after_client 1851527168
+client_verified

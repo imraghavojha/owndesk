@@ -2,11 +2,15 @@
 
 Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
 
-[The focused branch](https://github.com/imraghavojha/owndesk/tree/4b88d5013e33ddd22c6cd20a9a60ed62de327e29) ships two tools. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
+[The focused branch](https://github.com/imraghavojha/owndesk/tree/90f95e7104754bb21227f4a27b7170d4eb8173b0) ships two tools. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
 
 ## Starting a coding VM
 
+[The shipped profile](boot/README.md#sandboxed-client-on-the-shipped-profile) passed 2,688 sandboxed tool calls on fresh Ubuntu Minimal guests. Both shell profiles had similar elapsed time on each guest.
+
 [Fresh Ubuntu guests](boot/README.md) verified the coding tools and ran a real C build over SSH. The comparison with the published T3 OS package list uses the same cloud image. It separates the benefits of shipping fewer tools from build speed.
+
+[Image size](boot/README.md#standard-and-minimal-images) compares the same package requests on two Ubuntu image variants. [Client trials](boot/README.md#client-setup-and-isolation) cover sandbox prerequisites, both shell profiles and guest setup failures. [SSH jobs](boot/README.md#jobs-after-logout) check completed work and failure output after a disconnect.
 
 ## Paired replays
 
@@ -31,6 +35,8 @@ On the two-mode run the full-access coding ratio was 1.16–1.18 on the 24.04 wo
 The [concurrent test experiment](checks/README.md) compares four built-in shell calls with a Bash batch and two worker limits on Flask, pytest and Django. It includes time, CPU, peak memory, context bytes and all 300 test-suite outcomes.
 
 ## Repository scans
+
+[Code searches](checkout/search.md) include 2,880 measured ripgrep processes and an independent cloud check. Combining related patterns in one scan helped on every tested tree. Changing the default thread count did not.
 
 [Run 52550270741](https://github.com/imraghavojha/owndesk/actions/runs/52550270741) used [20221ae](https://github.com/imraghavojha/owndesk/tree/20221aec4964174dfc2f5d0d685b64739f951859/bench/agents) and Git 2.56.1 on two hosted workers. All 4,860 outputs agreed. The first record of each file pins the project commit. The last record must confirm 810 verified outputs.
 
@@ -72,6 +78,8 @@ The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded
 - **Cache** set `NODE_COMPILE_CACHE` only during the trials. The first populated a new directory (40,584,285 bytes by `du -sb`), and the second reused it. A warm restart improved once. Steady-state throughput barely changed.
 - **Git** supplied an isolated global config with `core.fsmonitor=true` and `core.untrackedCache=true` during the trials. This tests a configuration change, without proving which repositories the reporter monitored. The first trial lost throughput at 20 threads. The second was within the control range. Faster isolated Git scans do not imply faster agent turns.
 - **Decision** Leave both settings out of the defaults. These short trials warrant further investigation before changing the host.
+
+[Background builds](scheduling/README.md) include a run with the original time windows and a second test with 800 verified edits and 192 clean builds. Lowering the background weight helped the slower turns and made median latency worse.
 
 ## Concurrent Codex threads
 

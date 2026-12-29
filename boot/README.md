@@ -6,6 +6,24 @@ We tested on disposable hosted Linux workers. [The boot script](boot.sh) verifie
 
 [The guest checks](verify.sh) run as the ordinary login user. For both coding profiles they set up a venv, read Git status, search source, compile [zlib](https://github.com/madler/zlib/tree/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf), run upstream static, shared and 64-bit tests, check a compression round trip byte for byte and run a SQLite query. The original OwnDesk checks also cover capacity, two parallel checks, a deliberate failed check, an MCP shell request and two stateful Python calls. No inference, credentials for a model or application-specific optimizations are involved.
 
+## Sandboxed client on the shipped profile
+
+[Commit 90f95e7](https://github.com/imraghavojha/owndesk/tree/90f95e7104754bb21227f4a27b7170d4eb8173b0) includes Bubblewrap and handles Ubuntu's user namespace restriction. [The CI artifact](https://github.com/imraghavojha/owndesk/actions/runs/52584244180) contains two tools, agent notes and the license, plus a separate cloud-init file.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| owndesk-headless.tar.gz | 3,009 | `80738a2cae48ed85968034fac3504ccbad0b3a11a080d2a3ecf2a69640c972aa` |
+| owndesk-headless.yaml | 7,265 | `c21e14a32fb348dfb803e1f6eb84e3c25ce7fb4cb4f7795fbed5ece69e6911a7` |
+
+[Run 52584386620](https://github.com/imraghavojha/owndesk/actions/runs/52584386620) regenerated and checked the same cloud-init SHA before boot. Each new Ubuntu Minimal guest passed the coding checks and the sandbox probe with the system restriction enabled. Neither required a follow-up repair. The probes verified workspace writes and denied sibling writes. After SSH logout the delayed jobs disappeared on both stock accounts. Both guests retained the expected output and exit statuses with lingering enabled.
+
+| Guest | Packages | Root GB after boot | Root GB after checks and client setup | Verified tool calls |
+| --- | ---: | ---: | ---: | ---: |
+| [24.04](../52584386620/24.04/minimal/own.txt) | 404 | 1.318 | 1.852 | [1,344](../52584386620/24.04/minimal/own.jsonl) |
+| [26.04](../52584386620/26.04/minimal/own.txt) | 406 | 1.505 | 2.037 | [1,344](../52584386620/26.04/minimal/own.jsonl) |
+
+Each guest ran both [shell profiles](#client-setup-and-isolation) with a scripted provider. Across all coding and analysis batches the T3 OS shell took 39.69 s on 24.04 and 43.60 s on 26.04. The ordinary shell took 40.00 s and 43.46 s respectively. The differences were below 1% in total on each guest. The experiment checks readiness and gives no evidence of a general speed advantage. Select `ready` in the [workflow](../.github/workflows/ci.yml) to reproduce it.
+
 ## Focused two-tool profile
 
 [The focused branch](https://github.com/imraghavojha/owndesk/tree/4b88d5013e33ddd22c6cd20a9a60ed62de327e29) keeps capacity reporting and concurrent checks. It omits the experimental MCP server. Its [CI artifact](https://github.com/imraghavojha/owndesk/actions/runs/52578107425) contains the following verified files.
@@ -26,6 +44,41 @@ We tested on disposable hosted Linux workers. [The boot script](boot.sh) verifie
 | [26.04 T3 OS base packages](../52578254141/26.04/t3base.txt) | 998 | 4.009 | 2.58 |
 
 Root usage was 35.1% lower with the narrower profile on 26.04. The build times were effectively tied. Tools such as Go, Git LFS, ffmpeg and the GitHub CLI need separate provisioning in the smaller profile. Select `core` to generate and test these bytes from source. Select `boot` for the earlier three-tool profile.
+
+## Standard and Minimal images
+
+[Run 52580375531](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) compared standard Ubuntu Server and [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) images. For each release the same worker booted a fresh disk for each profile, first on the standard image, then on Minimal. Both sets used the same memory, CPU count, source checkout and package requests. This holds the requested tools constant within a pair. Dependencies and default system services can differ. Host reports include image checksums, compressed bytes and the cloud-init checksum. Disk and download use decimal GB and MB. First boot time includes waiting for the package mirror. The checks ran once per row.
+
+| Guest | Download MB | Installed packages | Root GB | Running services | First boot s | Build and test s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [24.04 standard, OwnDesk](../52580375531/24.04/standard/own.txt) | 608 | 719 | 2.298 | 19 | 59 | 3.05 |
+| [24.04 minimal, OwnDesk](../52580375531/24.04/minimal/own.txt) | 245 | 402 | 1.316 | 12 | 186 | 2.76 |
+| [26.04 standard, OwnDesk](../52580375531/26.04/standard/own.txt) | 846 | 721 | 2.602 | 21 | 38 | 2.69 |
+| [26.04 minimal, OwnDesk](../52580375531/26.04/minimal/own.txt) | 404 | 405 | 1.500 | 13 | 31 | 2.53 |
+| [26.04 standard, T3 OS base packages](../52580375531/26.04/standard/t3base.txt) | 846 | 998 | 4.009 | 21 | 71 | 2.67 |
+| [26.04 minimal, T3 OS base packages](../52580375531/26.04/minimal/t3base.txt) | 404 | 715 | 2.931 | 13 | 66 | 2.54 |
+
+Minimal cut root usage by 42–43% for OwnDesk and 26.9% for the T3 OS base list. Both extended guests also checked Git LFS, the GitHub CLI, Pillow and an offline Go build, among other tools. All passed. The 24.04 Minimal run needed 118 additional packages and took longer to complete than its standard counterpart. There is too little data to rank build or boot speed. These measurements precede the sandbox dependency change. Select `compact` to reproduce them.
+
+## Client setup and isolation
+
+On [the first client run](https://github.com/imraghavojha/owndesk/actions/runs/52582408362), the smaller 26.04 guest needed Ubuntu's `bubblewrap` package to run a sandboxed command. The 26.04 guest with T3 OS base packages already worked. On 24.04 the smaller guest also needed the [packaged AppArmor profile](https://developers.openai.com/codex/concepts/sandboxing#prerequisites). We recorded a failure there even after installing Bubblewrap alone. [The second run](https://github.com/imraghavojha/owndesk/actions/runs/52583165417) confirmed the fix with the kernel's unprivileged user namespace restriction still enabled. The [client script](client.sh) verifies that a command can write inside its directory and cannot create a sibling file outside. It reports setup separately. A regular guest user installed the standalone CLI 0.180.0 with a pinned installer and no credentials. Its package directory measured 516,239,262 bytes. That cost is additional to the table above.
+
+[The replay driver](client.py) uses a loopback provider to exercise real Codex processes with a fixed sequence. It selects workspace-write for coding and read-only for analysis. Each guest runs both the T3 OS hook and the ordinary shell. Per task and shell, four repetitions at each of one, two and four simultaneous sessions produce 28 sessions and 336 verified operations. Coding checks include an initially failing test, an edit and a clean test result. The other tasks use JSON and SQLite. The table sums cohort elapsed times in seconds. The first-request column averages client startup to the first request in milliseconds across all coding and analysis sessions. No external inference is timed. Only measurement lines have been retained from guest setup logs in this series.
+
+| Guest and raw records | T3 OS hook coding s | Shell coding s | Hook analysis s | Shell analysis s | First request hook / shell ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [24.04 OwnDesk](../52583165417/24.04/minimal/own.jsonl) | 12.723 | 12.759 | 14.090 | 14.108 | 225 / 243 |
+| [26.04 OwnDesk](../52583165417/26.04/minimal/own.jsonl) | 20.138 | 19.886 | 21.228 | 21.000 | 414 / 452 |
+| [26.04 T3 OS base](../52583165417/26.04/minimal/t3base.jsonl) | 20.243 | 20.161 | 20.983 | 21.023 | 415 / 455 |
+
+All 4,032 operations passed after setup. The two OS releases ran on different physical hosts. Within a guest, the hook reached the first request earlier and session times were similar. A [previous matching 26.04 worker](../52582408362/26.04/minimal/) also passed 2,688 operations. Run `clients` to measure this staged setup.
+
+## Jobs after logout
+
+The [job test](logout.sh) starts a zlib build check and a separate command that intentionally exits with status 7, then disconnects the only SSH session for 31 seconds. Jobs wait 24 seconds before reporting results. On both [24.04](../52583429596/24.04/minimal/own.txt) and [26.04](../52583429596/26.04/minimal/own.txt), stock sessions lost the work. A missing unit reported status zero despite the absent output. With user lingering enabled, both retained the correct result, exit status, successful compression check, stdout and stderr. The first [journal-based check](https://github.com/imraghavojha/owndesk/actions/runs/52582836002) could not recover the expected user journal entry on 24.04. [The passing comparison](https://github.com/imraghavojha/owndesk/actions/runs/52583429596) used separate workspace logs on both releases. Run `logout` to repeat.
+
+T3 OS already enables lingering for the login user. On a shared system it is an account-level decision. The [OwnDesk guide](https://github.com/imraghavojha/owndesk/blob/90f95e7104754bb21227f4a27b7170d4eb8173b0/docs/agents.md#keep-a-job-running-after-ssh-logout) makes it an explicit choice.
 
 ## Earlier Ubuntu 26.04 comparison
 
