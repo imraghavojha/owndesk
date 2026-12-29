@@ -4,9 +4,13 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs]
         default: server
         required: true
+      samples:
+        description: Numeric sample indices for the repair experiment
+        type: string
+        default: '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]'
       project:
         description: Limit a diverse build run to one project
         type: choice
@@ -20,6 +24,39 @@ on:
 permissions:
   contents: read
 jobs:
+  repairs:
+    if: inputs.suite == 'repairs'
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        sample: ${{ fromJSON(inputs.samples) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+    env:
+      ITEM: ${{ matrix.sample }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: live
+      - name: Grade exact edits in fresh offline evaluation containers
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $RUNNER_ENVIRONMENT == github-hosted && $ITEM =~ ^([0-9]|1[0-5])$ ]]
+          mkdir reports
+          python3 -m venv "$RUNNER_TEMP/checker"
+          "$RUNNER_TEMP/checker/bin/python" -m pip install --quiet --only-binary=:all: swebench==4.1.0
+          df -h /
+          "$RUNNER_TEMP/checker/bin/python" -B live/grade.py "$ITEM" | tee reports/grade.jsonl
+          jq -es 'length==6 and .[0].arm=="base" and .[0].failures>0 and .[1].arm=="gold" and .[1].success' reports/grade.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: grade-${{ matrix.sample }}
+          path: reports/
+          retention-days: 14
   server:
     if: contains(fromJSON('["server","node","monitor","pressure","fixed"]'), inputs.suite)
     runs-on: ubuntu-24.04

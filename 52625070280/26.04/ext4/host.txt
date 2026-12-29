@@ -1,0 +1,11 @@
+5a750d1a8cbf7911424c0d3515eadaba4a784d44
+v26.15.1
+12.26.0
+git version 2.56.1
+cp (GNU coreutils) 9.7
+Python 3.14.4
+Linux 7.0.0-1024-azure x86_64 GNU/Linux
+bubblewrap 0.11.1
+4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+ext4 rw,noatime

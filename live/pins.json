@@ -1,0 +1,18 @@
+{
+  "astropy__astropy-7166": "swebench/sweb.eval.x86_64.astropy_1776_astropy-7166@sha256:cef0666d736b54a87c99d615690d343a381ca0cddc5d10d62811b82427ee98b4",
+  "mwaskom__seaborn-3187": "swebench/sweb.eval.x86_64.mwaskom_1776_seaborn-3187@sha256:6c0cd3296b90a84889796531ab87a0ed8779015b2bbd2e8d99adbdef95397b03",
+  "psf__requests-1142": "swebench/sweb.eval.x86_64.psf_1776_requests-1142@sha256:fa9c859412109d003a68c2bbe3c65541ca4714526afeb6906fe589c18af0b30d",
+  "pylint-dev__pylint-6386": "swebench/sweb.eval.x86_64.pylint-dev_1776_pylint-6386@sha256:83f7a8849f90aff7654ca4a8dfa61b33d67312710bb7be8c2f15533581cd3821",
+  "pytest-dev__pytest-7982": "swebench/sweb.eval.x86_64.pytest-dev_1776_pytest-7982@sha256:6e0be26902eb9766ddf66e9da973d8a3efa324eee1c8555f0d96fafbc80e32cb",
+  "pydata__xarray-4094": "swebench/sweb.eval.x86_64.pydata_1776_xarray-4094@sha256:21f472d57540856fad92f411b7c0f14bc27bf9ecf349475ddb239feed865da73",
+  "redis__redis-12272": "swebench/sweb.eval.x86_64.redis_1776_redis-12272@sha256:11379cb0e5d3dae01e4d2e8b0e539f07cfe7b07e058c1be1895527b63a88d263",
+  "preactjs__preact-4436": "swebench/sweb.eval.x86_64.preactjs_1776_preact-4436@sha256:c1cf82e682faddcca76d8d3f0bae46d5301f3c7544eb4d7b9fe24b9ee0bd0926",
+  "google__gson-1093": "swebench/sweb.eval.x86_64.google_1776_gson-1093@sha256:9b31cb0dac1f89ce4485e0b156cec60c05bef9c6c5c29f028f0cf0eca17ccdd7",
+  "tokio-rs__axum-691": "swebench/sweb.eval.x86_64.tokio-rs_1776_axum-691@sha256:fb0d9a7b868c9748fae2781323206bba09614fffe2b62a57337335d5671dbdbe",
+  "gin-gonic__gin-3227": "swebench/sweb.eval.x86_64.gin-gonic_1776_gin-3227@sha256:ed0d3b3eae3657bd4d4c382fc84dd55340d9a9a37b4988e31a6d77f030aeb134",
+  "rubocop__rubocop-13431": "swebench/sweb.eval.x86_64.rubocop_1776_rubocop-13431@sha256:b4eb3e1b423d8f7c05ed297866ca04874635d27f418760dbe2039af08f5b2791",
+  "fluent__fluentd-4030": "swebench/sweb.eval.x86_64.fluent_1776_fluentd-4030@sha256:40e866ecc87fedf027412730481e61354ded9546da9e2129fd9976756adabc85",
+  "jqlang__jq-2750": "swebench/sweb.eval.x86_64.jqlang_1776_jq-2750@sha256:e5510a54a0cc4c7b76f239b491d158ffcce39a562d766e5b4eb3ecd87059faa9",
+  "laravel__framework-51890": "swebench/sweb.eval.x86_64.laravel_1776_framework-51890@sha256:e354fe571e6d3e9f194b8516ecdf29810140fa196f75375c947f4402883e669a",
+  "sharkdp__bat-1892": "swebench/sweb.eval.x86_64.sharkdp_1776_bat-1892@sha256:c939c980ee060fb756f24524d78b8d704eba7663926c936a67bb3ee948611c7f"
+}

@@ -40,3 +40,38 @@ This is a scheduling tradeoff. CPU affinity can put unrelated builds on the same
 Each row gives medians over four batches on the same host, except for call timings, which pool the 192 calls from those batches. The last column counts quota periods where Linux throttled the group. CPU seconds cover the entire group including both builds. Timing starts after the two source trees are configured. Foreground time ends after the Codex clients exit and the results are verified. All-work time includes any remaining build and its tests. The hosts used [Ubuntu 24.04](../52619803445/24.04/host.txt) and [Ubuntu 26.04](../52619803445/26.04/host.txt). Each reported an AMD EPYC 9V74 CPU.
 
 Every batch ran two Codex app servers in sequence, alternating the task order. Each server handled two concurrent threads with three turns and four calls per turn. The [harness](../shared/trial.py) uses the pinned T3 OS shell hook, the real Codex 0.180.0 CLI and a local provider that supplies fixed actions. The coding sandbox permits workspace writes and the data sandbox is read-only. The test covers execution time and excludes model decisions and inference. Each of 4,608 calls passed. All 192 builds passed three upstream checks apiece and round-tripped their static library through the newly built compression tool. The archive digest was identical within each host.
+
+## Named jobs alongside the T3 Code agent scope
+
+[The second experiment](https://github.com/imraghavojha/owndesk/actions/runs/52624060528) repeats the workload with two real [`owndesk-job` services](https://github.com/imraghavojha/owndesk/blob/57782b3ae606581810f892158fb124d71b2117ae/bin/owndesk-job) in the user manager. The shared quota covers `app.slice`. A scope under `app-t3code-agents.slice` holds the Codex clients. Its parent has [T3 Code's CPU weight of 10](https://github.com/pingdotgg/t3code/blob/5a750d1a8cbf7911424c0d3515eadaba4a784d44/apps/server/src/process/agentScope.ts). This reproduces the CPU hierarchy without running the T3 Code server or setting its memory policy. Each build starts in a separate service under `app.slice` and records its actual control group and CPU weight. The driver checks the records, waits for both service results and reads each log before cleanup. The checks and compression round trips are unchanged.
+
+| Ubuntu | CPUs | Build setting | Foreground s | All work s | CPU s | Call p50 ms | Call p95 ms | Throttled periods |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [24.04](../52624060528/24.04/services.jsonl) | 1 | Default | 11.93 | 18.04 | 18.08 | 394.6 | 573.4 | 178.5 |
+| [24.04](../52624060528/24.04/services.jsonl) | 1 | CPU weight 10 | 12.31 | 18.02 | 17.98 | 395.6 | 586.4 | 179.5 |
+| [24.04](../52624060528/24.04/services.jsonl) | 1 | Affinity | 7.72 | 16.30 | 16.33 | 216.4 | 386.0 | 81 |
+| [24.04](../52624060528/24.04/services.jsonl) | 1 | Both | 7.80 | 16.38 | 16.39 | 273.4 | 387.8 | 81 |
+| [24.04](../52624060528/24.04/services.jsonl) | 2 | Default | 10.67 | 10.67 | 21.06 | 82.2 | 1015.3 | 101.5 |
+| [24.04](../52624060528/24.04/services.jsonl) | 2 | CPU weight 10 | 10.97 | 10.97 | 21.89 | 317.5 | 566.1 | 109 |
+| [24.04](../52624060528/24.04/services.jsonl) | 2 | Affinity | 5.52 | 10.97 | 21.85 | 184.4 | 277.2 | 73.5 |
+| [24.04](../52624060528/24.04/services.jsonl) | 2 | Both | 5.38 | 10.88 | 21.77 | 181.1 | 276.5 | 68 |
+| [24.04](../52624060528/24.04/services.jsonl) | 4 | Default | 6.32 | 6.32 | 21.37 | 73.1 | 841.0 | 4 |
+| [24.04](../52624060528/24.04/services.jsonl) | 4 | CPU weight 10 | 5.84 | 5.84 | 22.25 | 166.9 | 282.3 | 1.5 |
+| [24.04](../52624060528/24.04/services.jsonl) | 4 | Affinity | 6.30 | 6.30 | 21.40 | 73.5 | 866.1 | 5 |
+| [24.04](../52624060528/24.04/services.jsonl) | 4 | Both | 5.86 | 5.86 | 22.28 | 172.5 | 287.2 | 1 |
+| [26.04](../52624060528/26.04/services.jsonl) | 1 | Default | 11.28 | 16.09 | 16.11 | 350.2 | 594.4 | 160.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 1 | CPU weight 10 | 11.52 | 16.20 | 16.22 | 379.0 | 587.0 | 161.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 1 | Affinity | 7.39 | 14.41 | 14.44 | 219.7 | 386.6 | 78.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 1 | Both | 7.54 | 14.77 | 14.77 | 222.5 | 392.6 | 78 |
+| [26.04](../52624060528/26.04/services.jsonl) | 2 | Default | 9.18 | 9.18 | 18.13 | 80.3 | 905.7 | 87.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 2 | CPU weight 10 | 9.48 | 9.48 | 18.94 | 309.4 | 488.2 | 93.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 2 | Affinity | 5.23 | 9.39 | 18.75 | 179.4 | 278.9 | 67.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 2 | Both | 5.10 | 9.32 | 18.56 | 177.9 | 274.4 | 64 |
+| [26.04](../52624060528/26.04/services.jsonl) | 4 | Default | 5.57 | 5.57 | 18.64 | 67.0 | 871.1 | 3.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 4 | CPU weight 10 | 5.09 | 5.09 | 19.06 | 165.1 | 263.9 | 1.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 4 | Affinity | 5.60 | 5.60 | 18.67 | 65.7 | 761.0 | 2.5 |
+| [26.04](../52624060528/26.04/services.jsonl) | 4 | Both | 5.15 | 5.15 | 19.20 | 167.0 | 266.8 | 0.5 |
+
+These [24.04](../52624060528/24.04/host.txt) and [26.04](../52624060528/26.04/host.txt) hosts reported an Intel Xeon Platinum 8573C and a Xeon 6973P-C respectively. The [workflow](https://github.com/imraghavojha/owndesk/blob/54c94907694f654f273864905d1c80005cabfc49/.github/workflows/ci.yml) selects `services`. **Default** gives each job the systemd weight of 100. **CPU weight 10** sets each job equal to the entire agent parent. **Affinity** limits the two builds to the same quota-sized CPU set. **Both** combines weight 10 with that mask. All 4,608 calls and 192 tested builds passed.
+
+With two CPUs of quota, affinity alone reduced foreground time by 48% and 43%. It increased time until all work was done by 2.8% and 2.3%. P95 fell by roughly 70% while the median call took more than twice as long. At four CPUs the mask changed nothing. Giving each builder the lower weight reduced total time by about 8% and the p95 by more than 60%, but more than doubled median call latency. These are short scripted bursts. A foreground agent with long gaps between requests may experience a different tradeoff.
