@@ -19,6 +19,7 @@ pyautogui.press("enter")
 log(ui())                   # the app's controls as text
 page = browser()            # Playwright page in this desktop's Chrome
 view()                      # a screenshot, when text is not enough
+display(screenshot(region=(20, 40, 240, 80)))  # left, top, width, height
 ```
 
 ```text

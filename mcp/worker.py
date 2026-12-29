@@ -781,32 +781,49 @@ def run_code(code):
     return {"text": text, "images": attached, "error": failed}
 
 
+def read_pixels(root, x, y, width, height):
+    from Xlib import X
+
+    # The 24-bit TrueColor root stores one 0x00RRGGBB word per pixel.
+    data = root.get_image(x, y, width, height, X.ZPixmap, 0xffffff).data
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+    return data, root.display.info.image_byte_order == X.LSBFirst
+
+
 def grab(imageFilename=None, region=None):
     # PyScreeze's scrot path writes a temporary file in the agent's current directory.
-    from PIL import ImageGrab
-    box = region and (region[0], region[1], region[0] + region[2], region[1] + region[3])
+    from PIL import Image, ImageGrab
     check_display()
-    img = ImageGrab.grab(bbox=box, xdisplay=bound_display)
+    img = box = None
+    if region:
+        x, y, w, h = region
+        box = (x, y, x + w, y + h)
+        # Pillow reads the entire screen before cropping. Xlib wins on
+        # small controls but repeatedly copies its buffer for larger replies.
+        if all(isinstance(n, int) for n in region) and 0 < w * h <= 32_768:
+            root = desktop_x11().screen().root
+            size = root.get_geometry()
+            if 0 <= x < x + w <= size.width and 0 <= y < y + h <= size.height:
+                data, little = read_pixels(root, x, y, w, h)
+                img = Image.frombytes("RGB", (w, h), data, "raw", "BGRX" if little else "XRGB")
+    if img is None:
+        img = ImageGrab.grab(bbox=box, xdisplay=bound_display)
     if imageFilename:
         img.save(imageFilename)
     return img
 
 
 def pixel(x, y):
-    from Xlib import X
     from pyscreeze import RGB
 
-    # Our 24-bit TrueColor root stores 0xRRGGBB. Read only the requested pixel.
     root = desktop_x11().screen().root
-    byteorder = "little" if root.display.info.image_byte_order == X.LSBFirst else "big"
     size = root.get_geometry()
     # Preserve Pillow's negative indexing, float truncation and bounds checks.
     x = range(size.width)[int(x) if isinstance(x, float) else x]
     y = range(size.height)[int(y) if isinstance(y, float) else y]
-    data = root.get_image(x, y, 1, 1, X.ZPixmap, 0xffffff).data
-    if isinstance(data, str):
-        data = data.encode("utf-8")
-    rgb = int.from_bytes(data, byteorder)
+    data, little = read_pixels(root, x, y, 1, 1)
+    rgb = int.from_bytes(data, "little" if little else "big")
     return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
 
 

@@ -196,6 +196,8 @@ esac
         observer.sync()
         block, = await call(session, """import pyscreeze
 img = screenshot()
+for x, y, w, h in ((76, 61, 1, 1), (20, 20, 256, 128), (-2, -2, 13, 17), (1279, 799, 3, 5)):
+    assert screenshot(region=(x, y, w, h)).tobytes() == img.crop((x, y, x+w, y+h)).tobytes()
 for pt in ((55, 44), (76, 61), (55.9, 44.2), (-1, -1), (-1280, -800), (16, 35)):
     rgb = pyautogui.pixel(*pt)
     assert isinstance(rgb, pyscreeze.RGB) and rgb == img.getpixel(pt), (pt, rgb)
