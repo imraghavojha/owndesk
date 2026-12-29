@@ -51,6 +51,7 @@ for profile in base own t3base; do
     printf 'instance-id: %s\nlocal-hostname: code-test\n' "$profile" > meta-data
     genisoimage -quiet -output "$profile.iso" -volid cidata -joliet -rock user-data meta-data
     qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$image" "$profile.qcow2" 15G
+    sudo setfacl -m "u:$USER:rw" /dev/kvm
     start=$SECONDS
     qemu-system-x86_64 -nodefaults -machine q35,accel=kvm -cpu host -smp 2 -m 3072 -display none -no-reboot \
         -drive file="$profile.qcow2",format=qcow2,if=virtio,discard=unmap,cache=none \
