@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import shutil
 import stat
-import subprocess
 import sys
 from tempfile import mkdtemp
 import time
@@ -75,7 +74,7 @@ def sweep(root, runtime, days, dry_run):
     cutoff = now - days * 86400
     count = cleared = failed = 0
     root = root.resolve()
-    env = dict(os.environ, XDG_RUNTIME_DIR=str(runtime), DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
+    manager = None
     if not dry_run and root.is_dir():
         # Finish deletions an earlier run detached but could not complete.
         for leftover in root.glob(".prune-*"):
@@ -102,6 +101,10 @@ def sweep(root, runtime, days, dry_run):
         if not expired and not caches:
             continue
 
+        # Reuse the connection, but check each desktop live under its lock.
+        if manager is None:
+            import pool
+            manager = pool.user_manager(runtime)
         # A completed stop touches the profile root. Check for reuse or replacement
         # since the scan, then detach the old tree before a new desktop can start.
         with (runtime / "agent-desktops.lock").open("a") as lock:
@@ -113,10 +116,7 @@ def sweep(root, runtime, days, dry_run):
             if (not os.path.samestat(original, current) or current.st_ctime_ns != original.st_ctime_ns
                     or os.path.lexists(lease) or has_mount(path)):
                 continue
-            unit = f"agent-desktop@{path.name}.service"
-            status = subprocess.check_output(["systemctl", "--user", "show", "-p", "ActiveState",
-                                              "-p", "Job", unit], env=env, text=True).splitlines()
-            if "Job=" not in status or not {"ActiveState=inactive", "ActiveState=failed"}.intersection(status):
+            if pool.unit_state(manager, path.name) not in ("inactive", "failed"):
                 continue
             error = None
             if not dry_run:

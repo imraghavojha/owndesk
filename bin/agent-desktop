@@ -384,7 +384,7 @@ case $verb in
     smoke) shift; exec /usr/bin/python3 -IBS "$lib_dir/smoke.py" "$@" ;;
     doctor) shift; exec /usr/bin/python3 -IBS "$lib_dir/doctor.py" "$@" ;;
     scope|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
-    prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
+    prune) shift; exec /usr/bin/python3 -EsB "$lib_dir/prune.py" "$@" ;;
 esac
 shift
 check_args "$@"

@@ -43,14 +43,19 @@ def read_units(manager, action, token):
         return "active"
     if action != "state":
         raise ValueError("Unknown query")
+    state = unit_state(manager, token)
+    return f"ActiveState={state}\nJob=" if state else None
+
+
+def unit_state(manager, token):
     name = f"agent-desktop@{token}.service"
     units = manager.ListUnitsByPatterns([], [name], timeout=2)
     if not units:
-        return "ActiveState=inactive\nJob="
+        return "inactive"
     unit, = units
     if unit[0] != name or unit[7] or unit[3] not in ("active", "inactive", "failed"):
         return None  # Ask the CLI to resolve transitional states.
-    return f"ActiveState={unit[3]}\nJob="
+    return unit[3]
 
 
 def attach(peer, token):
@@ -132,14 +137,19 @@ def dispatch(conn, manager, apps, cleanup):
             os._exit(0)
 
 
+def user_manager(runtime):
+    import dbus
+    bus = dbus.bus.BusConnection(f"unix:path={runtime}/bus")
+    return dbus.Interface(bus.get_object("org.freedesktop.systemd1", "/org/freedesktop/systemd1"),
+                          "org.freedesktop.systemd1.Manager")
+
+
 def run():
     import dbus
     os.umask(0o077)
     apps = runpy.run_path(str(LIB / "apps.py"))["main"]
     cleanup = runpy.run_path(str(LIB / "stop-clean.py"))["main"]
-    bus = dbus.SessionBus()
-    manager = dbus.Interface(bus.get_object("org.freedesktop.systemd1", "/org/freedesktop/systemd1"),
-                             "org.freedesktop.systemd1.Manager")
+    manager = user_manager(RUNTIME)
     signal.signal(signal.SIGCHLD, signal.SIG_IGN)
     path = RUNTIME / f"owndesk-manager-{RELEASE.name}.sock"
     with socket.socket(socket.AF_UNIX) as server:

@@ -935,8 +935,7 @@ def test_popup_coordinates():
         assert filtered().endswith("visible (20, 34)\ncovered -\nunknown -\nclipped -")
 
 
-def test_prune(tmp):
-    sys.path.insert(0, str(ROOT / "lib"))
+def test_prune(tmp, manager):
     from prune import prune
     root = tmp / ".local/share/agent-desktop"
     tokens = [f"{n:012x}" for n in range(10)]
@@ -971,10 +970,13 @@ def test_prune(tmp):
     (root / tokens[4]).touch()
     (root / "ffffffffffff").symlink_to(root / tokens[1])
     (root / "other").mkdir()
-    manager = tmp / "systemctl"
-    manager.write_text(f'#!/bin/bash\ncase "${{!#}}" in *{tokens[3]}*|*{tokens[7]}*) echo ActiveState=active;; *) echo ActiveState=inactive;; esac\necho Job=\n')
-    manager.chmod(0o700)
-    os.environ["PATH"] = str(tmp) + os.pathsep + os.environ["PATH"]
+    active = {f"agent-desktop@{tokens[i]}.service" for i in (3, 7)}
+
+    def units(states, names, timeout):
+        name, = names
+        return [(name, "", "loaded", "active", "", "", "", 0, "", "")] if name in active else []
+
+    manager.ListUnitsByPatterns.side_effect = units
     prune(root, tmp, 7, True)
     assert all((root / t).is_dir() for t in tokens)
     assert all((root / tokens[1] / cache).is_dir() for cache in caches)
@@ -992,7 +994,7 @@ def test_prune(tmp):
 
     # A profile whose caches cannot be moved is reported and does not stop the sweep.
     os.utime(root / tokens[9], (hour_ago, hour_ago))
-    manager.write_text('#!/bin/bash\necho ActiveState=inactive\necho Job=\n')
+    active.clear()
     (root / tokens[7] / "chrome/Default").chmod(0o555)
     try:
         prune(root, tmp, 7, False)
@@ -1036,5 +1038,7 @@ if __name__ == "__main__":
         test_window_match()
         test_launch(Path(work))
         test_popup_coordinates()
-        test_prune(Path(work))
+        sys.path.insert(0, str(ROOT / "lib"))
+        with patch("pool.user_manager") as manager:
+            test_prune(Path(work), manager.return_value)
     print("PASS protocol discovery, PNG, worker deadline, restarts, takeover, native text reads, persistence, launch errors, output cap, CLI arguments and retention")

@@ -6,7 +6,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 export fixture
 mkdir "$fixture/bin" "$fixture/lib" "$fixture/units"
 cp bin/agent-desktop "$fixture/bin/"
-cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py,wait-slot.py} "$fixture/lib/"
+cp lib/{session,common.sh,handoff.sh,chrome-seed.py,prune.py,pool.py,wait-slot.py} "$fixture/lib/"
 # Redirect all three desktop roots and manager calls away from live services.
 cat >> "$fixture/lib/common.sh" <<'STUB'
 manager_runtime=$fixture
@@ -803,7 +803,10 @@ from pathlib import Path
 import sys
 sys.path.insert(0, sys.argv[1])
 from prune import prune
-prune(Path(sys.argv[2]), Path(sys.argv[3]), 7, False)
+from unittest.mock import patch
+with patch("pool.user_manager") as manager:
+    manager.return_value.ListUnitsByPatterns.return_value = []
+    prune(Path(sys.argv[2]), Path(sys.argv[3]), 7, False)
 PY
 [[ -d $prune_root/$login/chrome && ! -e $prune_root/${tokens[one]} ]]
 echo 'PASS prune keeps the login profile however old'
