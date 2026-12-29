@@ -57,7 +57,8 @@ jobs:
                curl -fsSL --retry 3 --max-time 45 --create-dirs -o "$path" \
                  "https://repo.maven.apache.org/maven2/org/apache/maven/surefire/$path"
              done < ../mvn.sha256
-             sha256sum --check ../mvn.sha256)
+             sha256sum --check ../mvn.sha256
+             chmod -R a+rX .)
           fi
           df -h /
           "$RUNNER_TEMP/checker/bin/python" -B live/grade.py "$ITEM" | tee reports/grade.jsonl
