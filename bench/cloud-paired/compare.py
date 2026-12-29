@@ -65,6 +65,9 @@ def check_trial(row):
 def load(root):
     if not __debug__:
         raise RuntimeError("Verification requires Python assertions.")
+    plan = json.loads((root / "plan.json").read_text())
+    t3 = plan.get("t3", "808d72338a3f6459b57f8f6be5b9ac6f38ce233f")
+    assert t3 in {"808d72338a3f6459b57f8f6be5b9ac6f38ce233f", "d40d76f0d684dceb67251a382da00bfffab57d78"}
     records = []
     orders = Counter()
     heads = set()
@@ -72,7 +75,7 @@ def load(root):
     for folder in sorted(root.glob("paired-*")):
         host = read(folder / "host.jsonl")
         seed = int(folder.name.split("-")[1])
-        assert host[0]["seed"] == seed and seed not in seeds
+        assert host[0]["seed"] == seed and seed not in seeds and host[0]["t3"] == t3
         seeds.add(seed)
         heads.add(host[0]["harness"])
         order, = [tuple(r["arms"]) for r in host if r["event"] == "order"]
@@ -80,7 +83,7 @@ def load(root):
         orders[order] += 1
         for arm in ARMS:
             release, = [r["sha"] for r in host if r["event"] == "release" and r["arm"] == arm]
-            assert release == (host[0]["harness"] if arm == "box" else "808d72338a3f6459b57f8f6be5b9ac6f38ce233f")
+            assert release == (host[0]["harness"] if arm == "box" else t3)
             rows = read(folder / (arm + ".jsonl"))
             assert rows[0]["event"] == "begin" and rows[-1]["event"] == "end"
             assert all(r["seed"] == seed and r["arm"] == arm for r in rows)
@@ -103,9 +106,7 @@ def load(root):
             assert not expected
             records.extend(rows)
     assert len(heads) == 1 and len(orders) == 2 and len(set(orders.values())) == 1
-    if (root / "plan.json").is_file():
-        plan = json.loads((root / "plan.json").read_text())
-        assert seeds == set(plan["seeds"])
+    assert len(seeds) == len(plan["seeds"]) and seeds == set(plan["seeds"])
     return records
 
 

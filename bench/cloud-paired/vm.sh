@@ -16,9 +16,9 @@ for account in labt3 labbox; do
 done
 [[ ! -e /tmp/t3os-spaces && ! -e /usr/local/lib/t3os && ! -e /etc/xdg/t3os ]]
 candidate=$(git rev-parse HEAD)
-t3=808d72338a3f6459b57f8f6be5b9ac6f38ce233f
+t3=$(jq -er .t3 bench/cloud-paired/plan.json)
 work=$(mktemp -d)
-git clone --quiet --depth=1 -b v0.0.6 https://github.com/pingdotgg/t3os.git "$work/t3os"
+git clone --quiet --depth=1 -b v0.0.8 https://github.com/pingdotgg/t3os.git "$work/t3os"
 [[ $(git -C "$work/t3os" rev-parse HEAD) == "$t3" ]]
 mkdir -p reports
 cpus=$(lscpu -p=CPU,CORE | awk -F, '!/^#/ && !seen[$2]++ && n<2 {a[n++]=$1} END {if(n!=2) exit 1; print a[0] "," a[1]}')
@@ -28,7 +28,7 @@ jq -nc --arg kernel "$(uname -r)" --arg cpu "$(grep -m1 'model name' /proc/cpuin
     --arg cpus "$cpus" --arg chrome "$chrome" --arg digest "$digest" --arg image "${ImageVersion:-manual}" \
     --arg candidate "$candidate" --arg t3 "$t3" --arg harness "$(git rev-parse HEAD)" --arg run "${GITHUB_RUN_ID:-manual}" \
     --argjson seed "$1" --arg suite "$(jq -er .suite bench/cloud-paired/plan.json)" \
-    '{event:"host",kernel:$kernel,cpu:$cpu,cpus:$cpus,chrome:$chrome,chrome_sha256:$digest,image:$image,
+    '{event:"host",kernel:$kernel,cpu:$cpu,cpus:$cpus,chrome:$chrome,chrome_sha256:$digest,image:$image,lifecycle:"fresh",
       candidate:$candidate,t3:$t3,harness:$harness,run:$run,seed:$seed,suite:$suite}' | tee reports/host.jsonl
 systemd-run --version
 systemd-run --help | grep expand-environment

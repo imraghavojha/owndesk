@@ -137,6 +137,8 @@ def work(desk, ticket, row, site, start):
     if task == "mixed":
         desk.keys("ctrl+a", "ctrl+c", stage="copy")
         until(lambda: desk.read("xclip", "-o", "-selection", "clipboard") == ticket.receipt, "copy")
+        until(lambda: ticket.grade()["copies"], "copy-event")
+        require(ticket.grade()["copies"] == [dict(trusted=True, focused=True, full=True)], "copy-source")
         row["input_ms"] = milliseconds(start)
         desk.launch(ticket.note)
         desk.keys("ctrl+v", "ctrl+s", stage="transfer")

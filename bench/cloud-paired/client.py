@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import select
 import shlex
+import socket
 import subprocess
 import time
 
@@ -14,7 +15,6 @@ from metrics import Failure, HOME, UID, milliseconds, now, require
 
 ROOT = HOME / ".local/lib/owndesk/current"
 CLI = ROOT / "bin/agent-desktop"
-SPACE = "/usr/local/bin/t3os-space"
 VERSION = "2025-06-18"
 
 
@@ -47,9 +47,21 @@ def token(thread):
     return hashlib.sha256(thread.encode()).hexdigest()[:12]
 
 
+def spaces():
+    # The same read-only query as t3os-space list. Don't charge a Python
+    # interpreter startup to T3OS on every grader poll during teardown.
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(5)
+        client.connect("/tmp/t3os-spaces/ctl.sock")
+        client.sendall(b'{"op":"list"}\n')
+        with client.makefile("rb") as stream:
+            return json.loads(stream.readline())["spaces"]
+
+
 class Desktop:
-    def __init__(self, arm, thread, cap, calls):
+    def __init__(self, arm, thread, cap, calls, *, keyed=False):
         self.t3 = arm == "t3"
+        self.keyed = keyed
         self.thread = thread
         self.env = env(thread, cap)
         self.calls = calls
@@ -112,7 +124,9 @@ class Desktop:
 
     def tool(self, name, stage, **arguments):
         params = dict(name=name, arguments=arguments)
-        if self.t3:
+        # 0.0.8 retains keyed sessions for 30 minutes. Fresh jobs use
+        # anonymous MCP sessions, which are reclaimed on disconnect.
+        if self.t3 and self.keyed:
             params["_meta"] = {"threadId": self.thread}
         return self.rpc("tools/call", params, stage=name + "." + stage)["content"]
 
@@ -132,8 +146,11 @@ class Desktop:
             require(match and int(match[1]) + 100 == int(match[2][1:]), "private-display")
             self.display = match[2]
             self.desk = match[1]
-            require(Path("/tmp/t3os-spaces/by-key", self.thread).read_text().strip() == self.display,
-                    "thread-map")
+            if self.keyed:
+                require(Path("/tmp/t3os-spaces/by-key", self.thread).read_text().strip() == self.display,
+                        "thread-map")
+            else:
+                require(self.desk in spaces(), "missing-space")
         else:
             self.python("log(windows())", "private")
             self.bind_own_display()
@@ -203,24 +220,29 @@ class Desktop:
         else:
             self.python("\n".join(code), stage)
 
+    def disconnect(self):
+        try:
+            self.proc.stdin.close()
+            require(self.proc.wait(timeout=8) == 0, "client-exit")
+        except subprocess.TimeoutExpired:
+            self.proc.terminate()
+            self.proc.wait(timeout=4)
+            raise Failure("client-hang")
+        finally:
+            self.proc.stdout.close()
+            self.proc = None
+
     def stop(self):
         if not self.proc:
             return
+        start = now()
         try:
-            try:
-                self.proc.stdin.close()
-                require(self.proc.wait(timeout=8) == 0, "client-exit")
-            except subprocess.TimeoutExpired:
-                self.proc.terminate()
-                self.proc.wait(timeout=4)
-                raise Failure("client-hang")
+            self.disconnect()
+            disconnected = milliseconds(start)
         finally:
-            self.proc.stdout.close()
             if not self.t3:
                 status = subprocess.run([CLI, "stop"], env=self.env, capture_output=True, timeout=35)
                 require(status.returncode == 0, "stop")
-            elif self.display:
-                def gone():
-                    status = subprocess.run([SPACE, "list"], capture_output=True, timeout=5, text=True)
-                    return status.returncode == 0 and f"\t{self.display}\t" not in status.stdout
-                until(gone, "space-cleanup", 35)
+            elif self.display and not self.keyed:
+                until(lambda: self.desk not in spaces(), "space-cleanup", 35)
+        return disconnected

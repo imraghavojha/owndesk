@@ -80,7 +80,7 @@ class Lab:
         t = now()
         result = {}
         try:
-            desk.stop()
+            result["disconnect_ms"] = desk.stop()
         except Exception as exc:
             result["error"] = reason(exc)
         self.emit("stop", task=task, n=n, i=i, ms=milliseconds(t), **result)

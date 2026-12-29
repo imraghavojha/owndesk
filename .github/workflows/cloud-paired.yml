@@ -1,7 +1,7 @@
 name: Paired desktop lab
 on:
   push:
-    branches: [t3/compare-t3os-improvements]
+    branches: [t3/compare-t3os-improvements, t3/t3os-performance-benchmarks]
     paths: [bench/cloud-paired/plan.json]
 permissions:
   contents: read
