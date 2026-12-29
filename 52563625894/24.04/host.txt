@@ -1,0 +1,10 @@
+5a750d1a8cbf7911424c0d3515eadaba4a784d44
+v26.15.1
+12.26.0
+git version 2.56.1
+Python 3.12.3
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+ext2/ext3
+772886528

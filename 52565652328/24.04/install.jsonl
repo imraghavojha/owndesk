@@ -1,0 +1,4 @@
+{"mode": "default", "agents": 1, "trial": -1, "install_s": 0.9316, "cpu_s": 0.6849, "extra_bytes": 19628032, "verify_s": 1.3658, "passed": 166, "digest": "7cbb42bd4354fc842ec53a385f7c7d71555eff179d7531a50eb1a01a693fb479"}
+{"mode": "global", "agents": 1, "trial": -1, "install_s": 0.518, "cpu_s": 0.7117, "extra_bytes": 27066368, "verify_s": 1.3917, "passed": 166, "digest": "7cbb42bd4354fc842ec53a385f7c7d71555eff179d7531a50eb1a01a693fb479"}
+{"mode": "default", "agents": 1, "trial": 0, "install_s": 0.6319, "cpu_s": 0.6607, "extra_bytes": 19636224, "verify_s": 1.3702, "passed": 166, "digest": "7cbb42bd4354fc842ec53a385f7c7d71555eff179d7531a50eb1a01a693fb479"}
+{"mode": "global", "agents": 1, "trial": 0, "install_s": 0.1804, "cpu_s": 0.2454, "extra_bytes": 3006464, "verify_s": 1.2977, "passed": 166, "digest": "7cbb42bd4354fc842ec53a385f7c7d71555eff179d7531a50eb1a01a693fb479"}

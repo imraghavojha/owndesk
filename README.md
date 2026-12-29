@@ -76,3 +76,7 @@ The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded
 ## Worktree creation
 
 [Checkout worker settings](checkout/README.md) changed which strategy finished first at one and four simultaneous launches. The test verified the file contents and independent staging areas of 756 worktrees.
+
+## Repeated installs
+
+[Dependency reuse](dependencies/README.md) measures disk, CPU, installation and upstream TypeScript tests on fresh T3 Code and Vue worktrees. It includes the setup costs and two failed parallel Vue test runs.
