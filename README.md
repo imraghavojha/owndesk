@@ -51,6 +51,7 @@ The focus test can send a keystroke after the visible tab reports focus and befo
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | [52482576750](52482576750) | [88e277a](https://github.com/imraghavojha/owndesk/commit/88e277a54e9841da7adcff71638db5ecc294f00b) | 168 / 167 | 167 | 0.949 | 1.042 | 1.075 | 0.892 | Same product and inputs as 52477084578 with web input after first contentful paint. |
 | [52492820789](52492820789) | [e5c7da0](https://github.com/imraghavojha/owndesk/commit/e5c7da052f120a384c33268a23e2f21f0e8fe77e) | 168 / 159 | 159 | 0.925 | 1.059 | 1.079 | 0.884 | New inputs after changing paste pacing. Still misses target. |
+| [52496362364](52496362364) | [9ffa381](https://github.com/imraghavojha/owndesk/commit/9ffa38103bd16824b4d52b63963a891579c186dc) | 168 / 163 | 163 | 0.888 | 0.974 | 1.061 | 0.884 | Reconnect and editor changes. Repeated edits and Unicode pass their gates. |
 
 In 52482576750 all 168 additional trials, 16 continuous workflows and four admission tests passed on both systems. The only primary miss was T3 OS losing editor focus at width four on seed 30003. The observed rates were 5,097 and 4,507 correct jobs per hour, a 13.1% lead. In the earlier focus run the lead was 2.81×. These rounds used the same seeds and different fresh hosts. Their difference shows why the result depends on when input starts. It does not isolate the exact effect of paint timing.
 
@@ -59,6 +60,10 @@ For six consecutive edits, OwnDesk took 0.581 times as long overall and 0.152 ti
 In 52492820789 OwnDesk completed 168 of 168 primary tasks, 168 of 168 additional attempts, all 16 continuous workflows and four admission checks. T3 OS missed seven editor switches during Unicode entry and two browser-to-editor transfers. Its other misses were one browser input, one editing workflow and one admission check. We retained every failed run.
 
 Successful jobs per hour were 4,499 and 2,437. Time spent waiting for failed attempts counts against throughput. The hosts and generated inputs changed between runs. On successful browser-to-editor transfers OwnDesk took 1.204 times as long as T3 OS. See [the same-build comparison with different paste delays](installed/#saving-a-browser-receipt) for the isolated change in reliability and latency.
+
+In 52496362364 the primary workload completed 4,481 and 3,367 correct jobs per hour. T3 OS missed form input twice, a copy once and editor focus twice. It also missed one tools input and one continuous order. All OwnDesk attempts passed. Both builds passed every admission check.
+
+The six-revision editing task took 0.314 times as long as T3 OS, used 0.797 times the CPU and 0.898 times the proportional memory. The remaining five revisions after the first save took 0.117 times as long. The four OwnDesk calls that entered the phone number took 37–44 ms each. In 52492820789 each took 477–630 ms. See [the paired editor test](installed/#repeated-letters-and-numbers) for the isolated change. Reconnecting during the visual click task was still slower than on T3 OS. The 1.62 time ratio on that step and the installed component size still miss the target.
 
 ## Other measurements
 
