@@ -176,7 +176,13 @@ start_session() {
     : > "$runtime/lease"
     NOTIFY_SOCKET=$notify_socket systemd-notify --ready
 
-    wait -n "$server_pid" "$session_pid" "$apps_pid"
+    # systemd signals the whole cgroup. A child can receive SIGTERM
+    # first, causing wait to return 143 during an otherwise clean stop.
+    wait -n "$server_pid" "$session_pid" "$apps_pid" || {
+        local status=$?
+        if (( status == 143 )) && desktop_stopping; then return 0; fi
+        return "$status"
+    }
 }
 
 unmount_document_portal() {
