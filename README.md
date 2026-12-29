@@ -20,6 +20,10 @@ The T3 OS arm uses v0.0.8's Bash hook and Codex shell settings. A second arm use
 
 On the two-mode run the full-access coding ratio was 1.16–1.18 on the 24.04 worker and 1.34–1.43 on the 26.04 worker. The former missed the 20% target. Different runner hardware and software prevent attributing the difference to the OS release alone. This measures tool execution and client overhead. [Live trials](live/README.md) include inference, approvals and the model's choice of actions.
 
+## Real test execution
+
+The [concurrent test experiment](checks/README.md) compares four built-in shell calls with a Bash batch and two worker limits on Flask, pytest and Django. It includes time, CPU, peak memory, context bytes and all 300 test-suite outcomes.
+
 ## Repository scans
 
 [Run 52550270741](https://github.com/imraghavojha/owndesk/actions/runs/52550270741) used [20221ae](https://github.com/imraghavojha/owndesk/tree/20221aec4964174dfc2f5d0d685b64739f951859/bench/agents) and Git 2.56.1 on two hosted workers. All 4,860 outputs agreed. The first record of each file pins the project commit. The last record must confirm 810 verified outputs.
