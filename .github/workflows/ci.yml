@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue]
         default: server
         required: true
 permissions:
@@ -209,7 +209,9 @@ jobs:
           path: reports/
           retention-days: 14
   dependencies:
-    if: inputs.suite == 'dependencies'
+    if: contains(fromJSON('["dependencies","vue"]'), inputs.suite)
+    env:
+      SUITE: ${{ inputs.suite }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -218,13 +220,13 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          repository: pingdotgg/t3code
-          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          repository: ${{ inputs.suite == 'vue' && 'vuejs/core' || 'pingdotgg/t3code' }}
+          ref: ${{ inputs.suite == 'vue' && '79fb253e7fc416c8d38f2473cec57aa9527a74df' || '5a750d1a8cbf7911424c0d3515eadaba4a784d44' }}
           path: sample
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version-file: sample/package.json
+          node-version: 26.15.1
           package-manager-cache: false
       - name: Warm the content store
         shell: bash
@@ -235,8 +237,10 @@ jobs:
           path="$d/tools/node_modules/.bin:$(dirname "$(command -v node)"):/usr/bin:/bin"
           echo "$path" > "$d/path"
           cd sample
+          projects=()
+          if [[ $SUITE == dependencies ]]; then projects=(--filter @t3tools/monorepo --filter @t3tools/shared...); fi
           env -i HOME="$d/home" PATH="$path" LANG=C.UTF-8 USER="$(id -un)" \
-            pnpm --filter @t3tools/monorepo --filter @t3tools/shared... install --ignore-scripts \
+            pnpm "${projects[@]}" install --ignore-scripts \
               --frozen-lockfile --store-dir "$d/store"
       - name: Install offline and run the same upstream tests
         shell: bash
@@ -258,11 +262,11 @@ jobs:
           sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
             --working-directory="$PWD" -p PrivateNetwork=yes -- \
             /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
-            python3 -B dependencies/worktrees.py sample "$d/store" > reports/install.jsonl
+            python3 -B dependencies/worktrees.py sample "$d/store" "$SUITE" > reports/install.jsonl
           jq -se 'length == 18 and all(.[]; .passed > 0) and (map(.digest)|unique|length) == 1' reports/install.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: dependencies-ubuntu-24.04
+          name: ${{ inputs.suite }}-ubuntu-24.04
           path: reports/
           retention-days: 14

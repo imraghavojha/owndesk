@@ -3,9 +3,24 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib, json, os, resource, subprocess, sys, tempfile, time
 from pathlib import Path
 
-PROJECTS = ["--filter", "@t3tools/monorepo", "--filter", "@t3tools/shared..."]
-TESTS = ["diffExcerpt", "git", "markdownLinks", "orchestrationTiming", "projectMonogram"]
 STORE = Path(sys.argv[2]).resolve()
+SUITE = sys.argv[3] if len(sys.argv) == 4 else "dependencies"
+if SUITE == "dependencies":
+    PROJECTS = ["--filter", "@t3tools/monorepo", "--filter", "@t3tools/shared..."]
+    ROOT = "packages/shared"
+    MODULE = "effect"
+    COMMAND = ["node_modules/.bin/vp", "test", "run", "--config", "../../vite.config.ts", "--dir", "."]
+    TESTS = [f"src/{name}.test.ts" for name in
+             ("diffExcerpt", "git", "markdownLinks", "orchestrationTiming", "projectMonogram")]
+elif SUITE == "vue":
+    PROJECTS = []
+    ROOT = "."
+    MODULE = "vitest"
+    COMMAND = ["node_modules/.bin/vitest", "run", "--project=unit"]
+    TESTS = [f"packages/reactivity/__tests__/{name}.spec.ts" for name in ("computed", "reactive", "ref")]
+    TESTS += [f"packages/shared/__tests__/{name}.spec.ts" for name in ("normalizeProp", "escapeHtml")]
+else:
+    raise ValueError(SUITE)
 
 
 def invoke(cwd, *args):
@@ -30,22 +45,20 @@ def install(path, mode):
     options = ["--config.virtual-store-type=global"] if mode == "global" else []
     invoke(path, "bash", "-c", 'pnpm "$@"', "bash", *options, *PROJECTS, "install", "--offline", "--frozen-lockfile",
            "--ignore-scripts", "--store-dir", STORE)
-    module = (path / "packages/shared/node_modules/effect").resolve(strict=True)
+    module = (path / ROOT / "node_modules" / MODULE).resolve(strict=True)
     assert module.is_relative_to(STORE if mode == "global" else path), mode
     return module
 
 
 def verify(path):
-    root = path / "packages/shared"
+    root = path / ROOT
     result = path / "report.json"
-    invoke(root, "node_modules/.bin/vp", "test", "run", "--config", "../../vite.config.ts",
-           "--dir", ".", "--maxWorkers=1", "--reporter=json", "--outputFile=" + str(result),
-           *[f"src/{name}.test.ts" for name in TESTS])
+    invoke(root, *COMMAND, "--maxWorkers=1", "--reporter=json", "--outputFile=" + str(result), *TESTS)
     data = json.loads(result.read_text())
     outcomes = sorted((Path(t["name"]).name, a["fullName"], a["status"])
                       for t in data["testResults"] for a in t["assertionResults"])
     assert data["success"] and len(outcomes) == data["numTotalTests"] and data["numPassedTests"] > 0
-    assert {t[0] for t in outcomes} == {f"{name}.test.ts" for name in TESTS}
+    assert {t[0] for t in outcomes} == {Path(f).name for f in TESTS}
     assert not invoke(path, "git", "diff", "--name-only")
     return data["numPassedTests"], hashlib.sha256(json.dumps(outcomes).encode()).hexdigest()
 
