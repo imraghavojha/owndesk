@@ -1,13 +1,11 @@
 """Continuous use and thread resume, isolated from the fresh-session campaign."""
-import base64
-from io import BytesIO
 import json
 from pathlib import Path
 import random
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from client import Desktop, until
+from client import Desktop, locate, until
 from metrics import counters, limits, milliseconds, now, require, snapshot, spent
 from run import reason
 from schedule import PLAN
@@ -106,21 +104,6 @@ class Dispatch(Board):
         }};
         card.ondragend=e=>send('end',started && e.isTrusted,drops);
         </script>"""
-
-
-def locate(desk, color):
-    # Derive coordinates solely from the public screenshot, including decorations.
-    from PIL import Image
-    parts = (desk.tool("screenshot", "frame") if desk.t3 else
-             desk.tool("python", "frame", code="view(0)"))
-    part, = [p for p in parts if p["type"] == "image"]
-    with Image.open(BytesIO(base64.b64decode(part["data"], validate=True))) as frame:
-        require(frame.format == "PNG", "frame-format")
-        small = frame.convert("RGB").resize((frame.width // 8, frame.height // 8), Image.Resampling.NEAREST)
-        points = [(x, y) for y in range(small.height) for x in range(small.width)
-                  if small.getpixel((x, y)) == color]
-        if len(points) > 50:
-            return tuple(round(8 * sum(axis) / len(axis) + 4) for axis in zip(*points))
 
 
 def drag(desk, site, row):

@@ -6,7 +6,8 @@ from math import ceil
 from pathlib import Path
 from statistics import median
 
-from compare import ALL, ARMS, PRIMARY, check_download, check_site, load, read
+from compare import ARMS, PRIMARY, check_download, check_site, load, read, workloads
+from fields import TOOLKITS
 from site_fixture import Ticket, digest
 
 
@@ -24,6 +25,8 @@ def meets(result, target):
     times = {"orders": ("elapsed", "repeat"), "edits": ("elapsed", "repeat"),
              "drag": ("elapsed", "scroll", "drop"),
              "clicks": ("elapsed", "resume", "click", "frame")}.get(result.get("task"), ("elapsed", "through_stop"))
+    if result.get("task") in TOOLKITS:
+        times += ("screen", "first_frame", "click_to_receipt", "sentence", "unicode")
     # Zero observed errors on both sides is parity. Never divide by zero.
     return (not a["stop_errors"] and not b["stop_errors"] and a["errors"] <= target * b["errors"]
             and all(result.get(k) is not None and 0 < result[k] <= target for k in (*times, "cpu"))
@@ -67,11 +70,26 @@ def summary(rows):
 
 
 def report(rows):
-    for task in ("mix", *ALL):
+    for task in ("mix", *workloads(rows)):
         tasks = PRIMARY if task == "mix" else (task,)
         for width in (None, 1, 2, 4):
             group = [r for r in rows if r.get("task") in tasks and (not width or r["n"] == width)]
-            yield dict(task=task, width=width, **summary(group))
+            result = dict(task=task, width=width, **summary(group))
+            if task in TOOLKITS:
+                phases = defaultdict(lambda: {arm: {} for arm in ARMS})
+                for row in group:
+                    if row["event"] != "trial" or not row["ok"]:
+                        continue
+                    key = row["seed"], row["n"], row["i"]
+                    first, sentence, unicode = row["receipts"]
+                    times = dict(screen=row["screen_ms"], first_frame=row["ready_ms"],
+                                 click_to_receipt=row["input_ms"] - row["ready_ms"] + first["ms"],
+                                 sentence=sentence["ms"], unicode=unicode["ms"])
+                    for name, ms in times.items():
+                        phases[name][row["arm"]][key] = ms
+                for name, values in phases.items():
+                    result[name] = paired(*values.values())
+            yield result
 
 
 def live_times(row):

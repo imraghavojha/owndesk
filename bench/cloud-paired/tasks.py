@@ -1,10 +1,12 @@
 """Fixed public MCP actions; only waits, fault injection and grading are out-of-band."""
 import os
 from pathlib import Path
+import shlex
 import signal
 
-from client import until
-from metrics import Failure, HOME, milliseconds, require
+from client import locate, until
+from fields import TOOLKITS, color, receipts
+from metrics import Failure, HOME, milliseconds, now, require
 from site_fixture import digest
 
 NATIVE = {"native", "unicode", "recovery", "queue"}
@@ -116,8 +118,39 @@ def download(desk, ticket, row):
     require(evidence["count"] == ticket.downloads == 1, "duplicate-download")
 
 
+def fields(desk, ticket, row, start):
+    args = ["/usr/bin/python3", "-I", str(Path(__file__).with_name("fields.py")), row["task"], ticket.tag]
+    if desk.t3:
+        desk.text("launch", "fields", command=shlex.join(args))
+    else:
+        desk.python(f"launch(*{args!r}, wait=0)", "fields")
+
+    def see(rgb):
+        return until(lambda: locate(desk, tuple(bytes.fromhex(rgb))), "missing-frame")
+
+    x, y = see(color(ticket.tag, b""))
+    row["ready_ms"] = milliseconds(start)
+    if desk.t3:
+        desk.text("click", "pointer", x=x, y=y)
+    else:
+        desk.python(f"pyautogui.click({x}, {y})", "pointer")
+    row["input_ms"] = milliseconds(start)
+    output = HOME / (ticket.tag + ".jsonl")
+    row["receipts"] = []
+    for text, data in receipts(ticket):
+        begin = now()
+        desk.keys((text,), "Return", stage="submit")
+        rgb = color(ticket.tag, data)
+        see(rgb)
+        receipt = dict(ms=milliseconds(begin), color=rgb, observed=digest(output.read_bytes()))
+        row["receipts"].append(receipt)
+        require(receipt["observed"] == digest(data), "wrong-receipt")
+
+
 def work(desk, ticket, row, site, start):
     task = row["task"]
+    if task in TOOLKITS:
+        return fields(desk, ticket, row, start)
     if task == "idle":
         return
     if task in NATIVE:

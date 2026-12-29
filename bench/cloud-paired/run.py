@@ -7,6 +7,7 @@ import threading
 import time
 
 from client import Desktop, token
+from fields import TOOLKITS
 from metrics import HOME, Failure, counters, limits, milliseconds, now, require, snapshot, spent
 from schedule import PLAN, cells
 from site_fixture import Site, Ticket
@@ -164,7 +165,8 @@ class Lab:
         return rows
 
     def play(self):
-        for task, n in cells(self.seed, TASKS):
+        tasks = TASKS + TOOLKITS if PLAN.get("fields") else TASKS
+        for task, n in cells(self.seed, tasks):
             tickets = [Ticket(self.seed, task, n, i) for i in range(n * (3 if task == "queue" else 1))]
             for ticket in tickets:
                 setup(ticket, task)

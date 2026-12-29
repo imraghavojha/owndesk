@@ -8,6 +8,7 @@ import re
 import sys
 from statistics import mean, median
 
+from fields import TOOLKITS, color, receipts
 from schedule import order as scheduled_order
 from site_fixture import Ticket, digest
 
@@ -77,6 +78,16 @@ def check_trial(row):
     assert [call["op"] for call in row["calls"][:3]] == ["initialize", "notifications/initialized", "tools/list"]
     assert len(row["calls"]) >= 4 and all(c["ms"] >= 0 and not c.get("error") for c in row["calls"])
     assert sum(c["ms"] for c in row["calls"]) <= row["elapsed_ms"]
+    if task in TOOLKITS:
+        history = list(receipts(ticket))
+        assert len(row["receipts"]) == len(history)
+        assert sum(r["ms"] for r in row["receipts"]) <= row["elapsed_ms"] - row["input_ms"]
+        for record, (_, data) in zip(row["receipts"], history):
+            assert record["ms"] > 0 and record["observed"] == digest(data)
+            assert record["color"] == color(ticket.tag, data)
+        ops = [call["op"].split(".")[-1] for call in row["calls"]]
+        assert ops.count("pointer") == 1 and ops.count("frame") >= 1 + len(history)
+        assert ops.count("submit") == len(history) * (2 if row["arm"] == "t3" else 1)
     files = {}
     if task in ("native", "unicode", "recovery", "queue"):
         draft = ticket.item
@@ -122,6 +133,7 @@ def load(root):
     plan = json.loads((root / "plan.json").read_text())
     t3 = plan.get("t3", "808d72338a3f6459b57f8f6be5b9ac6f38ce233f")
     assert t3 in {"808d72338a3f6459b57f8f6be5b9ac6f38ce233f", "d40d76f0d684dceb67251a382da00bfffab57d78"}
+    tasks = ALL + TOOLKITS if plan.get("fields") else ALL
     records = []
     orders = Counter()
     heads = set()
@@ -153,9 +165,10 @@ def load(root):
             limits = rows[0]["limits"]
             assert limits["cpu.max"] == "200000 100000" and int(limits["memory.max"]) == 6 << 30
             assert limits["memory.swap.max"] == "0" and limits["delegated_scope"]
-            assert sum(r["event"] == "trial" for r in rows) == 84
+            expected = {(task, n) for task in tasks for n in (1, 2, 4)}
+            total_trials = sum(3 * n if task == "queue" else n for task, n in expected)
+            assert sum(r["event"] == "trial" for r in rows) == total_trials
             assert sum(bool(r.get("error")) for r in rows) == rows[-1]["failures"]
-            expected = {(task, n) for task in ALL for n in (1, 2, 4)}
             for batch in (r for r in rows if r["event"] == "batch"):
                 t, n = batch["task"], batch["n"]
                 expected.remove((t, n))
@@ -241,9 +254,14 @@ def phase_gaps(trials):
     return {name: round(mean(d[name] for d in differences), 1) for name in differences[0]}
 
 
+def workloads(rows):
+    seen = {r.get("task") for r in rows}
+    return ALL + tuple(t for t in TOOLKITS if t in seen)
+
+
 def report(rows):
     for name, tasks, width in [("mix", PRIMARY, None), *(("width"+str(n), PRIMARY, n) for n in (1, 2, 4)),
-                               *((t, [t], None) for t in ALL)]:
+                               *((t, [t], None) for t in workloads(rows))]:
         pairs, intact, passed = {}, {}, {}
         for arm in ARMS:
             cell = [r for r in rows if r["arm"] == arm and r.get("task") in tasks

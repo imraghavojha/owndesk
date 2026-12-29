@@ -1,5 +1,7 @@
 """Small synchronous stdio MCP client. One per concurrent private desktop."""
+import base64
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -56,6 +58,21 @@ def spaces():
         client.sendall(b'{"op":"list"}\n')
         with client.makefile("rb") as stream:
             return json.loads(stream.readline())["spaces"]
+
+
+def locate(desk, color):
+    # Derive coordinates solely from the public screenshot, including decorations.
+    from PIL import Image
+    parts = (desk.tool("screenshot", "frame") if desk.t3 else
+             desk.tool("python", "frame", code="view(0)"))
+    part, = [p for p in parts if p["type"] == "image"]
+    with Image.open(BytesIO(base64.b64decode(part["data"], validate=True))) as frame:
+        require(frame.format == "PNG", "frame-format")
+        small = frame.convert("RGB").resize((frame.width // 8, frame.height // 8), Image.Resampling.NEAREST)
+        points = [(x, y) for y in range(small.height) for x in range(small.width)
+                  if small.getpixel((x, y)) == color]
+        if len(points) > 50:
+            return tuple(round(8 * sum(axis) / len(axis) + 4) for axis in zip(*points))
 
 
 class Desktop:

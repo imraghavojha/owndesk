@@ -44,6 +44,23 @@ class Replay(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     compare.check_trial(row)
 
+    def test_receipts_need_correct_text_and_a_new_frame(self):
+        ticket = compare.Ticket(77, "gtk", 1, 0)
+        receipts = [dict(ms=10, color=compare.color(ticket.tag, data), observed=compare.digest(data))
+                    for _, data in compare.receipts(ticket)]
+        ops = ["initialize", "notifications/initialized", "tools/list", "python.private",
+               "python.fields", "python.frame", "python.pointer"] + ["python.submit", "python.frame"] * 3
+        row = dict(task="gtk", arm="box", seed=77, n=1, i=0, tag=ticket.tag, ok=True, display=":21",
+                   admit_ms=0, connect_ms=2, screen_ms=3, ready_ms=6, input_ms=7, elapsed_ms=40, finish_ms=41,
+                   receipts=receipts, calls=[dict(op=op, ms=.1) for op in ops])
+        compare.check_trial(row)
+        for field in ("color", "observed"):
+            stale = [*receipts[:2], receipts[2] | {field: receipts[0][field]}]
+            with self.subTest(field=field), self.assertRaises(AssertionError):
+                compare.check_trial(row | dict(receipts=stale))
+        with self.assertRaises(AssertionError):
+            compare.check_trial(row | dict(calls=row["calls"][:-1]))
+
     def test_same_jobs_and_batches(self):
         a, b = dict(total=2, wall_ms=1000), dict(total=2, wall_ms=2000)
         result = compare.matched({"box": {1: a, 2: a}, "t3": {1: b, 3: b}},

@@ -21,6 +21,12 @@ Run `python3 -B bench/cloud-paired/score.py ARCHIVE --require 0.8` to check a ca
 
 The host's `component` records sum apparent bytes in the active OwnDesk release or the installed T3 OS desktop scripts, services and assets. This excludes Chrome, system packages and generated browser profiles. It does not measure whole OS image size.
 
+### Desktop input across toolkits
+
+Plans with `fields` also start real GTK and Tk entries on fresh anonymous desktops, at widths 1, 2 and 4. Each trial has a new window class and a varying field position. The wrong field starts focused. The client locates the target in a delivered PNG, clicks it once and submits a short identifier, a sentence and multilingual text. The receiving process records the focus and click events, both fields and every submission. Its background color depends on the entire record. Success requires the exact record on disk and a matching new color in the returned PNG after **each** submission.
+
+Read these rows separately from `mix`. The additional gates cover the private screen reply, first visible target, click through the first visible receipt, sentence and Unicode. The last two include Return and receipt delivery. The clock includes screenshot decoding and any extra frames needed to see an update. Each arm uses its shipping resolution. This tests the desktop interaction loop. It cannot measure how accurately a model reads the screen or solves an open-ended task.
+
 The admission probe verifies three editors under a two-slot OwnDesk limit. T3 OS admits the third desktop immediately, so this test gates correctness and cleanup without comparing its wait to an unconstrained start. Each workload needs intact paired memory observations on at least half of the hosts.
 
 Plans with `live` run continuous workflows after fresh jobs. Live timing excludes teardown because keyed T3 OS screens are retained. The VM retires the disposable account after the test. Failures are counted per whole workflow.
