@@ -448,7 +448,7 @@ jobs:
             --working-directory="$PWD" -p PrivateNetwork=yes -- \
             /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
             python3 -B dependencies/overlay.py sample "$d/store" "$SUITE" "$CHECKS" | tee reports/overlay.jsonl
-          jq -es 'length==36 and all(.[1:][].results[]; .passed==198) and ([.[1:][].results[].digest]|unique|length)==1' reports/overlay.jsonl
+          jq -es 'length==37 and all(.[1:][].results[]; .passed==198) and ([.[1:][].results[].digest]|unique|length)==1' reports/overlay.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
