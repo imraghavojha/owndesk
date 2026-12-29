@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+tests/agent-check.sh
 venv=$PWD/mcp/.venv
 # Test the binary built from this checkout, including the embedded tool schema.
 ./mcp/build-venv.sh

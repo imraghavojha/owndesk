@@ -4,7 +4,19 @@
 
 <h1 align="center">owndesk</h1>
 
-<p align="center">Every AI agent gets its own Linux desktop.<br>Made for personal use on one old laptop.</p>
+<p align="center">A Linux workspace for AI agents. Run checks in a shell and start a private desktop when you need one.</p>
+
+## Run independent checks
+
+From a checkout, give the agent one command for several checks. This needs Bash 5.1+ and GNU coreutils. It works without a desktop, an installer or a running service.
+
+```sh
+bin/agent-check -j 2 'git diff --check' 'shellcheck bin/agent-check' 'tests/agent-check.sh'
+```
+
+Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check returns its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
+
+## Use a private desktop
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Four agents on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>
 
@@ -29,7 +41,7 @@ page = browser()            # Playwright page in this desktop's Chrome
 agent thread → python tool → private desktop → verified app or file result
 ```
 
-For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `drag(x1, y1, x2, y2)` to drop an item, and check where it landed. Use `pyautogui` for clicks and custom timing. Openbox uses a shorter pause and keeps extra time for clipboard transfers and animated controls. If the first shortcut or browser text entry after launch reports a focus change, inspect the new window before trying again.
+For keyboard work, use `type_text("example")` and `key("ctrl", "s")`. Check focus before typing and verify the saved result. Use `drag(x1, y1, x2, y2)` to drop an item, and check where it landed. Use `pyautogui` for clicks and custom timing. Openbox uses a shorter pause and keeps extra time for clipboard transfers. If the first shortcut or browser text entry after launch reports a focus change, inspect the new window before trying again.
 
 Reuse the same page and desktop for related work. See [cold and repeat timings](docs/desktop-manager.md#two-ways-to-avoid-paying-startup-costs-repeatedly). Use `browser()` for the regular Chrome profile. For a disposable task, `browser(temporary=True)` or `launch("chrome-temp", url, wait=0)` starts a separate blank profile in the desktop runtime directory. It skips saved sign-ins, persists across calls on that desktop, and disappears when the desktop stops. Downloaded files remain in the desktop’s downloads folder. See the [storage limits](docs/operations.md#temporary-browser-profiles).
 
