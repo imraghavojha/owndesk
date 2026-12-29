@@ -49,12 +49,14 @@ def old_tree(path, cutoff):
     return not stat.S_ISDIR(info.st_mode) or all(old_tree(child, cutoff) for child in path.iterdir())
 
 
-def has_mount(path):
+def mounts():
     for line in Path("/proc/self/mountinfo").read_text().splitlines():
         mount = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), line.split()[4])
-        if Path(mount).is_relative_to(path):
-            return True
-    return False
+        yield Path(mount)
+
+
+def has_mount(path):
+    return any(point.is_relative_to(path) for point in mounts())
 
 
 def prune(root, runtime, days, dry_run):
@@ -79,13 +81,16 @@ def sweep(root, runtime, days, dry_run):
         for leftover in root.glob(".prune-*"):
             if leftover.is_dir() and not leftover.is_symlink():
                 shutil.rmtree(leftover, ignore_errors=True)
+    # Snapshot the mount tree once for the scan. Check again under the
+    # allocation lock before detaching any profile or cache.
+    protected = {path for point in mounts() for path in (point, *point.parents)}
     for path in sorted(root.iterdir()) if root.is_dir() else ():
         if not re.fullmatch("[a-f0-9]{12}", path.name) or path.is_symlink() or not path.is_dir():
             continue
         if path.name == LOGIN_TOKEN:
             continue
         lease = runtime / f"agent-desktop-{path.name}" / "lease"
-        if os.path.lexists(lease) or has_mount(path):
+        if os.path.lexists(lease) or path in protected:
             continue
         try:
             original = path.lstat()
