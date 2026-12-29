@@ -181,6 +181,9 @@ start_session() {
 
 unmount_document_portal() {
     local mount=$runtime/xdg/doc
+    # Most desktops never open the portal. Check the mount table without
+    # touching the FUSE directory, which can be unresponsive during stop.
+    [[ $(</proc/self/mountinfo) == *" $mount "* ]] || return 0
     if findmnt --nocanonicalize --mountpoint "$mount" --types fuse.portal --noheadings >/dev/null; then
         # Detach the private FUSE mount while the document portal can still serve it.
         timeout 2s fusermount3 -uz -- "$mount"
@@ -233,7 +236,7 @@ stop_session() {
     # Most editors close within one frame. Check promptly, retaining
     # the complete 6.05 s grace for slow clients and Chrome profile flush.
     for ((attempt=0; attempt<36; attempt++)); do
-        if ! chrome_running && [[ -z $(app_windows 2>/dev/null) ]]; then break; fi
+        if ! chrome_running && [[ -z $matches || -z $(app_windows 2>/dev/null) ]]; then break; fi
         case $attempt in
             0) sleep .005 ;;
             1) sleep .015 ;;
