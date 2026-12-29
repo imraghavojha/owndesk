@@ -39,7 +39,9 @@ The archive contains the three executables, the license and the [shell instructi
 
 Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
 
-First boot installs the tools in `/usr/local/bin`, plus Git, the C/C++ build tools, Python virtual environments, ripgrep, SQLite and a few shell utilities. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile leaves login settings alone and starts no OwnDesk service.
+First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service.
+
+The VM uses [T3 OS’s file limits](https://github.com/imraghavojha/owndesk/blob/0a44ffcd6940ff9bd0b4587be8efce660258e34b/boot/parity.md#file-watching-in-parallel-worktrees). Each user gets 524,288 file watches and 1,024 inotify instances. New user logins and systemd user services get open-file limits of 65,536 soft and 1,048,576 hard. This let 12 simultaneous T3 Code worktrees watch edits on both Ubuntu releases. Three worked with the original limits.
 
 The VM includes Bubblewrap for sandboxed commands. On images that restrict user namespaces and lack the Bubblewrap profile, it installs and loads [Ubuntu’s AppArmor profile](https://developers.openai.com/codex/concepts/sandboxing#prerequisites). The system-wide restriction stays in place.
 
@@ -49,10 +51,17 @@ After connecting, run
 cloud-init status --wait
 agent-capacity
 agent-check 'git --version' 'python -c "import sqlite3"'
-cat /usr/local/share/owndesk/shell.md
+python -c 'import bs4, requests, PIL'
 ```
 
-For Codex, use the [CLI installer](https://developers.openai.com/codex/cli) as your login user. Sign in after boot. Keep credentials out of cloud-init. For unattended work, see [jobs that survive SSH logout](docs/agents.md#keep-a-job-running-after-ssh-logout).
+For Codex, use the [CLI installer](https://developers.openai.com/codex/cli) as your login user. Sign in after boot. Keep credentials out of cloud-init. To load the [shell instructions](AGENTS.md#shell-and-code) across projects on a fresh account, run
+
+```sh
+mkdir -p "${CODEX_HOME:-$HOME/.codex}"
+ln -sT /usr/local/share/owndesk/shell.md "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"
+```
+
+The link leaves any existing file in place. If you already have instructions, copy in the relevant lines. [Codex reads an override first](https://developers.openai.com/codex/guides/agents-md). For unattended work, see [jobs that survive SSH logout](docs/agents.md#keep-a-job-running-after-ssh-logout).
 
 ## Use a private desktop
 
