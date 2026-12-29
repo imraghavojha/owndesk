@@ -45,7 +45,18 @@ for profile in base own t3base; do
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
         own) cp "$repo/boot/owndesk.yaml" user-data ;;
-        t3base) { printf '#cloud-config\npackage_update: true\npackages:\n'; cat base-list; } > user-data ;;
+        t3base)
+            # Use apt directly, as firstboot does. Cloud-init's packages module also
+            # checks the installed name and rejected the dnsutils name on 26.04.
+            {
+                printf '#cloud-config\npackage_update: true\nruncmd:\n  - [env, DEBIAN_FRONTEND=noninteractive, apt-get, -y, -o, DPkg::Lock::Timeout=600, -o, Dpkg::Options::=--force-confdef, -o, Dpkg::Options::=--force-confold, install'
+                while read -r dash name; do
+                    [[ $dash == - && $name =~ ^[a-z0-9.+-]+$ ]] || exit 2
+                    printf ', %s' "$name"
+                done < base-list
+                printf ']\n'
+            } > user-data
+            ;;
     esac
     printf 'ssh_authorized_keys:\n  - %s\n' "$(cat client.pub)" >> user-data
     printf 'instance-id: %s\nlocal-hostname: code-test\n' "$profile" > meta-data
@@ -79,8 +90,9 @@ for profile in base own t3base; do
             "${remote[@]}" 'cat > profile.yaml && cloud-init schema -c profile.yaml' < "$repo/boot/owndesk.yaml"
         fi
         "${remote[@]}" 'sync'
-        if [[ $profile != base ]]; then
-            tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
+        tar -C "$repo" -cf - source | "${remote[@]}" 'tar -xf -'
+        if [[ $profile == t3base ]]; then
+            "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
         "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
         "${remote[@]}" 'sync'

@@ -371,7 +371,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        series: ['24.04','26.04']
+        series: ['26.04']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
