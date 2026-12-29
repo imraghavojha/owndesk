@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients]
         default: server
         required: true
       verification:
@@ -416,7 +416,7 @@ jobs:
           retention-days: 14
 
   boot:
-    if: inputs.suite == 'boot' || inputs.suite == 'core' || inputs.suite == 'compact'
+    if: inputs.suite == 'boot' || inputs.suite == 'core' || inputs.suite == 'compact' || inputs.suite == 'clients'
     strategy:
       fail-fast: false
       matrix:
@@ -440,17 +440,31 @@ jobs:
           path: reference
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'core' || inputs.suite == 'compact'
+        if: inputs.suite == 'core' || inputs.suite == 'compact' || inputs.suite == 'clients'
         with:
           ref: 4b88d5013e33ddd22c6cd20a9a60ed62de327e29
           path: focused
           persist-credentials: false
       - name: Generate the two-tool profile
-        if: inputs.suite == 'core' || inputs.suite == 'compact'
+        if: inputs.suite == 'core' || inputs.suite == 'compact' || inputs.suite == 'clients'
         run: |
           focused/tools/cloud-init.sh > boot/owndesk.yaml
           echo '4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117  boot/owndesk.yaml' | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'clients'
+        with:
+          ref: 63cef9275bf9ec85d11df922ff8bb621abb73b96
+          path: benchmark
+          persist-credentials: false
+          sparse-checkout: bench/agents
+      - name: Prepare the Codex guest trial
+        if: inputs.suite == 'clients'
+        run: |
+          mkdir runner
+          cp boot/client.py benchmark/bench/agents/{workloads,replay}.py reference/stick/root/usr/local/lib/t3os/agent-shell.sh runner/
+          curl --retry 3 --max-time 45 -fsSL https://chatgpt.com/codex/install.sh -o runner/install.sh
+          echo 'a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d  runner/install.sh' | sha256sum -c -
       - name: Verify clean headless guests
         env:
           SERIES: ${{ matrix.series }}
@@ -463,7 +477,9 @@ jobs:
             qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios acl
           test -c /dev/kvm
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi
-          if [[ $EXPERIMENT == compact ]]; then
+          if [[ $EXPERIMENT == clients ]]; then
+            bash boot/boot.sh "$SERIES" minimal
+          elif [[ $EXPERIMENT == compact ]]; then
             bash boot/boot.sh "$SERIES" standard
             bash boot/boot.sh "$SERIES" minimal
           else

@@ -51,6 +51,7 @@ stop_guest() {
 }
 trap stop_guest EXIT
 for profile in base own t3base; do
+    [[ ${EXPERIMENT:-} != clients || $profile != base ]] || continue
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
@@ -105,6 +106,11 @@ for profile in base own t3base; do
             "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
         "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
+        if [[ ${EXPERIMENT:-} == clients ]]; then
+            tar -C "$repo" -cf - runner | "${remote[@]}" 'tar -xf -'
+            "${remote[@]}" "bash -s -- $profile" < "$repo/boot/client.sh"
+            "${remote[@]}" 'cat sessions.jsonl' > "$reports/$profile.jsonl"
+        fi
         "${remote[@]}" 'sync'
     } 2>&1 | tee "$reports/$profile.txt"
     stop_guest
