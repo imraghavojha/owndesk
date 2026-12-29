@@ -28,7 +28,7 @@ def size(*paths):
 
 def install(path, mode):
     options = ["--config.virtual-store-type=global"] if mode == "global" else []
-    invoke(path, "pnpm", *options, *PROJECTS, "install", "--offline", "--frozen-lockfile",
+    invoke(path, "bash", "-c", 'pnpm "$@"', "bash", *options, *PROJECTS, "install", "--offline", "--frozen-lockfile",
            "--ignore-scripts", "--store-dir", STORE)
     module = (path / "packages/shared/node_modules/effect").resolve(strict=True)
     assert module.is_relative_to(STORE if mode == "global" else path), mode

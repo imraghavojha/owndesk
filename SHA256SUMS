@@ -46,7 +46,7 @@ a7fd826b6d60063ba094f0af8feb53c38a5140441610eba702decb532484818b  ./checks/check
 5701aefe00161d9679b86c250cdafe4bb285313fb5e308f5e27eaf59f084809b  ./checks/outcomes.jsonl
 cdc75bb75172a926a35823ec45fb39bd4b406dbd8b0ff034e690d99ca6b598db  ./checks/pytest.lock
 6c31b02947e65992d31c060cff20767e75a61e3a23c0ec302374bd7c1c341694  ./checks/verify.py
-2d4f5eecddab6816e5fef7deb5cdcf718c7dbf421a1832701b8116e0f00da53c  ./dependencies/worktrees.py
+9bbd10caeb39a54090db5d6f6ad55459962ed263e1ba4f92896473dead3a6856  ./dependencies/worktrees.py
 ea4e53ffedb487e76f3a28b31a6ff4d022ba3b1e5ce565c06adfa565657ea6eb  ./live/README.md
 8110818fca19a746cf6e56a1006dc7db037fe4e41a54232a3cf68065f3293ae5  ./live/initial.jsonl
 efcbeeaa96d06886a1e867dc5774f8486886266d400f12d2bfa206f40d96cb40  ./live/repairs.jsonl
