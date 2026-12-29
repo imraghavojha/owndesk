@@ -78,6 +78,10 @@ In 52504404564 OwnDesk passed every primary, additional, continuous and admissio
 
 Including deadlines makes throughput sensitive to a series of failed launches. On the two hosts without a cascade the rates were 5,028 and 3,977 per hour. On the other two hosts the mix of matched successes shifted toward browser work. The 3.59× overall throughput ratio is specific to this run. Across the first four paint runs, including all 16 hosts and four versions of OwnDesk, 672 and 611 primary tasks succeeded. Their median host time ratio was 0.944 and the ratio through cleanup was 1.034.
 
+## Keyboard coverage on two more sets of hosts
+
+[52524233465](52524233465) and [52526392274](52526392274) add GTK and Tk text-entry tasks. Both systems passed all 56 keyboard tasks per run. The six primary tasks retained their original graders. Each run had 168 correct primary jobs for OwnDesk, compared with 138 and 162 for T3 OS. Including shutdown, the time ratios were 0.968 and 1.008. These runs predate the removal of application-specific key pacing in a78933e.
+
 ## Other measurements
 
 The [separate Tk and Chrome replay](replay/) compares first input immediately after readiness and after a one-second pause on one Ubuntu 26.04 guest. It is outside the hosted scores.
