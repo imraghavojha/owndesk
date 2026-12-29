@@ -24,8 +24,8 @@ def meets(result, target):
     times = {"orders": ("elapsed", "repeat"), "drag": ("elapsed", "scroll", "drop"),
              "clicks": ("elapsed", "resume", "click", "frame")}.get(result.get("task"), ("elapsed", "through_stop"))
     # Zero observed errors on both sides is parity. Never divide by zero.
-    return (not a["stop_errors"] and not b["stop_errors"] and a["errors"] <= .8 * b["errors"]
-            and all(result.get(k) is not None and 0 < result[k] <= target for k in times)
+    return (not a["stop_errors"] and not b["stop_errors"] and a["errors"] <= target * b["errors"]
+            and all(result.get(k) is not None and 0 < result[k] <= target for k in (*times, "cpu"))
             and result.get("pss") is not None and 0 < result["pss"] < 1
             and result["pss_pairs"] * 2 >= result["hosts"])
 
@@ -132,6 +132,7 @@ def live_report(root):
                     errors += 1
                     continue
                 values = live_times(row)
+                values["cpu"] = [row["cpu"]["usage_usec"]]
                 sample = row["snapshot"]
                 if not (sample["unreadable"] or sample["gone"]):
                     values["pss"] = [sum(sample["pss_kib"].values())]
@@ -154,13 +155,25 @@ def admission_errors(rows):
     return sum(bool(r.get("error")) for r in rows if r.get("task") == "admission")
 
 
+def smaller_install(host):
+    sizes = {r["arm"]: r["bytes"] for r in host if r["event"] == "component"}
+    return 0 < sizes.get("box", 0) < sizes.get("t3", 0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--require", type=float, help="fail unless every width meets this time ratio, e.g. 0.8")
+    parser.add_argument("--require", type=float,
+                        help="require this time, CPU and error ratio, plus lower memory and install size")
     args = parser.parse_args()
     rows = load(args.archive)
-    missed = ["admission"] if args.require is not None and admission_errors(rows) else []
+    missed = []
+    if args.require is not None:
+        if admission_errors(rows):
+            missed.append("admission")
+        for host in sorted(args.archive.glob("paired-*/host.jsonl")):
+            if not smaller_install(read(host)):
+                missed.append(f"install/{host.parent.name}")
     for result in (*report(rows), *live_report(args.archive)):
         print(json.dumps(result, allow_nan=False))
         if args.require is None or result["width"] is None or result["task"] == "mix":

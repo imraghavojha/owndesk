@@ -86,11 +86,19 @@ class Replay(unittest.TestCase):
 
     def test_no_win_from_missing_memory_failed_cleanup_or_pooled_results(self):
         clean = dict(errors=0, stop_errors=0)
-        result = dict(box=clean, t3=clean, elapsed=.8, through_stop=.8, pss=.99, hosts=6, pss_pairs=3)
+        result = dict(box=clean, t3=clean, elapsed=.8, through_stop=.8, cpu=.8, pss=.99, hosts=6, pss_pairs=3)
         self.assertTrue(score.meets(result, .8))
         for change in (dict(through_stop=.81), dict(elapsed=None), dict(pss=None), dict(pss=1), dict(pss_pairs=2),
-                       dict(box=dict(clean, stop_errors=1)), dict(box=dict(clean, errors=1))):
+                       dict(cpu=.81), dict(cpu=None), dict(box=dict(clean, stop_errors=1)), dict(box=dict(clean, errors=1))):
             self.assertFalse(score.meets(result | change, .8))
+
+    def test_install_requires_both_component_sizes(self):
+        own = dict(event="component", arm="box", bytes=42)
+        other = dict(event="component", arm="t3", bytes=43)
+        self.assertTrue(score.smaller_install([own, other]))
+        self.assertFalse(score.smaller_install([own]))
+        self.assertFalse(score.smaller_install([other]))
+        self.assertFalse(score.smaller_install([own, dict(other, bytes=42)]))
 
     def test_admission_verifies_files_and_all_three_stops(self):
         rows = compare.load(LAB / "evidence/51914115289")
