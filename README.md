@@ -35,6 +35,20 @@ agent-capacity
 
 The archive contains the three executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
 
+## Build on the full T3 OS installer
+
+For a dedicated PC, use the [T3 OS 0.0.8 release](https://github.com/pingdotgg/t3os/releases/tag/v0.0.8) with OwnDesk’s three shell tools. From the OwnDesk checkout, choose a new directory outside the project.
+
+```sh
+tools/t3os.sh ~/t3os
+```
+
+This downloads the pinned release, verifies its SHA-256 and prepares a local installer tree. It adds the tools to `/usr/local/bin` in the image and appends the shell guide to the instructions that T3 OS gives Codex and Claude. The upstream installer handles storage, agents, development tools, networking and the T3 OS desktop. The separate OwnDesk desktop below stays optional.
+
+**Use a spare machine.** The script only prepares files. The T3 OS installer can erase a disk and grants the agent account passwordless sudo. Review [T3 OS security](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/security.md) and keep the built image private because it contains host keys.
+
+Follow the [setup guide](https://github.com/pingdotgg/t3os/blob/v0.0.8/docs/setup-by-hand.md) in `~/t3os`. In step 1, install the prerequisites, skip the download and extraction, then run `cd ~/t3os` and check your SSH key. Set `T3OS_INSTALL_PING=0` in the build settings to turn off the upstream installation ping.
+
 ## Start a coding VM
 
 Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
