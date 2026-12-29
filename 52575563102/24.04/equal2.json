@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "platform": "linux-x64",
+    "cpus": 4,
+    "node": "v26.15.1",
+    "claude": "2.1.358 (Claude Code)",
+    "commit": "5a750d1a8cbf",
+    "noAgentScope": false,
+    "profile": "quick",
+    "agentScope": true,
+    "loadBefore": "9.31 8.52 4.33",
+    "measuredAt": "2026-12-29T17:40:17.776Z",
+    "loadAfter": "8.68 8.79 5.11"
+  },
+  "runs": [
+    {
+      "machine": {
+        "load1": 11.38,
+        "otherCpuCores": 0,
+        "minutes": 2.7
+      },
+      "startup": {
+        "readyMs": 5575
+      },
+      "firstWord": {
+        "inPlace": {
+          "toRequestMs": {
+            "median": 2036,
+            "p90": 2534
+          },
+          "toDoneMs": {
+            "median": 2563,
+            "p90": 3039
+          }
+        },
+        "worktree": {
+          "toRequestMs": {
+            "median": 2654,
+            "p90": 2715
+          },
+          "toDoneMs": {
+            "median": 3131,
+            "p90": 3151
+          }
+        }
+      },
+      "working": {
+        "active": {
+          "5": {
+            "cpuPct": 72.8,
+            "wakeupsPerSec": 3295.2,
+            "rssPeakMB": 1004,
+            "rssMB": 510,
+            "heapAfterGcMB": 203.9,
+            "loopDelayP50Ms": 0.2,
+            "loopDelayP99Ms": 5,
+            "loopDelayMaxMs": 18.1,
+            "loopSamples": 1900,
+            "gcCount": 68,
+            "gcPauseMs": 361.4,
+            "turnsPerMin": 104.4,
+            "toRequestMs": {
+              "median": 870,
+              "p90": 1009
+            },
+            "turnEndMs": {
+              "median": 159,
+              "p90": 309
+            },
+            "turnMs": {
+              "median": 2866,
+              "p90": 3076
+            }
+          },
+          "20": {
+            "cpuPct": 110,
+            "wakeupsPerSec": 4488.5,
+            "rssPeakMB": 867,
+            "rssMB": 534,
+            "heapAfterGcMB": 212.4,
+            "loopDelayP50Ms": 1.2,
+            "loopDelayP99Ms": 10.5,
+            "loopDelayMaxMs": 29.8,
+            "loopSamples": 1686,
+            "gcCount": 103,
+            "gcPauseMs": 683.1,
+            "turnsPerMin": 154.3,
+            "toRequestMs": {
+              "median": 4293,
+              "p90": 6225
+            },
+            "turnEndMs": {
+              "median": 1211,
+              "p90": 2370
+            },
+            "turnMs": {
+              "median": 7250,
+              "p90": 10344
+            }
+          }
+        },
+        "heapMBPerThread": 0.567,
+        "rssMBPerThread": 1.6,
+        "cpuPctPerThread": 2.48,
+        "loopDelayP99MsPerThread": 0.367
+      },
+      "pipeline": {
+        "toRequestMs": {
+          "median": 1566,
+          "p90": 1645
+        },
+        "turnEndMs": {
+          "median": 247,
+          "p90": 302
+        },
+        "msPerTurn": 2020,
+        "loopDelayP99Ms": 5.3,
+        "loopDelayMaxMs": 15.3,
+        "gcPauseMs": 175.2
+      }
+    }
+  ],
+  "profiles": {}
+}

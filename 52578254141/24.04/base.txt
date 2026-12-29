@@ -1,0 +1,11 @@
+ssh_ready_s 18
+.............................................................status: done
+initialized_s 35
+/usr/bin/cloud-init 26.2-0ubuntu1~24.04.3
+os ubuntu 24.04
+6.8.0-155-generic
+root_used_bytes 1966899200
+packages 664
+installed_kib 1356060
+available_kib 2555340
+active_services 21
