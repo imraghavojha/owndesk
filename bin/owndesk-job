@@ -31,7 +31,7 @@ case $verb in
             exit 1
         fi
         systemd-run --user -d -E PATH --expand-environment=no --unit="$unit" \
-            --service-type=exec --remain-after-exit \
+            --slice=background.slice --service-type=exec --remain-after-exit \
             -p "StandardOutput=append:$log" -p StandardError=inherit -- "$@"
         echo "Log file $log"
         ;;

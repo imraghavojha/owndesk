@@ -32,6 +32,7 @@ grep -x ExecMainStatus=15 result
 expect 0 clean "$name"
 # shellcheck disable=SC2016
 expect 0 start "$name" -- bash -ec 'while [[ ! -e proceed && $SECONDS -lt 10 ]]; do sleep .1; done; echo done'
+[[ $(systemctl --user show --value -p Slice "owndesk-job-$name.service") == background.slice ]]
 expect 124 status "$name" --wait 1
 touch proceed
 expect 0 status "$name" --wait 5 >result
