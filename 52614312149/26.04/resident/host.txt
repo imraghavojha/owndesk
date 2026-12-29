@@ -1,0 +1,7 @@
+codex-cli 0.180.0
+Python 3.14.4
+Linux 7.3.0-27-generic
+6
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+mcp_connection_sharing                   stable             true
+mcp_lazy_stdio_startup                   stable             true

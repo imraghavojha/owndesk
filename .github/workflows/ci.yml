@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views]
         default: server
         required: true
       project:
@@ -338,7 +338,7 @@ jobs:
           path: reports/
           retention-days: 14
   overlay:
-    if: inputs.suite == 'overlay'
+    if: inputs.suite == 'overlay' || inputs.suite == 'views'
     env:
       SUITE: dependencies
       CHECKS: ${{ inputs.verification }}
@@ -398,7 +398,7 @@ jobs:
             --working-directory="$PWD" -p PrivateNetwork=yes -- \
             /usr/bin/env -i HOME="$d/home" USER="$(id -un)" LANG=C.UTF-8 PATH="$path" \
             python3 -B dependencies/overlay.py sample "$d/store" "$SUITE" "$CHECKS" | tee reports/overlay.jsonl
-          jq -es 'length==40 and all(.[1:][].results[]; .passed==198) and ([.[1:][].results[].digest]|unique|length)==1' reports/overlay.jsonl
+          jq -es 'length==36 and all(.[1:][].results[]; .passed==198) and ([.[1:][].results[].digest]|unique|length)==1' reports/overlay.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:

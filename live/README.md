@@ -8,6 +8,8 @@ All four trials passed. The workspace tool lost both elapsed-time comparisons. I
 
 Wall time runs from client launch to exit, including inference. CPU is the cgroup delta. Peak memory is the whole scope's high-water mark, including fixture creation. Tool time sums may overlap. Ordinary executions and workspace tool calls are inside the outer tool calls, so their durations cannot be added together. Input tokens include cached tokens. Only trial summaries are published.
 
+[Live terminal tasks](terminal.md) add 32 attempts across Git, SQLite, async programming, log processing and other terminal work. Both shell profiles used the T3 OS instructions. Failures count in the elapsed totals.
+
 ## Paired repository repairs
 
 [repairs.jsonl](repairs.jsonl) contains 24 independent runs on six issues from [SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/tree/c104f840cc67f8b6eec6f759ebc8b2693d585d4a). Each issue ran twice per profile, alternating the starting profile by issue and reversing the order in round two. The names ending in 01 and 02 are the first pair. These are local experiments using a deliberately small selection of Python projects with working dependencies. They do not produce an official benchmark score.

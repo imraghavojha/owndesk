@@ -8,6 +8,8 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). The ex
 
 [Installed Codex trials](boot/installed.md) compare the release, the full overlay and a proposed startup change on the same guest. [Four simultaneous builders](dependencies/reuse.md) cover compiler caches with cold, warm and mixed revisions. [Cloud image storage](boot/packages.md) includes update and reinstall checks.
 
+[Live terminal tasks](live/terminal.md) include 32 runs over eight problems. T3 OS solved 16/16 and OwnDesk solved 14/16 on this subset. [First workspace measurements](52615443859/26.04/overlay.jsonl) use `bwrap` on Ubuntu 26.04. The child CPU counter in that first run missed work across PID namespaces. Use only its wall times, patch checks and disk counts.
+
 ## Running on T3 OS
 
 The [source map](boot/source.md) explains which settings are inherited from the complete release. [The complete installer test](boot/parity.md) boots the published T3 OS release and runs the focused OwnDesk tools inside the resulting VM. A separate test measures how the T3 OS file-watcher settings affect 12 simultaneous worktrees on Ubuntu Minimal. [Final profile checks](boot/parity.md#shipped-cloud-profile) repeat those watches, logout tests and 2,688 sandboxed calls using the committed configuration.

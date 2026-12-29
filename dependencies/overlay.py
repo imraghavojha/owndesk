@@ -2,18 +2,29 @@
 from concurrent.futures import ThreadPoolExecutor
 import hashlib, json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
-from scoped import change, expand, git, module, test, wt
+from scoped import change, expand, git, module, test, wt, checkout
 
 script = Path(__file__).resolve()
 node = Path(shutil.which("node")).parent
 source = Path(sys.argv[1]).resolve()
-modes = ("linked","overlay","temporary")
+modes = ("linked","scoped","overlay","temporary")
 
 
-def exercise(tree,out,index,red):
+def usage():
+    path = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().split("::")[1].strip().lstrip("/")
+    assert path.name.endswith(".service")
+    return int(dict(x.split() for x in (path/"cpu.stat").read_text().splitlines())["usage_usec"])/1e6
+
+
+def allocated(tree):
+    st=os.statvfs(tree)
+    return st.f_frsize * (st.f_blocks - st.f_bfree)
+
+
+def exercise(tree,out,index,red,sparse=False):
     assert not git(tree,"status","--porcelain")
     passed,digest = change(tree,red)
-    edited = expand(tree,False,index)
+    edited = expand(tree,sparse,index)
     patch = subprocess.check_output(["git","diff","--cached","--binary","HEAD"],cwd=tree)
     (out/"export.patch").write_bytes(patch)
     result=dict(tree=edited,passed=passed,digest=digest,patch=hashlib.sha256(patch).hexdigest())
@@ -23,11 +34,15 @@ def exercise(tree,out,index,red):
 def run(mode,slot,seed,i,red):
     out=slot/"output"
     out.mkdir()
-    if mode=="linked":
+    if mode in ("linked","scoped"):
         tree=slot/"worktree"
-        git(source,"worktree","add","-q","--detach",tree,"HEAD")
-        wt.install(tree,"default")
-        exercise(tree,out,i,red)
+        sparse=mode=="scoped"
+        if sparse:
+            checkout(source,tree,True)
+        else:
+            git(source,"worktree","add","-q","--detach",tree,"HEAD")
+        wt.install(tree,"global" if sparse else "default")
+        exercise(tree,out,i,red,sparse)
     else:
         cmd=["bwrap","--unshare-all","--die-with-parent","--new-session","--clearenv",
              "--dev","/dev","--proc","/proc","--tmpfs","/tmp"]
@@ -46,6 +61,10 @@ def run(mode,slot,seed,i,red):
         cmd+=["--chdir",str(seed),"--","python3","-B","/driver/overlay.py",".","/tmp","dependencies",
               "concurrent","child",str(i),str(int(red))]
         subprocess.run(cmd,cwd=slot,stdin=subprocess.DEVNULL,check=True,timeout=220)
+        if mode=="overlay":
+            # A new command gets precisely the changes from this agent and no others.
+            reopened = subprocess.check_output(cmd[:cmd.index("--")+1]+["git","write-tree"],cwd=slot).decode().strip()
+            assert reopened == json.loads((out/"result.json").read_text())["tree"]
     return json.loads((out/"result.json").read_text())
 
 
@@ -62,21 +81,22 @@ def verify(slot,expected):
 
 def main(tmp):
     seed=tmp/"seed"
+    git(source,'config','extensions.worktreeConfig','true')
     before=wt.size(wt.STORE)
-    start_cpu=wt.cpu()
+    start_cpu=usage()
     start=time.monotonic()
     git(tmp,"clone","-q","--no-hardlinks",source,seed)
     wt.install(seed,"default")
     assert not git(seed,"status","--porcelain")
     head=git(seed,"rev-parse","HEAD")
     assert head==git(source,"rev-parse","HEAD")
-    setup=dict(seed_s=round(time.monotonic()-start,4),seed_cpu_s=round(wt.cpu()-start_cpu,4),
+    setup=dict(seed_s=round(time.monotonic()-start,4),seed_cpu_s=round(usage()-start_cpu,4),
                seed_bytes=wt.size(wt.STORE,seed)-before)
     assert len(git(seed,"ls-files").splitlines())==41725
     print(json.dumps(setup),flush=True)
     truth={}
     plan=[(1,-1,m) for m in modes]
-    for r,order in enumerate(("012","120","201","210","021","102")):
+    for r,order in enumerate(("0132","1203","2310","3021")):
         for n in ([1,4] if r%2==0 else [4,1]):
             plan.extend((n,r,modes[int(k)]) for k in order)
     with ThreadPoolExecutor(4) as pool:
@@ -85,32 +105,37 @@ def main(tmp):
             slots=[Path(d.name) for d in dirs]
             print(mode,n,r,file=sys.stderr,flush=True)
             before=wt.size(wt.STORE,source/".git")
-            start_cpu=wt.cpu()
+            start_cpu=usage()
             start=time.monotonic()
             results=list(pool.map(lambda i:run(mode,slots[i],seed,i,r<0), range(n)))
             wall=time.monotonic()-start
-            cpu=wt.cpu()-start_cpu
+            cpu=usage()-start_cpu
             views=[p/"output" for p in slots]
             if mode!="temporary":
-                views.extend(p/("worktree" if mode=="linked" else "upper") for p in slots)
+                views.extend(p/("worktree" if mode in ("linked","scoped") else "upper") for p in slots)
             extra=wt.size(wt.STORE,source/".git",*views)-before
-            assert len({v["tree"] for v in results})==n
+            live = sum(int((p/"tmp-bytes").read_text()) for p in views) if mode=="temporary" else 0
+            assert cpu > .1 and len({v["tree"] for v in results})==n
             for i,v in enumerate(results):
                 assert v["passed"]==198 and v==truth.setdefault(i,v)
                 verify(slots[i],v["tree"])
             assert not git(seed,"status","--porcelain") and git(seed,"rev-parse","HEAD")==head
             assert not git(source,"status","--porcelain") and git(source,"rev-parse","HEAD")==head
             start=time.monotonic()
+            old=usage()
             for d,slot in zip(dirs,slots):
-                if mode=="linked":
+                if mode in ("linked","scoped"):
                     git(source,"worktree","remove","--force",slot/"worktree")
                 d.cleanup()
             print(json.dumps(dict(mode=mode,agents=n,trial=r,wall_s=round(wall,4),cpu_s=round(cpu,4),
-                                  cleanup_s=round(time.monotonic()-start,4),view_bytes=extra,results=results)),flush=True)
+                                  cleanup_s=round(time.monotonic()-start,4),cleanup_cpu_s=round(usage()-old,4),
+                                  view_bytes=extra,tmp_bytes=live,results=results)),flush=True)
 
 
 if len(sys.argv)>5:
+    before=allocated(source)
     exercise(source,Path("/output"),int(sys.argv[6]),bool(int(sys.argv[7])))
+    Path("/output/tmp-bytes").write_text(str(allocated(source)-before))
 else:
     with tempfile.TemporaryDirectory(dir=wt.STORE.parent) as d:
         main(Path(d))
