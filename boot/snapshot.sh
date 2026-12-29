@@ -40,10 +40,21 @@ rm "$image"
 sha256sum "$work/plain.qcow2" "$work/zstd.qcow2" > "$work/sums"
 mv reports measured
 i=0
-for format in plain zstd zstd plain; do
-    (( ++i ))
+order=(plain zstd zstd plain)
+if [[ $COMPARE == mixed ]]; then
+    i=-1
+    order=(train plain mixed zstd zstd mixed plain)
+fi
+for format in "${order[@]}"; do
+    i=$((i+1))
     mkdir reports
     base="$work/$format.qcow2"
+    trace=()
+    if [[ $format == train ]]; then
+        base="$work/plain.qcow2"
+        training_start=$(tick)
+        trace=(-trace "enable=pci_nvme_read,file=$work/train.log")
+    fi
     cp "$work/boot.fd" "$work/vars.fd"
     # Evict this read-only image from the host's cache as far as the kernel allows.
     python3 - "$base" <<'PY'
@@ -55,7 +66,7 @@ PY
     start=$(tick)
     qemu-img create -q -f qcow2 -F qcow2 -b "$base" "$work/disk.qcow2"
     clone=$(( $(tick)-start ))
-    qemu-system-x86_64 -enable-kvm -machine q35 -cpu host -smp 6 -m "${VM_MEMORY:-10G}" -display none \
+    qemu-system-x86_64 "${trace[@]}" -enable-kvm -machine q35 -cpu host -smp 6 -m "${VM_MEMORY:-10G}" -display none \
         -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
         -drive if=pflash,format=raw,file="$work/vars.fd" \
         -drive if=none,id=disk,format=qcow2,discard=unmap,file="$work/disk.qcow2" \
@@ -72,6 +83,35 @@ PY
     login=$(( $(tick)-start ))
     box "echo $i > .trial"
     box 'timeout 180 systemctl is-system-running --wait || systemctl --failed --no-legend'
+    if [[ $format == train ]]; then
+        box 'test "$(cat /sys/block/nvme0n1/queue/logical_block_size)" = 512'
+        box 'python3 -B -' <<'PY'
+from pathlib import Path
+import tempfile
+from guidance import inspect
+with tempfile.TemporaryDirectory() as tmp:
+    r=inspect(Path(tmp),"stock","normal",None,Path("/etc/t3os/AGENTS.md"))
+    assert r["project"]==r["guide"]==r["reference"]==1
+PY
+        box 'sudo -n sync'
+        kill "$vm"
+        wait "$vm" || true
+        vm=
+        rm "$work/disk.qcow2"
+        rmdir reports
+        start=$(tick)
+        python3 -B boot/mixed.py "$work" | tee -a measured/images.jsonl
+        dest="$work/mixed.qcow2"
+        sync "$dest"
+        cost=$(( $(tick)-start ))
+        chmod 0400 "$dest"
+        qemu-img check -f qcow2 "$dest"
+        qemu-img compare -f qcow2 -F qcow2 "$work/plain.qcow2" "$dest"
+        sha256sum "$dest" >> "$work/sums"
+        printf '{"format":"mixed","base_bytes":%s,"create_ms":%s,"training_ms":%s}\n' \
+            "$(bytes "$dest")" "$cost" "$((start-training_start))" | tee -a measured/images.jsonl
+        continue
+    fi
     box 'python3 - installed' < boot/inventory.py | tee reports/installed.jsonl
     jq -se '.[0].cli==.[1].cli and .[0].packages==.[1].packages and .[0].modules==.[1].modules' \
         measured/original/installed.jsonl reports/installed.jsonl
