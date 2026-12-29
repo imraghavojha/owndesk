@@ -2,6 +2,7 @@
 # Run only in a private Xvfb instance. Verify the foreground, never type into a decoy.
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+source lib/common.sh
 source lib/session
 runtime=$(mktemp -d)
 trap 'rm -r -- "$runtime"' EXIT

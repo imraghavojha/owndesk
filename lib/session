@@ -2,8 +2,6 @@
 set -euo pipefail
 umask 077
 
-source "${BASH_SOURCE[0]%/*}/common.sh"
-
 start_manager() {
     [[ -f $release_dir/.complete && ${release_dir##*/} =~ ^[0-9a-f]{7,40}$ ]] || return 0
     # The first desktop may use standalone helpers while systemd starts
@@ -416,4 +414,7 @@ run_session() {
     esac
 }
 
-if [[ ${BASH_SOURCE[0]} == "$0" ]]; then run_session "$@"; fi
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+    source "${BASH_SOURCE[0]%/*}/common.sh"
+    run_session "$@"
+fi

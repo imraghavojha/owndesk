@@ -11,6 +11,23 @@ fi
 # shellcheck source=../lib/common.sh
 source "${cli_path%/*/*}/lib/common.sh"
 
+verb=${1:---help}
+# Keep installed sessions, pending callers and long-lived CLI helpers pinned.
+# MCP already holds this lock for all of its internal calls, including _guard.
+if [[ $verb != _guard && $verb != _launch && $verb != _env && -f $lib_dir/../.complete ]]; then
+    exec {release_lock}<"$lib_dir/.."
+    if ! flock -sn "$release_lock" || [[ ! /proc/self/fd/$release_lock -ef $lib_dir/.. ]]; then
+        die 'Release is being retired. Retry through current.'
+    fi
+fi
+case $verb in
+    _service-start|_service-stop|_service-stop-post|_reap)
+        # The systemd entry point already holds the release lock.
+        source "$lib_dir/session"
+        run_session "$@"
+        exit ;;
+esac
+
 usage() {
     cat <<'HELP'
 Usage: agent-desktop VERB [ARGS]
@@ -350,15 +367,6 @@ require_current_desktop() {
     if [[ $verb != _shell ]]; then touch -c -- "$runtime/lease"; fi
 }
 
-verb=${1:---help}
-# Keep installed sessions, pending callers and long-lived CLI helpers pinned.
-# MCP already holds this lock for all of its internal calls, including _guard.
-if [[ $verb != _guard && $verb != _launch && $verb != _env && -f $lib_dir/../.complete ]]; then
-    exec {release_lock}<"$lib_dir/.."
-    if ! flock -sn "$release_lock" || [[ ! /proc/self/fd/$release_lock -ef $lib_dir/.. ]]; then
-        die 'Release is being retired. Retry through current.'
-    fi
-fi
 case $verb in
     handoff|handoffs|login|release|wait-release) source "$lib_dir/handoff.sh" ;;
     --help|-h|help) usage; exit 0 ;;
@@ -369,11 +377,6 @@ case $verb in
     doctor) shift; exec /usr/bin/python3 -IBS "$lib_dir/doctor.py" "$@" ;;
     scope|mcp|shell) exec /usr/bin/python3 -IBS "$lib_dir/launch.py" "$@" ;;
     prune) shift; exec python3 "$lib_dir/prune.py" "$@" ;;
-    _service-start|_service-stop|_service-stop-post|_reap)
-        # The systemd entry point already holds the release lock.
-        source "$lib_dir/session"
-        run_session "$@"
-        exit ;;
 esac
 shift
 check_args "$@"

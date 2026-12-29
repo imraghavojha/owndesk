@@ -705,6 +705,7 @@ ln -s /etc/hostname "$source_profile/Default/linked"
 touch "$source_profile/DevToolsActivePort" "$source_profile/BrowserMetrics-spare.pma" "$source_profile/Default/Cache/Cache_Data/x"
 seed() { # TOKEN
     bash -c 'set -euo pipefail
+        source "$fixture/lib/common.sh"
         source "$fixture/lib/session"
         select_desktop "$1"
         seed_chrome_profile "$(login_desktop_token)" || log "Could not copy sign-ins into $token. Chrome starts with an empty profile."' _ "$1"
