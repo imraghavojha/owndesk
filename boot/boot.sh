@@ -3,13 +3,22 @@
 set -euo pipefail
 umask 077
 export LC_ALL=C
-mkdir reports
-reports="$PWD/reports"
+reports="$PWD/reports${2:+/$2}"
+mkdir -p "$reports"
 repo=$PWD
 dir=$(mktemp -d "$RUNNER_TEMP/guests.XXXXXXXX")
 cd "$dir"
 image="ubuntu-$1-server-cloudimg-amd64.img"
 url="https://cloud-images.ubuntu.com/releases/$1/release"
+if [[ ${2:-} == minimal ]]; then
+    case "$1" in
+        24.04) series=noble ;;
+        26.04) series=resolute ;;
+        *) exit 2 ;;
+    esac
+    image="ubuntu-$1-minimal-cloudimg-amd64.img"
+    url="https://cloud-images.ubuntu.com/minimal/releases/$series/release"
+fi
 for f in SHA256SUMS SHA256SUMS.gpg "$image"; do
     curl -fsSL --max-time 240 --retry 3 -o "$f" "$url/$f"
 done
@@ -17,6 +26,7 @@ gpgv --keyring /usr/share/keyrings/ubuntu-cloudimage-keyring.gpg SHA256SUMS.gpg 
 sha256sum -c --ignore-missing SHA256SUMS
 {
     sha256sum "$image"
+    stat -c 'download_bytes %s' "$image"
     cd "$repo/boot"
     sha256sum owndesk.yaml
     qemu-system-x86_64 --version | head -1

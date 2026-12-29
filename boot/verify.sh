@@ -13,6 +13,15 @@ printf 'available_kib '; awk '/^MemAvailable:/ {print $2}' /proc/meminfo
 printf 'active_services '; systemctl list-units --type service --state running --no-legend | wc -l
 if [[ $1 == base ]]; then exit; fi
 for cmd in bash git curl jq gcc g++ make python3 python rg sqlite3 time tmux unzip; do command -v "$cmd"; done
+if [[ $1 == t3base ]]; then
+    for cmd in gh git-lfs fdfind btop bc file go ffmpeg dig; do command -v "$cmd"; done
+    gh --version
+    git lfs version
+    python3 -c 'from PIL import Image; assert Image.new("L",(2,2),42).tobytes()==bytes([42])*4'
+    printf 'package main\nimport "fmt"\nfunc main(){fmt.Println(6 * 7)}\n' > main.go
+    GOTOOLCHAIN=local GOPROXY=off go run main.go | grep -qx 42
+    echo extended_verified
+fi
 python -m venv venv
 venv/bin/python -c 'import sqlite3,sys; assert sys.prefix != sys.base_prefix; print(sqlite3.sqlite_version)'
 git -C source rev-parse HEAD | grep -x '51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf'
