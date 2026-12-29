@@ -7,6 +7,11 @@ on:
         options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse]
         default: server
         required: true
+      project:
+        description: Limit a diverse build run to one project
+        type: choice
+        options: [all, zlib, pugixml, fmt]
+        default: all
       verification:
         description: Test scheduling for dependency trials
         type: choice
@@ -560,7 +565,7 @@ jobs:
       fail-fast: false
       matrix:
         os: ['ubuntu-24.04', 'ubuntu-26.04']
-        project: ${{ (inputs.suite == 'stagger' || inputs.suite == 'diverse') && fromJSON('["zlib","fmt","pugixml"]') || inputs.suite == 'reuse' && fromJSON('["zlib","fmt"]') || fromJSON('["build"]') }}
+        project: ${{ inputs.suite == 'diverse' && inputs.project != 'all' && fromJSON(format('["{0}"]', inputs.project)) || (inputs.suite == 'stagger' || inputs.suite == 'diverse') && fromJSON('["zlib","fmt","pugixml"]') || inputs.suite == 'reuse' && fromJSON('["zlib","fmt"]') || fromJSON('["build"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 85
     steps:

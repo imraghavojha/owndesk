@@ -113,6 +113,9 @@ def batch(base,mode,warm=False):
             if cached:
                 options.update(CCACHE_BASEDIR=str(path),CMAKE_CXX_COMPILER_LAUNCHER=tool)
             config=["-DPUGIXML_BUILD_TESTS=ON"] if project=="pugixml" else []
+            # CMake 4 dropped compatibility with pre-3.5 policy settings.
+            if mixed and project=="pugixml" and i%2:
+                config.append("-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
             target="pugixml-check" if project=="pugixml" else "format-test"
             run(path,options,"cmake","-S",".","-B","build","-G","Ninja","-DCMAKE_BUILD_TYPE=Release",*config)
             build+=["cmake","--build","build",f"-j{nj}","--target",target]
