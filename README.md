@@ -36,3 +36,7 @@ Each cell below sums 270 calls and, where applicable, the time until the monitor
 | 26.04 | [t3code](52550270741/26.04/t3code.jsonl) | 26.338 | 20.138 | 8.090 | 45.759 / 20.244 / 7.526 |
 
 The T3 Code checkout took 6,074 inotify watches per monitor. The combined setting used 3.5–3.6 MiB proportional memory per monitor as measured with both monitors running. Concurrency multiplies the number of watches. The data compares Git settings on each runner. It does not measure the speed of T3 Code or T3 OS. These settings remain opt-in. A separate local experiment with the untracked-file cache alone produced stale status after a directory became empty. That configuration is excluded from the three tested settings.
+
+## Pre-build resources
+
+[Pre-build resource checks](capacity/README.md) include 148 paired comparisons and an integration test with sibling jobs under a shared CPU and memory budget. The raw files record elapsed time, CPU, output size and whether each limit was visible.
