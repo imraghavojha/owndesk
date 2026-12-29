@@ -97,6 +97,8 @@ The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded
 - **Git** supplied an isolated global config with `core.fsmonitor=true` and `core.untrackedCache=true` during the trials. This tests a configuration change, without proving which repositories the reporter monitored. The first trial lost throughput at 20 threads. The second was within the control range. Faster isolated Git scans do not imply faster agent turns.
 - **Decision** Leave both settings out of the defaults. These short trials warrant further investigation before changing the host.
 
+[Foreground Codex sessions](scheduling/foreground.md) share CPU quotas with two builders. Both foreground latency and whole-batch duration matter.
+
 [Background builds](scheduling/README.md) include a run with the original time windows and a second test with 800 verified edits and 192 clean builds. Lowering the background weight helped the slower turns and made median latency worse.
 
 ## Concurrent Codex threads

@@ -1,0 +1,11 @@
+bcda1e2c724ba770bcf114a021012871fadf41e5
+e2beecab4028a767a55c68f8eeecdc3fac4b303e
+d40d76f0d684dceb67251a382da00bfffab57d78
+codex-cli 0.180.0
+git version 2.56.1
+Python 3.12.3
+Linux 7.0.0-1020-azure x86_64 GNU/Linux
+4
+Model name:                              AMD EPYC 7763 64-Core Processor
+5a750d1a8cbf7911424c0d3515eadaba4a784d44
+655360

@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm]
         default: server
         required: true
       project:
@@ -124,7 +124,7 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
-    if: contains(fromJSON('["shared","groups","foreground","turns","services"]'), inputs.suite)
+    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
     strategy:
@@ -149,7 +149,7 @@ jobs:
           path: t3os
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'turns'
+        if: inputs.suite == 'turns' || inputs.suite == 'warm'
         with:
           repository: pingdotgg/t3code
           ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
@@ -193,16 +193,16 @@ jobs:
             lscpu | grep 'Model name:'
           } | tee reports/host.txt
           git -C candidate apply "$PWD/shared/replay.patch"
-          if [[ $SUITE == turns ]]; then
+          if [[ $SUITE == turns || $SUITE == warm ]]; then
             git -C sample update-index --test-untracked-cache
             git -C sample rev-parse HEAD | tee -a reports/host.txt
             cat /proc/sys/fs/inotify/max_user_watches >> reports/host.txt
             mkdir -p "$RUNNER_TEMP/homes"
             sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
               --working-directory="$PWD/candidate" --setenv="PATH=$PATH" --setenv="T3=$PWD/t3os" \
-              --setenv="HOME=$RUNNER_TEMP/homes" -p PrivateNetwork=yes -- \
-              python3 -B "$PWD/shared/turns.py" "$PWD/sample" </dev/null | tee reports/turns.jsonl
-            jq -se 'length==39 and (map(.verified)|add)==1674 and all(.[]; (.timings|length)==18)' reports/turns.jsonl
+              --setenv="HOME=$RUNNER_TEMP/homes" --setenv="STUDY=$SUITE" -p PrivateNetwork=yes -- \
+              python3 -B "$PWD/shared/turns.py" "$PWD/sample" </dev/null | tee reports/"$SUITE".jsonl
+            jq -se 'length==39 and (map(.verified)|add)==1674 and all(.[]; (.timings|length)==18)' reports/"$SUITE".jsonl
             exit
           fi
           if [[ $SUITE == services ]]; then

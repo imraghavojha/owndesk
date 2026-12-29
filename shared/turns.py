@@ -14,8 +14,27 @@ config=["-c","core.fsmonitor=false","-c","core.untrackedCache=false"]
 status=["status","--porcelain","--untracked-files=all"]
 readme=(sample/"README.md").read_text()
 project=json.loads((sample/"package.json").read_text())
-modes=["stock","cache","both"]
+warm=os.environ.get("STUDY")=="warm"
+modes=["stock","normal","all"] if warm else ["stock","cache","both"]
 clock=time.monotonic
+
+
+def probe(g,path):
+    # Check the default display of an untracked directory after removal of its last file.
+    leaf=path/"scratch"/"nested"/"empty"/"last.md"
+    leaf.parent.mkdir(parents=True)
+    leaf.write_text("content")
+    time.sleep(1.1)
+    assert g(path,"status","--porcelain")==g(path,"--no-optional-locks",*config,"status","--porcelain")
+    leaf.unlink()
+    cmd=["--no-optional-locks","-c","core.fsmonitor=false","status","--porcelain=v2",
+         "--branch","--no-ahead-behind","--ignore-submodules=dirty"]
+    expected=g(path,"-c","core.untrackedCache=false",*cmd)
+    assert "scratch" not in expected
+    observed=g(path,*cmd)
+    normal=g(path,"status","--porcelain")
+    assert "scratch" not in g(path,*status)
+    return dict(native_match=expected==observed,normal_match="scratch" not in normal)
 
 
 def run(folder,n,t,mode,repeats):
@@ -46,20 +65,24 @@ def run(folder,n,t,mode,repeats):
             stack.callback(worker.join)
             stack.callback(server.shutdown)
             cases.append((server,params))
+        initial_index=sum((p/".git/index").stat().st_size for p in paths)
         initial=trial.sample()[0]
         before=clock()
         for path in paths:
             if mode!="stock":
                 g(path,"config","core.untrackedCache","true")
+            if mode=="all":
+                g(path,"config","status.showUntrackedFiles","all")
             if mode=="both":
                 g(path,"config","core.fsmonitor","true")
                 g(path,"fsmonitor--daemon","start")
                 stack.callback(g,path,"fsmonitor--daemon","stop")
             if mode!="stock":
-                assert g(path,*status)==""
+                assert (g(path,"status","--porcelain") if warm else g(path,*status))==""
             if mode=="both":
                 g(path,"fsmonitor--daemon","status")
         prep=clock()-before
+        index_growth=sum((p/".git/index").stat().st_size for p in paths)-initial_index
         launch=[trial.replay.CODEX,"app-server","--listen","stdio://"]
         for feature in ("apps","plugins","browser_use","image_generation","mcp_connection_sharing"):
             launch.extend(["--disable",feature])
@@ -129,6 +152,8 @@ def run(folder,n,t,mode,repeats):
             if mode=="both":
                 g(path,"fsmonitor--daemon","status")
         print(json.dumps(dict(agents=n,mode=mode,trial=t,trace_status=len(traces) if t<0 else None,
+                     monitors_disabled=sum("core.fsmonitor=false" in args for args in traces) if t<0 else None,
+                     index_growth=index_growth,probe=probe(g,paths[0]) if warm and t<0 else None,
                      verified=n*repeats,ipc_errors=warnings,prep_s=round(prep,5),total_s=round(elapsed,5),cpu_s=round(total_cpu,5),
                      timings=timings)),flush=True)
 
