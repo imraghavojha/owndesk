@@ -183,9 +183,9 @@ def main():
     if args.require is not None:
         if admission_errors(rows):
             missed.append("admission")
-        for host in sorted(args.archive.glob("paired-*/host.jsonl")):
-            if not smaller_install(read(host)):
-                missed.append(f"install/{host.parent.name}")
+        for folder in sorted(p for p in args.archive.glob("paired-*") if p.is_dir()):
+            if not smaller_install(read(folder / "host.jsonl")):
+                missed.append(f"install/{folder.name}")
     for result in (*report(rows), *live_report(args.archive)):
         print(json.dumps(result, allow_nan=False))
         if args.require is None or result["width"] is None or result["task"] == "mix":
