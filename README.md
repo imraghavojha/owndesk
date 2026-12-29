@@ -40,6 +40,8 @@ In 52469074555 OwnDesk passed every primary job, all 168 other trials, all 16 co
 
 Starting with 52469074555, the adapter launches the registered `agent-desktop mcp` command. Earlier versions started OwnDesk's `mcp/server.py` directly. T3 OS uses its registered Python command throughout. For all 323 trial pairs with recorded discovery on both sides, the ratio of time to list the tools (`connect_ms`) was 0.702. The ratio through the first screen response (`screen_ms`, including connection) was 1.388. For each stage, match by seed, task, width and index whenever both sides reached it, even when a later action failed. Take the median of ratios on each host and then the median of the four hosts. Trial rows with failed enrollment skip the return visit and have no connection time.
 
+The [separate Tk and Chrome replay](replay/) compares first input immediately after readiness and after a one-second pause on one Ubuntu 26.04 guest. It is outside the hosted scores.
+
 ## Replay a run
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
