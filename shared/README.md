@@ -24,22 +24,74 @@ Values marked × are median ratios of T3 OS configuration time to candidate time
 
 | Task | Threads | T3 turns ms | Shell turns | Nonlogin turns | Work turns | Work with open | Work cold | Work CPU | Memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| coding | 1 | 1432.5 | 1.56× | 1.77× | 2.34× | 1.90× | 0.95× | 1.71× | 35.0 / 42.1 |
-| coding | 2 | 2653.9 | 1.77× | 1.92× | 2.53× | 2.05× | 2.09× | 2.01× | 39.7 / 54.3 |
-| coding | 4 | 3974.1 | 1.36× | 1.54× | 1.77× | 1.43× | 1.85× | 1.46× | 49.8 / 80.2 |
-| analysis | 1 | 1509.8 | 1.29× | 1.41× | 4.57× | 3.36× | 2.63× | 2.42× | 35.9 / 47.3 |
-| analysis | 2 | 2255.8 | 1.37× | 1.65× | 4.39× | 3.01× | 2.43× | 2.78× | 40.5 / 63.5 |
-| analysis | 4 | 4912.6 | 1.36× | 1.26× | 2.83× | 2.13× | 1.97× | 2.08× | 50.8 / 96.3 |
+| coding | 1 | 1432.5 | 1.565× | 1.767× | 2.338× | 1.902× | 0.954× | 1.710× | 35.0 / 42.1 |
+| coding | 2 | 2653.9 | 1.767× | 1.922× | 2.534× | 2.049× | 2.086× | 2.014× | 39.7 / 54.3 |
+| coding | 4 | 3974.1 | 1.358× | 1.542× | 1.774× | 1.432× | 1.851× | 1.459× | 49.8 / 80.2 |
+| analysis | 1 | 1509.8 | 1.286× | 1.406× | 4.574× | 3.358× | 2.626× | 2.416× | 35.9 / 47.3 |
+| analysis | 2 | 2255.8 | 1.372× | 1.649× | 4.391× | 3.008× | 2.431× | 2.776× | 40.5 / 63.5 |
+| analysis | 4 | 4912.6 | 1.357× | 1.256× | 2.832× | 2.130× | 1.973× | 2.079× | 50.8 / 96.3 |
 
 ### [Sandboxed](sandboxcold.jsonl)
 
 | Task | Threads | T3 turns ms | Shell turns | Nonlogin turns | Work turns | Work with open | Work cold | Work CPU | Memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| coding | 1 | 2138.8 | 1.39× | 1.47× | 3.23× | 2.45× | 3.29× | 1.99× | 35.2 / 61.5 |
-| coding | 2 | 3178.3 | 1.19× | 1.71× | 3.10× | 2.16× | 1.54× | 1.96× | 40.4 / 93.0 |
-| coding | 4 | 4172.3 | 1.01× | 1.08× | 1.83× | 1.34× | 1.55× | 1.29× | 50.0 / 155.9 |
-| analysis | 1 | 2213.5 | 1.36× | 1.38× | 5.38× | 3.37× | 2.82× | 2.44× | 36.1 / 61.7 |
-| analysis | 2 | 3043.3 | 1.25× | 1.33× | 4.38× | 2.53× | 1.98× | 2.21× | 41.1 / 91.8 |
-| analysis | 4 | 5957.8 | 1.24× | 1.06× | 6.59× | 4.02× | 3.50× | 3.76× | 51.6 / 153.3 |
+| coding | 1 | 2138.8 | 1.389× | 1.465× | 3.234× | 2.449× | 3.287× | 1.988× | 35.2 / 61.5 |
+| coding | 2 | 3178.3 | 1.188× | 1.708× | 3.096× | 2.162× | 1.537× | 1.960× | 40.4 / 93.0 |
+| coding | 4 | 4172.3 | 1.010× | 1.084× | 1.835× | 1.337× | 1.554× | 1.286× | 50.0 / 155.9 |
+| analysis | 1 | 2213.5 | 1.364× | 1.375× | 5.378× | 3.370× | 2.816× | 2.437× | 36.1 / 61.7 |
+| analysis | 2 | 3043.3 | 1.252× | 1.329× | 4.385× | 2.526× | 1.980× | 2.205× | 41.1 / 91.8 |
+| analysis | 4 | 5957.8 | 1.242× | 1.056× | 6.589× | 4.017× | 3.499× | 3.762× | 51.6 / 153.3 |
 
 The default shell saves most setup, with less consistent gains under sandboxed parallel load. The workspace server benefits repeated analysis and adds per-thread memory. Starting the server for a single short coding session can lose time. Keep it optional.
+
+## Hosted replication
+
+[Run 52560168432](https://github.com/imraghavojha/owndesk/actions/runs/52560168432) repeated the same 192 cohorts on each of two four-vCPU Ubuntu workers. All 10,752 calls passed. The counts, seeds, order and expected outputs were checked. The guest and these workers differ substantially in CPU, runtime and filesystem. These are within-worker speedups. The full-access Ubuntu 24.04 cold coding results are close to the 1.2× threshold and include misses at two and four threads. The CPU results also include misses. The workspace tool uses additional anonymous memory throughout.
+
+[Ubuntu 24.04 worker details](../52560168432/24.04/host.txt)
+
+### [24.04 full access](../52560168432/24.04/fullcold.jsonl)
+
+| Task | Threads | T3 turns ms | Shell turns | Nonlogin turns | Work turns | Work with open | Work cold | Work CPU | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| coding | 1 | 463.3 | 1.085× | 1.217× | 1.475× | 1.312× | 1.225× | 1.177× | 36.1 / 41.4 |
+| coding | 2 | 526.6 | 1.070× | 1.177× | 1.444× | 1.267× | 1.195× | 1.186× | 41.8 / 52.6 |
+| coding | 4 | 827.1 | 1.084× | 1.230× | 1.433× | 1.234× | 1.196× | 1.218× | 53.1 / 74.8 |
+| analysis | 1 | 659.5 | 1.060× | 1.141× | 3.500× | 2.828× | 2.122× | 1.922× | 36.5 / 46.9 |
+| analysis | 2 | 720.7 | 1.062× | 1.154× | 2.908× | 2.357× | 1.895× | 1.948× | 42.2 / 62.8 |
+| analysis | 4 | 1104.8 | 1.061× | 1.143× | 2.630× | 2.136× | 1.866× | 2.210× | 53.8 / 95.0 |
+
+### [24.04 sandboxed](../52560168432/24.04/sandboxcold.jsonl)
+
+| Task | Threads | T3 turns ms | Shell turns | Nonlogin turns | Work turns | Work with open | Work cold | Work CPU | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| coding | 1 | 840.8 | 1.037× | 1.090× | 2.572× | 1.854× | 1.635× | 1.473× | 35.9 / 60.6 |
+| coding | 2 | 964.8 | 1.046× | 1.117× | 2.529× | 1.805× | 1.626× | 1.528× | 41.6 / 91.0 |
+| coding | 4 | 1469.7 | 1.039× | 1.115× | 2.496× | 1.780× | 1.653× | 1.605× | 53.0 / 150.9 |
+| analysis | 1 | 959.8 | 1.025× | 1.083× | 4.945× | 3.040× | 2.365× | 2.074× | 36.9 / 61.1 |
+| analysis | 2 | 1064.1 | 1.041× | 1.097× | 4.168× | 2.638× | 2.178× | 2.129× | 42.5 / 91.7 |
+| analysis | 4 | 1600.6 | 1.035× | 1.105× | 3.831× | 2.458× | 2.175× | 2.402× | 54.1 / 151.1 |
+
+[Ubuntu 26.04 worker details](../52560168432/26.04/host.txt)
+
+### [26.04 full access](../52560168432/26.04/fullcold.jsonl)
+
+| Task | Threads | T3 turns ms | Shell turns | Nonlogin turns | Work turns | Work with open | Work cold | Work CPU | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| coding | 1 | 707.6 | 1.443× | 1.551× | 1.923× | 1.659× | 1.474× | 1.477× | 37.6 / 45.5 |
+| coding | 2 | 781.6 | 1.363× | 1.537× | 1.743× | 1.442× | 1.335× | 1.388× | 43.3 / 58.6 |
+| coding | 4 | 1346.8 | 1.388× | 1.523× | 1.908× | 1.542× | 1.444× | 1.499× | 53.5 / 83.9 |
+| analysis | 1 | 855.3 | 1.404× | 1.444× | 4.347× | 3.276× | 2.328× | 2.171× | 38.5 / 50.0 |
+| analysis | 2 | 970.3 | 1.260× | 1.368× | 3.378× | 2.535× | 2.007× | 2.108× | 43.8 / 67.0 |
+| analysis | 4 | 1459.1 | 1.387× | 1.463× | 3.217× | 2.392× | 2.063× | 2.434× | 55.0 / 101.7 |
+
+### [26.04 sandboxed](../52560168432/26.04/sandboxcold.jsonl)
+
+| Task | Threads | T3 turns ms | Shell turns | Nonlogin turns | Work turns | Work with open | Work cold | Work CPU | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| coding | 1 | 1042.9 | 1.147× | 1.230× | 2.982× | 2.098× | 1.793× | 1.700× | 37.8 / 64.4 |
+| coding | 2 | 1330.1 | 1.183× | 1.272× | 2.855× | 2.019× | 1.809× | 1.790× | 43.1 / 96.5 |
+| coding | 4 | 2104.4 | 1.232× | 1.333× | 2.990× | 1.982× | 1.829× | 1.812× | 53.8 / 160.3 |
+| analysis | 1 | 1066.8 | 1.146× | 1.194× | 5.720× | 3.183× | 2.446× | 2.202× | 38.5 / 63.7 |
+| analysis | 2 | 1369.5 | 1.165× | 1.284× | 4.650× | 2.763× | 2.277× | 2.289× | 43.4 / 95.4 |
+| analysis | 4 | 2165.3 | 1.227× | 1.291× | 4.874× | 2.539× | 2.230× | 2.415× | 54.5 / 157.3 |
