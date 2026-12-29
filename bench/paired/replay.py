@@ -77,9 +77,8 @@ class Driver:
     def __init__(self, own, key):
         self.own = own
         self.env = dict(os.environ, T3CODE_THREAD_ID=key)
-        self.key = key
         self.seq = 0
-        launch = [OWN/"mcp/.venv/bin/python", "-u", OWN/"mcp/server.py"] if own else ["python3", "-u", T3]
+        launch = [OWN/"bin/agent-desktop", "mcp"] if own else ["python3", "-u", T3]
         self.proc = subprocess.Popen(launch, env=self.env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self.selector = selectors.DefaultSelector()
         self.selector.register(self.proc.stdout, selectors.EVENT_READ)
@@ -105,7 +104,9 @@ class Driver:
         raise TimeoutError(method)
 
     def call(self, name, **args):
-        out = self.rpc("tools/call", dict(name=name, arguments=args, _meta={"threadId": self.key}))
+        # T3 OS 0.0.8 retains keyed desktops for 30 minutes after disconnect.
+        # These trials expect a fresh screen and wait for it to be reclaimed.
+        out = self.rpc("tools/call", dict(name=name, arguments=args))
         if out.get("isError"):
             raise RuntimeError(str(out['content'][0].get('text', 'error'))[:320])
         return out['content']
@@ -124,7 +125,7 @@ class Driver:
 
     def submit(self, value):
         if self.own:
-            self.py(f"paste_text({value!r}); pyautogui.press('enter')")
+            self.py(f"type_text({value!r}); key('enter')")
         else:
             self.call("type_text", text=value)
             self.call("key", keys="Return")

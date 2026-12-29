@@ -2,7 +2,9 @@
 
 These are scripted calls to each installed MCP server, one private desktop at a time. The metric is elapsed time from launching the MCP process to receiving three correct values. A valid screenshot is also required to pass. It is timed separately. Lower is better. Each row is an attempt, including failures. Different experiments use different loads and must be compared **within** a table.
 
-## Shipped stacks
+The [Ubuntu 26.04 replay with T3 OS 0.0.8](https://github.com/imraghavojha/owndesk/tree/fc7366b991716be31d6a1f4b3cf87f1d209945f6/replay) includes the original clipboard workflow, current keyboard helpers and a one-second delay control. The current driver launches OwnDesk through `agent-desktop mcp` and uses `type_text` and `key`. For fresh T3 OS trials it omits the thread key so disconnect releases the desktop.
+
+## Earlier shipped stacks
 
 Six alternating pairs per task in [repeated.jsonl](results/repeated.jsonl). Medians include successful attempts only. The last column only counts pairs in which both products succeeded.
 
@@ -59,13 +61,13 @@ In a separate OwnDesk smoke test, the Playwright import succeeded but `browser()
 * The [plain SSH pilot](results/pilot.jsonl) failed on OwnDesk twice because the caller could not join the desktop cgroup. T3OS succeeded twice. The [scoped pilot](results/scoped.jsonl) succeeded on both. Both pilots used 3200 MiB RAM and are excluded from the tables.
 * No claim about model reasoning, tokens, paid services, real logins, production reliability, concurrent agents, remote clicks or p95. Single-host tests with six pairs cannot resolve those questions.
 
-## Reproduce
+## Reproduce the earlier runs
 
 Use a **disposable VM account** with no real browser state, projects, or other sessions. The comparison temporarily changes user units and creates profiles. Discard the entire guest when finished.
 
 1. Prepare a systemd user manager with lingering, Python 3 and Tk, X11 tools, both desktops, Chrome, and the two versions above. Install OwnDesk under `~/.local/lib/owndesk/current` with its MCP environment, units and reaper. The original test transferred the installed runtime and virtual environment into the clean VM and rebased unit paths to the test account.
 2. From the pinned T3OS root, install the desktop tools `/usr/local/bin/{t3os-space,google-chrome}`, libraries in `/usr/local/lib/t3os`, matching assets, themes, fonts, XDG settings and systemd user units. Generate the Openbox config with the sed block from `t3os-desktop-setup`. Use a throwaway VNC password and a private VM network. Provide `Xvnc` via Xtigervnc and `magick` via ImageMagick 6 convert where needed. Start `t3os-spaced` and `t3os-panel`. Check that `t3os-space list` has no private sessions.
-3. Copy [replay.py](replay.py), [fixture.py](fixture.py), [matched.sh](matched.sh) and [summary.py](summary.py) to the account's home. Run the first comparison before applying the candidate. Then install the changed `lib/session` and `lib/common.sh` in this guest and run the remaining commands.
+3. Copy the [original replay.py](https://github.com/imraghavojha/owndesk/blob/9e349cef5a634f441536c880487ec23acfde1ede/bench/paired/replay.py), [fixture.py](fixture.py), [matched.sh](matched.sh) and [summary.py](summary.py) to the account's home. Run the first comparison before applying the candidate. Then install the changed `lib/session` and `lib/common.sh` in this guest and run the remaining commands.
 
 ```bash
 cd "$HOME"
