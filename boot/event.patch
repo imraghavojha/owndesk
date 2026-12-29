@@ -1,0 +1,22 @@
+--- a/bin/owndesk-job
++++ b/bin/owndesk-job
+@@ -35,9 +35,16 @@
+         [[ $# == 0 || ( $# == 2 && $1 == --wait && $2 =~ ^[0-9]+$ ) ]] || { usage >&2; exit 2; }
+         end=$((SECONDS + 10#${2:-0}))
+         while :; do
+-            state=$(systemctl --user show -p LoadState,SubState,Result,ExecMainStatus "$unit")
+-            [[ $state == *SubState=running* && $SECONDS -lt $end ]] || break
+-            sleep 1
++            state=$(systemctl --user show -p LoadState,SubState,Result,ExecMainStatus,MainPID "$unit")
++            remaining=$((end - SECONDS))
++            [[ $state == *SubState=running* && $remaining -gt 0 ]] || break
++            # Wake on process exit. Only systemd knows the result.
++            if [[ $state =~ MainPID=([1-9][0-9]*) ]]; then
++                python3 -ISc 'import os, select, sys
++select.select([os.pidfd_open(int(sys.argv[1]))], [], [], int(sys.argv[2]))' \
++                    "${BASH_REMATCH[1]}" "$remaining" 2>/dev/null && continue
++            fi
++            sleep .1
+         done
+         echo "$state"
+         [[ $state != *SubState=running* ]] || exit 124

@@ -54,7 +54,7 @@ for profile in base own t3base; do
     case ${EXPERIMENT:-} in
         limits) [[ $profile != t3base ]] || continue ;;
         clients|coverage|provision) [[ $profile != base ]] || continue ;;
-        logout|ready|memory|named|discovery|confirm) [[ $profile == own ]] || continue ;;
+        logout|ready|memory|named|discovery|confirm|waiting) [[ $profile == own ]] || continue ;;
     esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
@@ -126,6 +126,15 @@ for profile in base own t3base; do
             tar -C "$repo" -cf - code boot/watches.py | "${remote[@]}" 'tar -xf -'
             "${remote[@]}" "systemd-run --user --same-dir --wait --collect --quiet --pipe -- python3 -B boot/watches.py $profile" \
                 </dev/null | tee "$reports/$profile-watches.jsonl"
+        fi
+        if [[ ${EXPERIMENT:-} == waiting ]]; then
+            tar -C "$repo" -cf - waiting | "${remote[@]}" 'tar -xf -'
+            "${remote[@]}" 'systemctl --version | head -1; python3 --version; uname -sr; tail --version | head -1' >> "$reports/host.txt"
+            for mode in event tail; do
+                "${remote[@]}" "waiting/$mode/tests/owndesk-job.sh"
+            done
+            "${remote[@]}" 'python3 -B waiting/waiting.py waiting 40' | tee "$reports/waiting.jsonl"
+            test "$(wc -l < "$reports/waiting.jsonl")" -eq 120
         fi
         if [[ ${EXPERIMENT:-} == memory ]]; then
             tar -C "$repo" -cf - fmt boot/memory.py | "${remote[@]}" 'tar -xf - && mv boot/memory.py .'
