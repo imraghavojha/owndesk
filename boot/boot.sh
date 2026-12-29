@@ -53,7 +53,7 @@ trap stop_guest EXIT
 for profile in base own t3base; do
     case ${EXPERIMENT:-} in
         clients|coverage) [[ $profile != base ]] || continue ;;
-        logout|ready|memory|named) [[ $profile == own ]] || continue ;;
+        logout|ready|memory|named|discovery) [[ $profile == own ]] || continue ;;
     esac
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
@@ -132,10 +132,14 @@ for profile in base own t3base; do
                 "${remote[@]}" "bash -s -- check $mode" < "$repo/boot/$script.sh"
             done
         fi
-        if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready ]]; then
+        if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == discovery ]]; then
             tar -C "$repo" -cf - runner | "${remote[@]}" 'tar -xf -'
             "${remote[@]}" "bash -s -- $profile $EXPERIMENT" < "$repo/boot/client.sh"
-            "${remote[@]}" 'cat sessions.jsonl' > "$reports/$profile.jsonl"
+            if [[ $EXPERIMENT == discovery ]]; then
+                "${remote[@]}" 'cat guidance.jsonl' > "$reports/guidance.jsonl"
+            else
+                "${remote[@]}" 'cat sessions.jsonl' > "$reports/$profile.jsonl"
+            fi
         fi
         "${remote[@]}" 'sync'
     } 2>&1 | tee "$reports/$profile.txt"

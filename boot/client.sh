@@ -24,7 +24,7 @@ if probe; then
     echo "stock_sandbox pass"
 else
     echo "stock_sandbox failed"
-    [[ ${2:-} != ready ]] || exit 1
+    [[ ${2:-} != ready && ${2:-} != discovery ]] || exit 1
     test ! -e ../outside
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends bubblewrap
     if probe; then
@@ -51,6 +51,10 @@ if ! command -v zstd; then
     sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends zstd
 fi
 cd "$HOME"
+if [[ ${2:-} == discovery ]]; then
+    bash runner/guidance.sh
+    exit
+fi
 systemd-run --user --scope --quiet --collect -- python3 -B runner/client.py "$1" > sessions.jsonl
 jq -es 'length==48 and ([.[].verified]|add)==1344' sessions.jsonl
 echo client_verified
