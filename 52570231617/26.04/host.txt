@@ -1,0 +1,14 @@
+5a750d1a8cbf7911424c0d3515eadaba4a784d44
+Linux 7.0.0-1024-azure x86_64 GNU/Linux
+git version 2.56.1
+Python 3.14.4
+Model name:                              Intel(R) Xeon(R) 6973P-C
+4
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       145G   60G   86G  41% /
+mkfs.xfs version 6.18.0
+btrfs-progs v6.17.1
+-EXPERIMENTAL -INJECT -STATIC +LZO +ZSTD +UDEV +FSVERITY +ZONED CRYPTO=builtin
+xfs rw,noatime,inode64,logbufs=8,logbsize=32k,noquota
+btrfs rw,noatime,ssd,discard=async,space_cache=v2,user_subvol_rm_allowed,subvolid=5,subvol=/
+ext4 rw,noatime

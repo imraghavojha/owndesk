@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers]
         default: server
         required: true
       verification:
@@ -406,5 +406,66 @@ jobs:
         if: always()
         with:
           name: guests-${{ matrix.series }}
+          path: reports/
+          retention-days: 14
+
+  compilers:
+    if: inputs.suite == 'compilers'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['ubuntu-24.04', 'ubuntu-26.04']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: madler/zlib
+          ref: 09155eaa2f9270dc4ed1fa13e2b4b2613e6e4851
+          path: zlib-old
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          path: zlib-new
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: fmtlib/fmt
+          ref: 123913715afeb8a437e6388b4473fcc4753e1c9a
+          path: fmt-old
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: fmtlib/fmt
+          ref: 40626af88bd7df9a5fb80be7b25ac85b122d6c21
+          path: fmt-new
+          persist-credentials: false
+      - name: Compare clean, repeated and changed builds in fresh directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential cmake ninja-build ccache
+          mkdir reports
+          {
+            uname -srmo
+            lscpu | grep 'Model name:'
+            nproc
+            for cmd in gcc g++ ccache cmake ninja python3; do /usr/bin/"$cmd" --version | head -1; done
+            for tree in fmt-old fmt-new zlib-old zlib-new; do git -C "$tree" rev-parse HEAD; done
+          } | tee reports/host.txt
+          sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+            --working-directory="$PWD" -p PrivateNetwork=yes -- /usr/bin/python3 -B dependencies/build.py | tee reports/build.jsonl
+          jq -es 'length == 36 and all(.passed > 0)' reports/build.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: build-${{ matrix.os }}
           path: reports/
           retention-days: 14
