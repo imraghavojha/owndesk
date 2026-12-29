@@ -74,4 +74,20 @@ with ThreadPoolExecutor(1) as worker:
     output = observe(worker, 0, [*args[:9], "40", "Save As"])
     assert "of 640 characters]" in output and "of 164 characters]" in output, output
     assert "漢" * 513 not in output and "n" * 161 not in output
-    print("PASS busy GTK dialog lookup, also under a different X11 title, with document text")
+
+    # Keep selectable menus readable when they are opened.
+    bar, item, submenu = Gtk.MenuBar(), Gtk.MenuItem(label="File"), Gtk.Menu()
+    submenu.append(Gtk.MenuItem(label="Reopen"))
+    item.set_submenu(submenu)
+    bar.append(item)
+    dialog.get_content_area().add(bar)
+    dialog.show_all()
+    full = [*args[:9], "40", "Save As"]
+    output = observe(worker, 0, full)
+    assert 'menu "File"' in output and 'Reopen' not in output, output
+    x, y, w, h = item.get_accessible().get_extents(Atk.CoordType.SCREEN)
+    subprocess.run(["xdotool", "mousemove", str(x + w // 2), str(y + h // 2), "click", "1"], check=True)
+    output = observe(worker, 0, full)
+    assert 'menu item "Reopen"' in output, output
+    submenu.popdown()
+    print("PASS busy GTK dialog lookup, document text and visible menu items")

@@ -10,10 +10,11 @@ import dbus
 # Wire values from AtspiCoordType and AtspiStateType (atspi-constants.h).
 # GetState returns 32-bit words, least significant word first.
 SCREEN, WINDOW = 0, 1
-ACTIVE, EDITABLE, FOCUSED, SENSITIVE, SHOWING = 1, 7, 12, 24, 25
+ACTIVE, EDITABLE, EXPANDED, FOCUSED = 1, 7, 10, 12
+SELECTABLE, SELECTED, SENSITIVE, SHOWING = 22, 23, 24, 25
 DETAIL_STATES = {
     ACTIVE: "active", FOCUSED: "focused", EDITABLE: "editable", 4: "checked",
-    23: "selected", 10: "expanded", 5: "collapsed", 16: "modal",
+    SELECTED: "selected", EXPANDED: "expanded", 5: "collapsed", 16: "modal",
 }
 
 DBUS = "org.freedesktop.DBus"
@@ -181,6 +182,10 @@ def tree(root, relative, origin, screen, max_lines):
                 rows.append(("  " * depth + line, point, window_origin))
                 depth += 1
                 ancestor_name = name
+            # A closed menu can have hundreds of invisible descendants.
+            if (role == "menu" and has(state, SELECTABLE)
+                    and not (has(state, SELECTED) or has(state, EXPANDED))):
+                continue
             if len(rows) < max_lines:
                 # Sample large collections so nearby controls stay in the output.
                 limit = COLLECTION_LIMITS.get(role, 48)
