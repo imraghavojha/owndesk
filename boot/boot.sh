@@ -52,6 +52,7 @@ stop_guest() {
 trap stop_guest EXIT
 for profile in base own t3base; do
     case ${EXPERIMENT:-} in
+        limits) [[ $profile != t3base ]] || continue ;;
         clients|coverage|provision) [[ $profile != base ]] || continue ;;
         logout|ready|memory|named|discovery) [[ $profile == own ]] || continue ;;
     esac
@@ -72,6 +73,9 @@ for profile in base own t3base; do
             } > user-data
             ;;
     esac
+    if [[ ${EXPERIMENT:-} == limits && $profile == base ]]; then
+        cp "$repo/boot/control.yaml" user-data
+    fi
     printf 'ssh_authorized_keys:\n  - %s\n' "$(cat client.pub)" >> user-data
     printf 'instance-id: %s\nlocal-hostname: code-test\n' "$profile" > meta-data
     genisoimage -quiet -output "$profile.iso" -volid cidata -joliet -rock user-data meta-data
@@ -116,6 +120,13 @@ for profile in base own t3base; do
             "${remote[@]}" 'command -v dig && dpkg-query -S /usr/bin/dig'
         fi
         "${remote[@]}" "bash -s -- $profile" < "$repo/boot/verify.sh"
+        if [[ ${EXPERIMENT:-} == limits ]]; then
+            "${remote[@]}" "python3 - $profile" < "$repo/boot/inventory.py" | tee "$reports/$profile-state.jsonl"
+            "${remote[@]}" 'sudo DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends inotify-tools'
+            tar -C "$repo" -cf - code boot/watches.py | "${remote[@]}" 'tar -xf -'
+            "${remote[@]}" "systemd-run --user --same-dir --wait --collect --quiet --pipe -- python3 -B boot/watches.py $profile" \
+                </dev/null | tee "$reports/$profile-watches.jsonl"
+        fi
         if [[ ${EXPERIMENT:-} == memory ]]; then
             tar -C "$repo" -cf - fmt boot/memory.py | "${remote[@]}" 'tar -xf - && mv boot/memory.py .'
             rc=0

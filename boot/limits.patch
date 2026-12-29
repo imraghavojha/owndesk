@@ -1,0 +1,32 @@
+diff --git a/tools/cloud-init.sh b/tools/cloud-init.sh
+index 9f5f4ee..8d5b810 100755
+--- a/tools/cloud-init.sh
++++ b/tools/cloud-init.sh
+@@ -9,6 +9,7 @@ package_update: true
+ runcmd:
+   - |
+     set -eu
++    sysctl -p /etc/sysctl.d/90-owndesk.conf
+     export DEBIAN_FRONTEND=noninteractive
+     apt-get install -y --no-install-recommends \
+       bubblewrap build-essential curl file git jq python-is-python3 \
+@@ -21,6 +22,19 @@ runcmd:
+         apparmor_parser -r "$profile"
+     fi
+ write_files:
++  - path: /etc/sysctl.d/90-owndesk.conf
++    content: |
++      fs.inotify.max_user_watches = 524288
++      fs.inotify.max_user_instances = 1024
++      vm.max_map_count = 1048576
++  - path: /etc/security/limits.d/90-owndesk.conf
++    content: |
++      * soft nofile 65536
++      * hard nofile 1048576
++  - path: /etc/systemd/user.conf.d/90-owndesk.conf
++    content: |
++      [Manager]
++      DefaultLimitNOFILE=65536:1048576
+ YAML
+ 
+ write_file() {
