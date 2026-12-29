@@ -21,7 +21,13 @@ else
 fi
 [[ -e finished && $out == *'FAIL 1 (exit 1,'* && $out == *'FAIL 2 (exit 7,'* ]]
 [[ $out == *diagnostic* && $out == *'PASS 3'* && $out != *successful-output* ]]
-(( ${#out} < 4300 ))
+(( ${#out} < 4500 ))
+# Only failed checks with truncated previews leave a file.
+log=$(sed -n 's/^Full log //p' <<<"$out")
+[[ $log == "$TMPDIR/"*/2 && $(stat -c %a "${log%/*}") == 700 ]]
+cmp "$log" <(printf "%08000d" 0; echo diagnostic)
+rm "$log"
+rmdir "${log%/*}"
 
 # A killed process must not hide a different failure or a successful check.
 if out=$("$check" -j 3 'exit 1' 'kill -TERM $$' 'kill -KILL $$' 'echo ready' 2>/dev/null); then
