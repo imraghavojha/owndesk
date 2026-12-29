@@ -1,0 +1,28 @@
+os ubuntu 26.04
+7.3.0-27-generic
+root_used_bytes 5864771584
+packages 1188
+installed_kib 5116902
+active_services 24
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+PASS 1
+PASS 2
+		*** zlib test OK ***
+		*** zlib shared test OK ***
+		*** zlib 64-bit test OK ***
+verified
+SubState=exited
+Result=success
+ExecMainStatus=0
+ExecMainStatus=0
+verified linger-build
+SubState=failed
+Result=exit-code
+ExecMainStatus=7
+ExecMainStatus=7
+failure linger-fail
+jobs_verified linger
+cleaned linger

@@ -10,6 +10,17 @@ The reference is the [v0.0.8 release](https://github.com/pingdotgg/t3os/releases
 - After the upstream pass we [unpacked three OwnDesk tools](overlay.sh) in the test user's home and added them to PATH for the test commands. The [results](../52596191116/26.04/own.txt) include real Git, ripgrep, SQLite, Python virtual environments, scoped CPU limits and three zlib tests. Across separate SSH sessions, one named job finished and one deliberately returned 7. The status checks distinguished them, verified the logs and confirmed removal.
 - [Before adding the tools](../52596191116/26.04/installed.jsonl), the guest had 1,188 installed packages and 60 detected commands. Linux was 7.3.0-27-generic. We measured 5.865 GB used on root, 4.946 GB on home and 1.239 GB on the T3 data volume. The 12.050 GB sum includes filesystem metadata. It excludes swap and counts each device once. [At boot](../52596191116/26.04/booted.jsonl) and [after the checks](../52596191116/26.04/final.jsonl) are additional snapshots. The latter includes test files. This is an integration test, not evidence of a smaller installation or faster responses.
 
+## OwnDesk in the installer
+
+[Run 52599454841](https://github.com/imraghavojha/owndesk/actions/runs/52599454841) built a second ISO with [the installer overlay](https://github.com/imraghavojha/owndesk/blob/6ea1e7e18d40a7f161b412e570e4f73c1c9144fd/tools/t3os.sh). The script pins the published release archive, verifies its digest and adds just three executables, their license and a shell guide. This test ran with disposable keys and the upstream installation ping off. It passed the upstream assertions and recorded the build as modified.
+
+| Fresh installation after upstream tests | Installed packages | Commands found | Used GB, excluding swap |
+| --- | ---: | ---: | ---: |
+| [T3 OS 0.0.8](../52596191116/26.04/installed.jsonl) | 1,188 | 60 | 12.0498 |
+| [With OwnDesk](../52599454841/26.04/installed.jsonl) | 1,188 | 63 | 12.0496 |
+
+The difference is within normal filesystem variation. Both used 7.3.0-27-generic. Every previously found command was still present. The only extra matches were `agent-capacity`, `agent-check` and `owndesk-job`. The [test](integrated.sh) compared each installed executable to the checkout by SHA-256 without copying them after boot. It checked the modified history entry, the exact Codex configuration text and disabled shell snapshots, the Claude guidance and then [build, failure and logout behavior](../52599454841/26.04/own.txt). Three [first requests](../52599454841/26.04/guidance.jsonl) from the installed Codex CLI to a loopback model each contained one copy of the T3 advice, OwnDesk guide and the project note. This covered default settings, a custom Codex home and ignoring user configuration. We did not sign in to either agent or run the Claude model.
+
 ## File watching in parallel worktrees
 
 [Run 52597015963](https://github.com/imraghavojha/owndesk/actions/runs/52597015963) compared two fresh guests per Ubuntu release. Both used the same [lightweight package choices](compact.patch). The [second profile](limits.patch) borrowed the watch limits and the login and user service file limits from T3 OS. The [test](watches.py) launched recursive `inotifywait` processes in 12 separate full Git worktrees of [T3 Code](https://github.com/pingdotgg/t3code/tree/5a750d1a8cbf7911424c0d3515eadaba4a784d44). Each needed 6,026 directory watches. Each registered listener had to receive a distinct source-file change. Git confirmed the added path and a clean checkout after removal.
