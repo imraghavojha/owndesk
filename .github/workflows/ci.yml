@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared]
+        options: [server, node, monitor, shared, checkouts]
         default: server
         required: true
 permissions:
@@ -144,5 +144,55 @@ jobs:
         if: always()
         with:
           name: shared-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
+  checkouts:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'checkouts'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: owndesk
+          ref: e2beecab4028a767a55c68f8eeecdc3fac4b303e
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: django/django
+          ref: ee36e101e8f8c0acde4bb148b738ab7034e902a0
+          path: django
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3code
+          ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44
+          path: t3code
+          persist-credentials: false
+      - run: |
+          mkdir reports
+          {
+            for tree in owndesk django t3code; do git -C "$tree" rev-parse HEAD; done
+            python3 --version
+            uname -srmo
+            nproc
+            lscpu | grep 'Model name:'
+          } | tee reports/host.txt
+          for repo in owndesk django t3code; do
+            echo "Measuring $repo"
+            python3 -B checkout/checkout.py "$repo" > "reports/$repo.jsonl"
+            jq -se 'length == 55 and all(.[1:][]; .verified == true)' "reports/$repo.jsonl"
+          done
+        shell: bash
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: checkouts-${{ matrix.os }}
           path: reports/
           retention-days: 14
