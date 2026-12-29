@@ -47,6 +47,8 @@ The [separate Tk and Chrome replay](replay/) compares first input immediately af
 
 The [clean installation comparison](footprint/) records the package plan with and without XFCE and shows why the size ranking depends on which tools and fonts are shared.
 
+The [agent comparison](model/) pairs GPT-6.3 Astra at high effort with each MCP server for 18 attempts on the three web tasks. Its timings include model and network delays and use separate scores.
+
 ## Replay a run
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
