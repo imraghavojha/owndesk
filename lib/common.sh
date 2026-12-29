@@ -139,15 +139,17 @@ stop_desktop() {
         # still requires the original InvocationID comparison below.
         if [[ -S $pool_socket ]] && properties=$("$pool_client" --pool "$pool_socket" state "$token"); then
             case $'\n'$properties$'\n' in
-                *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;;
+                *$'\nActiveState=inactive\n'*) return 0 ;;
             esac
         fi
         properties=$(userctl show -p ActiveState -p Job -p InvocationID "$unit")
         case $'\n'$properties$'\n' in
-            *$'\nActiveState=inactive\n'*|*$'\nActiveState=failed\n'*) return 0 ;;
+            *$'\nActiveState=inactive\n'*) return 0 ;;
             *$'\nInvocationID='"$invocation"$'\n'*) ;;
             *) return 0 ;; # Another caller has already started a new desktop.
         esac
+        [[ $'\n'$properties$'\n' != *$'\nActiveState=failed\n'* ]] ||
+            die "Desktop cleanup failed. See journalctl --user -u $unit."
         [[ $'\n'$properties$'\n' != *$'\nJob=\n'* ]] || die "Could not stop $unit."
     done
 }

@@ -1,6 +1,7 @@
 """Exercise reclamation with actual sockets under an isolated temporary directory."""
 
 from importlib.util import module_from_spec, spec_from_file_location
+import errno
 import os
 import re
 from pathlib import Path
@@ -90,7 +91,32 @@ def check_membership(process):
     assert belongs(marker + b"DISPLAY=:20\0") is None
 
 
+def check_pid_races(root):
+    process = root / "123456789"
+    process.mkdir()
+    (process / "comm").write_text("example")
+    with patch.object(cleanup, "Path", return_value=root), patch.object(cleanup, "desktop_membership") as member, \
+            patch.object(cleanup.os, "pidfd_open") as pin, patch.object(cleanup.signal, "pidfd_send_signal") as send:
+        def scan():
+            return cleanup.scan(b"token", None, b"runtime", None, False, set(), set())
+
+        member.return_value = None
+        assert not scan()
+        pin.assert_not_called()
+        member.return_value = True
+        pin.side_effect = OSError(errno.EINVAL, "invalid PID")
+        assert scan(), "the next scan must recheck a transient failure"
+        pin.side_effect = lambda pid: os.open(os.devnull, os.O_RDONLY)
+        member.side_effect = [True, None]
+        assert scan()
+        send.assert_not_called()
+        member.side_effect = [True, True]
+        assert scan()
+        send.assert_called_once()
+
+
 with TemporaryDirectory() as folder:
+    check_pid_races(Path(folder))
     check_membership(Path(folder))
     exercise(Path(folder))
 

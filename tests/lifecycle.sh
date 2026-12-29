@@ -59,7 +59,9 @@ userctl() {
                 echo "$status"
             fi ;;
         stop)
-            if [[ -e $fixture/slow-stop ]]; then
+            if [[ -e $fixture/fail-stop ]]; then
+                echo failed > "$file"
+            elif [[ -e $fixture/slow-stop ]]; then
                 echo deactivating > "$file"
                 if [[ $2 != --no-block ]]; then
                     while [[ -e $file ]]; do sleep 0.1; done
@@ -173,6 +175,13 @@ unit=$fixture/units/agent-desktop@$healthy.service
 echo healthy > "$fixture/state/$healthy/thread-id"
 echo active > "$unit"
 touch "$lease"
+touch "$fixture/fail-stop"
+status=0
+failure=$(AGENT_DESKTOP_ID=healthy "$cli" stop 2>&1) || status=$?
+[[ $status == 1 && $failure == *'cleanup failed'* && $failure != *'Stopped '* ]]
+rm "$fixture/fail-stop"
+echo active > "$unit"
+echo 'PASS a failed stop is reported to the caller'
 # The live desktop, not an attaching shell, chooses the desktop environment.
 settings=$(OWNDESK_SESSION=openbox AGENT_DESKTOP_ID=healthy "$cli" env)
 [[ $settings == *'XDG_CURRENT_DESKTOP=XFCE '* && $settings == *'DESKTOP_SESSION=xfce '* ]]

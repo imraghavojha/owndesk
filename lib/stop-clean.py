@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import suppress
+import errno
 import fcntl
 import os
 from pathlib import Path
@@ -59,32 +60,37 @@ def scan(token, cgroup, runtime, display, check, signaled, reported, peer=None):
             continue
         pid = int(process.name)
         try:
-            pidfd = os.pidfd_open(pid)
-        except ProcessLookupError:
-            continue
-        try:
             owned = desktop_membership(process, token, cgroup, runtime, display)
             if owned is None:
                 continue
             comm = (process / "comm").read_text(errors="replace").strip()
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             continue
-        else:
-            if not owned:
-                if pid not in reported:
-                    print(f"Leaving ambiguous desktop process {pid} ({comm}) running", file=sys.stderr)
-                    reported.add(pid)
-                continue
-            remaining.append(f"{pid} ({comm})")
-            if not check and pid not in signaled:
+        if not owned:
+            if pid not in reported:
+                print(f"Leaving ambiguous desktop process {pid} ({comm}) running", file=sys.stderr)
+                reported.add(pid)
+            continue
+        remaining.append(f"{pid} ({comm})")
+        if check or pid in signaled:
+            continue
+        # Only open a handle for a process we may signal. Recheck ownership
+        # with the PID pinned, in case it was recycled since the first read.
+        try:
+            pidfd = os.pidfd_open(pid)
+        except OSError as error:
+            if error.errno in (errno.ESRCH, errno.EINVAL):
+                continue  # Invalidated PID. The next sweep must still prove it gone.
+            raise
+        try:
+            if desktop_membership(process, token, cgroup, runtime, display) is True:
                 print(f"Killing remaining desktop process {pid} ({comm})", file=sys.stderr)
-                try:
-                    signal.pidfd_send_signal(pidfd, signal.SIGKILL)
-                except ProcessLookupError:
-                    continue
-                except PermissionError as exc:
-                    print(exc, file=sys.stderr)
+                signal.pidfd_send_signal(pidfd, signal.SIGKILL)
                 signaled.add(pid)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        except PermissionError as exc:
+            print(exc, file=sys.stderr)
         finally:
             os.close(pidfd)
     return remaining
