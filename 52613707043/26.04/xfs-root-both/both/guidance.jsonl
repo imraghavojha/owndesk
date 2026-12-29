@@ -1,0 +1,3 @@
+{"client": "normal", "setup": "stock", "ms": 893.77, "bytes": 46858, "project": 1, "guide": 1, "existing": 0, "override": 0, "reference": 1}
+{"client": "custom", "setup": "stock", "ms": 648.53, "bytes": 46859, "project": 1, "guide": 1, "existing": 0, "override": 0, "reference": 1}
+{"client": "ignored", "setup": "stock", "ms": 661.44, "bytes": 46858, "project": 1, "guide": 1, "existing": 0, "override": 0, "reference": 1}
