@@ -43,7 +43,7 @@ python3 -m venv --without-pip .venv
 
 # Playwright's source distribution omits the 150 MB bundled Node.
 # Use only the system binary, independent of shell version managers.
-install_deps=(python3 -m pip --python .venv/bin/python install -r requirements.txt)
+install_deps=(python3 -m pip --python .venv/bin/python install --no-compile -r requirements.txt)
 node=$(PATH=/usr/local/bin:/usr/bin command -v node || :)
 if [[ $node && $("$node" -p 'parseInt(process.versions.node) >= 22') == true ]]; then
     "${install_deps[@]}" --no-binary=playwright
@@ -53,6 +53,9 @@ else
     # The Linux wheel includes debugging symbols in its private Node.
     strip --strip-unneeded .venv/lib/python*/site-packages/playwright/driver/node
 fi
+
+# Cache display-dependent imports too, but skip package tests and Playwright's async API.
+.venv/bin/python -m compileall -q -x '/(tests|async_api)/' .venv/lib
 
 # These wheels also ship debug symbols. Only strip the release's own files.
 strip --strip-unneeded .venv/lib/python*/site-packages/{PIL,greenlet}/*.so
