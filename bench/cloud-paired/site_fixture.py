@@ -1,7 +1,7 @@
 """A loopback-only order desk. The browser must send real form POSTs.
 
-Observations are one-way, from the foreground page to the grader. Readiness
-means focused field and visible page. No browser driver lives in this server.
+Observations are one-way, from the foreground page to the grader. The paint
+round also requires visible content before a focused page reports readiness.
 """
 import hashlib
 from http.cookies import SimpleCookie
@@ -10,6 +10,8 @@ import json
 import random
 import threading
 from urllib.parse import parse_qs
+
+from schedule import PLAN
 
 
 def digest(data):
@@ -127,11 +129,13 @@ class Ticket:
         <h1>Dispatch • {stage}</h1>{controls[stage]}
         <script>
         const box=document.querySelector('#target'), stage="{stage}";
+        const waitForPaint={json.dumps(PLAN.get("wait_for_paint", False))};
         let sent=false;
         function signal(path, data) {{
           navigator.sendBeacon(path, JSON.stringify({{stage, ...data}}));
         }}
         function ready() {{
+          if (waitForPaint && !performance.getEntriesByName("first-contentful-paint","paint").length) return;
           if (!sent && document.hasFocus() && !document.hidden && (!box || document.activeElement===box)) {{
             sent=true;
             signal("ready", {{}});
@@ -145,6 +149,7 @@ class Ticket:
         addEventListener("focus", ready, true);
         addEventListener("visibilitychange", ready);
         addEventListener("load", ready);
+        if (waitForPaint) new PerformanceObserver(ready).observe({{type:"paint", buffered:true}});
         requestAnimationFrame(ready);
         </script>"""
 

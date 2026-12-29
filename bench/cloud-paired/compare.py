@@ -148,6 +148,7 @@ def load(root):
             assert release == (host[0]["harness"] if arm == "box" else t3)
             rows = read(folder / (arm + ".jsonl"))
             assert rows[0]["event"] == "begin" and rows[-1]["event"] == "end"
+            assert rows[0].get("wait_for_paint", False) == plan.get("wait_for_paint", False)
             assert all(r["seed"] == seed and r["arm"] == arm for r in rows)
             limits = rows[0]["limits"]
             assert limits["cpu.max"] == "200000 100000" and int(limits["memory.max"]) == 6 << 30

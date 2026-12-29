@@ -4,6 +4,8 @@ The lab compares two desktop components on the same disposable Ubuntu runner. It
 
 The plan selects Ubuntu 24.04 (the default) or 26.04 with the `ubuntu` field. Each host records the installed version. Score the two versions separately.
 
+The default stress test sends web input as soon as the page is visible and its target has focus. Chrome can report focus before drawing anything. Set `"wait_for_paint":true` for a separate run that also waits for the page's first contentful paint on both desktops. The clock keeps running during this wait. Both modes require the same trusted input and exact results, with no retries. Keep the two sets of scores separate.
+
 ## How to read the comparison
 
 The client starts the registered command on each system. `connect_ms` includes process startup, initialization and tool discovery. It excludes the first desktop action. OwnDesk runs through `agent-desktop mcp`. Earlier campaigns through `44946b0` invoked `mcp/server.py` directly, skipping the CLI and its session selection.

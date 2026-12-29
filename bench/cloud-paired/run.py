@@ -66,7 +66,8 @@ class Lab:
         self.mutex = threading.Lock()
         self.file = (HOME / "results.jsonl").open("x")
         self.site = Site()
-        self.emit("begin", limits=limits(arm), suite=PLAN["suite"], empty=snapshot())
+        self.emit("begin", limits=limits(arm), suite=PLAN["suite"], empty=snapshot(),
+                  wait_for_paint=PLAN.get("wait_for_paint", False))
 
     def emit(self, event, **values):
         record = dict(event=event, arm=self.arm, seed=self.seed, **values)
