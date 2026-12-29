@@ -4,6 +4,17 @@
 
 Keep worktrees and package caches on the same filesystem so package managers can link files. Give each agent its own writable checkout. Leave Git's worker count unset unless you measure a benefit for your workload. In [756 verified checkouts](https://github.com/imraghavojha/owndesk/tree/efb49f2bb55ce65401e315f23ca45f15d58d45fe/checkout), automatic workers helped a single checkout and slowed four simultaneous checkouts on both four-CPU hosts.
 
+If you know which directories a job needs, [a sparse worktree](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/dependencies/scoped.md) can skip most files in a large repository. From a checkout, choose a new directory and replace `packages` and `scripts` with the paths you need.
+
+```sh
+git worktree add --no-checkout --detach ../job HEAD &&
+  cd ../job &&
+  git sparse-checkout set --cone --sparse-index -- packages scripts &&
+  git read-tree -mu HEAD
+```
+
+This starts at the current commit. Local edits stay in the original checkout. Use `git grep -nF needle HEAD --` to search the whole commit. Add a missing directory with `git sparse-checkout add docs` or restore the full tree with `git sparse-checkout disable`. Start with a full checkout if the work needs most of the repository.
+
 For repeated installs in mutually trusted pnpm 12 worktrees, try the [experimental global virtual store](https://pnpm.io/global-virtual-store) on a fresh checkout. This example assumes the packages are cached and the project can skip install scripts.
 
 ```sh
@@ -43,7 +54,19 @@ For repeated C++ builds with the same directory layout, try [ccache with a works
 )
 ```
 
-This can change paths embedded in the binary, including `__FILE__`. Check the results before adopting it. The first build of a new revision may see little benefit.
+This can change paths embedded in the binary, including `__FILE__`. Check the results before adopting it. If several agents start with an empty cache and similar edits, [let one build populate the cache](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/dependencies/reuse.md) before starting the other builds together. Skip the wait when the cache is warm.
+
+## Keep full logs for a long check
+
+To investigate an early error without repeating a long run, [save a copy of the output](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/checks/diagnostics.md). With `pipefail`, a failing command still fails its check even when `tee` succeeds.
+
+```sh
+check_logs=$(mktemp -d)
+export check_logs
+agent-check 'make test 2>&1 | tee "$check_logs/build"' 'pytest -q 2>&1 | tee "$check_logs/tests"'
+```
+
+Inspect the files in `"$check_logs"` as needed. Remove the directory when finished.
 
 ## Keep a job running after SSH logout
 
