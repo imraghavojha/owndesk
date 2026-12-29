@@ -1,0 +1,8 @@
+7ee9ceb71e868944a46e1ff00b506772a53a4f1d
+63cef9275bf9ec85d11df922ff8bb621abb73b96
+Linux 7.0.0-1024-azure x86_64 GNU/Linux
+Model name:                              AMD EPYC 9V45 96-Core Processor
+nproc (uutils coreutils) 0.10.0
+4
+Python 3.11.14
+systemd 259 (259.9-0ubuntu0.1)

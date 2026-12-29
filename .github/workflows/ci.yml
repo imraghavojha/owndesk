@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic]
         default: server
         required: true
       verification:
@@ -508,7 +508,7 @@ jobs:
           retention-days: 14
 
   quota:
-    if: inputs.suite == 'quota'
+    if: inputs.suite == 'quota' || inputs.suite == 'automatic'
     strategy:
       fail-fast: false
       matrix:
@@ -529,6 +529,12 @@ jobs:
           repository: pallets/flask
           ref: 7ee9ceb71e868944a46e1ff00b506772a53a4f1d
           path: flask
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'automatic'
+        with:
+          ref: 4b88d5013e33ddd22c6cd20a9a60ed62de327e29
+          path: current
           persist-credentials: false
       - name: Verify concurrent commands in fresh CPU-limited services
         shell: bash
@@ -551,13 +557,22 @@ jobs:
             "$py" -V
             systemctl --version | head -1
           } | tee reports/host.txt
-          python3 -B capacity/quota.py schedule > "$RUNNER_TEMP/runs"
-          while read -r type quota workers trip; do
+          mode=schedule
+          if [[ -d current/bin ]]; then
+            mode=automatic
+            git -C current rev-parse HEAD | tee -a reports/host.txt
+          fi
+          python3 -B capacity/quota.py "$mode" > "$RUNNER_TEMP/runs"
+          while read -r type quota workers trip depth; do
             sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
-              --working-directory="$PWD" -p PrivateNetwork=yes -p CPUQuota="$quota%" \
-              -- /usr/bin/python3 -B capacity/quota.py "$type" "$quota" "$workers" "$trip" </dev/null
+              --working-directory="$PWD" -p PrivateNetwork=yes -p Delegate=yes -p CPUQuota="$quota%" \
+              -- /usr/bin/python3 -B capacity/quota.py "$type" "$quota" "$workers" "$trip" ${depth:+"$depth"} </dev/null
           done < "$RUNNER_TEMP/runs" | tee reports/quota.jsonl
-          jq -es 'length == 144 and all(.verified==true) and ([.[].passed]|add) == 27504' reports/quota.jsonl
+          if [[ $mode == automatic ]]; then
+            jq -es 'length == 128 and all(.verified==true) and ([.[].passed]|add) == 24448' reports/quota.jsonl
+          else
+            jq -es 'length == 144 and all(.verified==true) and ([.[].passed]|add) == 27504' reports/quota.jsonl
+          fi
       - uses: actions/upload-artifact@v6
         if: always()
         with:

@@ -2,6 +2,8 @@
 
 Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). These measurements compare client configurations on the same Linux worker. The paired tool replays use the real Codex CLI 0.180.0. A local Responses endpoint supplies fixed calls. The scripted replays use synthetic inputs.
 
+[The focused branch](https://github.com/imraghavojha/owndesk/tree/4b88d5013e33ddd22c6cd20a9a60ed62de327e29) ships two tools. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. They compare earlier shell profiles and guidance.
+
 ## Starting a coding VM
 
 [Fresh Ubuntu guests](boot/README.md) verified the coding tools and ran a real C build over SSH. The comparison with the published T3 OS package list uses the same cloud image. It separates the benefits of shipping fewer tools from build speed.

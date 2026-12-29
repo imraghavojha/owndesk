@@ -40,3 +40,30 @@ Times sum two runs per profile and issue. Wall time includes inference and the a
 | shell | 8/8 | 292.59 | 19.28 | 101.8 | 26 | 45,120 | 9,818 |
 
 All 32 runs passed and preserved the inputs. None of the agents called the workspace server. The difference between 268.07, 269.35 and 272.04 seconds over eight trials is too small for a speed claim. Keeping the optional server available raised measured memory use. A scripted replay in which the provider always chooses a new tool cannot predict whether a live agent will use it.
+
+## Harder Python repairs
+
+[32 more runs](holdout.jsonl) tested eight issues held out from the earlier trials with no tool suggestion in the task prompt. We used [SWE-bench Verified](https://huggingface.co/datasets/princeton-nlp/SWE-bench_Verified/tree/c104f840cc67f8b6eec6f759ebc8b2693d585d4a) issues marked 1–4 hours or over four hours. Within each eligible project, sort by SHA-256 of `owndesk-holdout-1:` followed by the instance ID. Take the first five from Django 4.1 or newer and the first one each from pytest 7.2+, Pylint 3.0+ and Sphinx 7.0+. Project and version selection reflects locally available environments. The second round reversed both the issue order and the order within each pair.
+
+Each attempt started with the same issue, a request for a minimal fix and focused tests, and the syntax for the local test runner. The agent could edit, run the tests and see the repository. It had no web search, prior memory, test patch or reference solution. The T3 OS arm used the v0.0.8 shell hook, disabled snapshots and the applicable [headless and resource guidance](https://github.com/pingdotgg/t3os/blob/d40d76f0d684dceb67251a382da00bfffab57d78/stick/root/etc/t3os/AGENTS.md). The other arm used the regular Codex shell, tools on PATH and [OwnDesk shell guidance](https://github.com/imraghavojha/owndesk/blob/63cef9275bf9ec85d11df922ff8bb621abb73b96/AGENTS.md#shell-and-code). Both used GPT-6.3 Astra high and the same CLI, automatic review and workspace-write settings as above. The profiles differed in shell configuration, tools on PATH and agent guidance. They shared the same Linux host.
+
+The separate grader used Python 3.11.14 and a clean checkout per attempt with only product sources copied over. It ran the hidden test patch under filesystem isolation. Full test IDs from the baseline disambiguated parameterized tests in the non-Django suites, including cases with spaces in their names. The eight unmodified checkouts had 16 failing and 808 passing checks. One of the 17 target checks was already passing locally. A repair had to preserve all prior checks and pass every target for that issue (17 targets and 807 prior checks across the set). It also required a zero test-runner status, a tracked patch and successful client exit. Each issue counted once per attempt, regardless of its test count.
+
+| Issue | T3 OS solved | T3 OS s | OwnDesk solved | OwnDesk s |
+| --- | ---: | ---: | ---: | ---: |
+| django__django-15503 | 2/2 | 108.55 | 2/2 | 95.59 |
+| django__django-15629 | 2/2 | 514.54 | 2/2 | 414.63 |
+| django__django-15268 | 2/2 | 85.00 | 2/2 | 91.91 |
+| django__django-15957 | 2/2 | 267.12 | 2/2 | 243.88 |
+| django__django-15128 | 2/2 | 172.41 | 2/2 | 204.50 |
+| pytest-dev__pytest-10356 | 0/2 | 108.13 | 0/2 | 150.47 |
+| pylint-dev__pylint-8898 | 0/2 | 166.11 | 1/2 | 162.07 |
+| sphinx-doc__sphinx-11510 | 0/2 | 300.69 | 0/2 | 224.03 |
+| Total | 10/16 | 1,722.55 | 11/16 | 1,587.07 |
+
+| Profile | Target checks | Prior checks | CPU s | Mean peak MiB | Tool calls | Tool s | Uncached input | Output |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| T3 OS | 28/34 | 1,614/1,614 | 229.82 | 187.3 | 196 | 196.73 | 397,274 | 51,767 |
+| OwnDesk | 29/34 | 1,614/1,614 | 223.29 | 183.3 | 182 | 183.81 | 368,807 | 50,561 |
+
+OwnDesk used 7.9% less time overall. It was faster in 9/16 pairs and 6/10 where both solved the issue. Including unsuccessful attempts, time per accepted repair was 172.26 s for T3 OS and 144.28 s for OwnDesk. Only one pair differed in success. Both profiles failed both attempts on pytest and Sphinx. The sum of outer tool durations was about 11–12% of wall time. The remainder includes inference, transport, approvals outside the measured actions and client overhead. These observations do not isolate a causal effect of the shell or show a dependable accuracy improvement.
