@@ -2,31 +2,40 @@
 
 ## Work from a prepared clone
 
-Start with a standalone clone. Install the dependencies and run the usual build there. Keep it at that path and leave it alone. For a new revision, prepare another clone. Use normal Git worktrees instead if you need to keep editing the original.
+Use a dedicated standalone Git clone. Check which files the build generates with `git status --short`. Keep this directory unchanged and choose a new work directory outside it for each task. Reopen a given workspace from the same clone, with the same option, one command at a time.
 
-`owndesk DIR COMMAND [ARG ...]` runs a command in a [writable layer](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html) on top of the current repository. Choose a new directory outside the clone on a local filesystem such as ext4 or XFS. Keep it for as long as you need the changes. Reuse it from the same clone for one command at a time. To run several commands together, start a shell or use `agent-check` inside the workspace.
+**Use a copy for agents that run sandboxed commands.** Ubuntu's AppArmor policy can block an agent's sandbox inside another Bubblewrap process. A regular copy lets the client start its own sandbox. It also works on systems without OverlayFS.
 
 ```sh
-owndesk ../fix bash
-owndesk ../fix git status --short
-owndesk ../fix agent-check 'git diff --check' 'python -m pytest -q'
+owndesk --copy ../fix codex
+owndesk --copy ../fix git status --short
+owndesk --copy ../fix agent-check 'git diff --check' 'python -m pytest -q'
 ```
 
-If `git mv` reports a cross-device error for a directory inherited from the clone, use `mv src lib && git add -A -- src lib` with the appropriate paths.
+The first run copies everything, including ignored files and the Git directory. Later runs reuse `../fix/repo`. Prepare only dependencies that work at a new path. Absolute symlinks, installed Python scripts and some build caches can point back to the original clone. For those projects, start with a clean clone and run the setup commands in each new workspace. Do this once per worker.
 
-The workspace includes the clone's Git index, ignored files and installed dependencies. Changing any of them inside the view leaves the original intact. The mount disappears when the command exits. To hand a patch to another checkout, inspect the status, stage the changes you want to include and export the diff against the **original** commit. This includes changes the agent already committed and leaves out unstaged files from the build.
+**Use a writable view for path-sensitive builds and checks.** Omit `--copy` on a Linux host with unprivileged user namespaces, OverlayFS and [Bubblewrap overlay support](https://manpages.debian.org/trixie/bubblewrap/bwrap.1.en.html) as in Ubuntu 26.04. The whole project appears at its original path. Only writes take up additional workspace disk. The mount goes away at exit and the edits remain available through `owndesk`.
 
 ```sh
-owndesk ../fix git diff --cached --binary "$(git rev-parse HEAD)" > ../fix.patch
+owndesk ../build make test
+owndesk ../build git status --short
+```
+
+Keep the workspace on ext4 or XFS. Never edit, move or update the source underneath a view. The path and starting commit are checked on resume but other changes can invalidate the [OverlayFS state](https://docs.kernel.org/filesystems/overlayfs.html). If `git mv` reports a cross-device error on an inherited directory, use `mv src lib && git add -A -- src lib` with the appropriate paths.
+
+These workflows share the account, network and files outside the project. User services see the host filesystem. For a [named job](#keep-a-job-running-after-ssh-logout), start the whole workspace from the host with `owndesk-job start build -- owndesk ../build make`.
+
+### Hand off a change
+
+Inspect the status and stage the edits you want to include. Export the staged result against the original commit to include commits made in the workspace and leave out unstaged build products. For a writable view, omit `--copy`.
+
+```sh
+owndesk --copy ../fix git diff --cached --binary "$(git rev-parse HEAD)" > ../fix.patch
 git -C ../review-copy apply --check ../fix.patch &&
   git -C ../review-copy apply ../fix.patch
 ```
 
-Review the patch and run the checks in the receiving checkout. Remove the work directory only after saving the work. The files in that directory store only the [OverlayFS changes](https://docs.kernel.org/filesystems/overlayfs.html). Deleting them discards changes, commits and untracked files made inside the view.
-
-The clone's path and starting commit are checked on resume. This cannot detect changes to the clone's files, installed packages or other Git state. Avoid automatic updates in the clone. The command needs unprivileged user namespaces and Bubblewrap overlay support. Ubuntu 24.04's stock Bubblewrap lacks that support.
-
-A view separates project changes between cooperating agents. Processes still share the account and can write to paths outside the repo. Keep client sandboxing enabled. External services such as a systemd user manager see the original checkout. For a [named job](#keep-a-job-running-after-ssh-logout), launch the whole workspace from the host with `owndesk-job start build -- owndesk ../build make`. Wait for it to finish before reopening the same workspace.
+Review the patch and run the checks in the receiving checkout. Remove the work directory only after saving the work. Deleting it discards the task's commits, edits and untracked files.
 
 ## Parallel worktrees
 
