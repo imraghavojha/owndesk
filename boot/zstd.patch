@@ -1,0 +1,31 @@
+--- a/stick/root/usr/local/lib/t3os/storage.sh
++++ b/stick/root/usr/local/lib/t3os/storage.sh
+@@ -54,18 +54,24 @@
+   make_data_volumes
+   grep -q "^/dev/$vg/swap " /etc/fstab || echo "/dev/$vg/swap none swap sw 0 0" >>/etc/fstab
+ 
+-  # /home is one XFS volume with no mounts between repos, worktrees and package
++  # /home is one Btrfs volume with no mounts between repos, worktrees and package
+   # caches, because hard links do not work across mounts. The copy that stays
+   # on the root volume keeps SSH working if this mount fails.
+-  [[ $(blkid -s TYPE -o value "/dev/$vg/home") == xfs ]] || mkfs.xfs -m reflink=1 -L home "/dev/$vg/home"
++  local opts=noatime,compress-force=zstd:1
++  local dev=/dev/$vg/home
++  case $(blkid -s TYPE -o value "$dev") in
++    btrfs) ;;
++    '') mkfs.btrfs -L home "$dev" ;;
++    *) echo "unexpected /home filesystem" >&2; return 1 ;;
++  esac
+   if ! mountpoint -q /home; then
+     tmp=$(mktemp -d)
+-    mount "/dev/$vg/home" "$tmp"
++    mount -o "$opts" "$dev" "$tmp"
+     cp -a /home/. "$tmp/"
+     umount "$tmp"
+     rmdir "$tmp"
+   fi
+-  mount_storage "/dev/$vg/home" /home xfs noatime
++  mount_storage "$dev" /home btrfs "$opts"
+ 
+   # T3 Code makes its update backups with reflinks, so the database and the
+   # backups (runtime/db-backup) share this volume.

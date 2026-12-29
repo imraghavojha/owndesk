@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing]
         default: server
         required: true
       verification:
@@ -762,11 +762,11 @@ jobs:
           path: reports/
           retention-days: 14
   release:
-    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover'
+    if: inputs.suite == 'release' || inputs.suite == 'integrated' || inputs.suite == 'native' || inputs.suite == 'crossover' || inputs.suite == 'sizing'
     strategy:
       fail-fast: false
       matrix:
-        variant: ${{ inputs.suite == 'crossover' && fromJSON('["integrated"]') || inputs.suite == 'native' && fromJSON('["release","integrated"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
+        variant: ${{ inputs.suite == 'sizing' && fromJSON('["xfs","btrfs","zstd","indexes"]') || inputs.suite == 'crossover' && fromJSON('["integrated"]') || inputs.suite == 'native' && fromJSON('["release","integrated"]') || fromJSON(format('["{0}"]', inputs.suite)) }}
     env:
       SUITE: ${{ matrix.variant }}
       COMPARE: ${{ inputs.suite }}
@@ -785,7 +785,7 @@ jobs:
           sparse-checkout: tests
       - uses: actions/checkout@v6
         with:
-          ref: ${{ matrix.variant == 'integrated' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
+          ref: ${{ matrix.variant != 'release' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || '0735d3a172f72aaf316d39c9f473f10f7613d4aa' }}
           path: focused
           persist-credentials: false
       - uses: actions/checkout@v6
@@ -818,7 +818,7 @@ jobs:
           fi
           df -h /
           mkdir reports
-          if [[ $SUITE == integrated ]]; then
+          if [[ $SUITE != release ]]; then
             focused/tools/t3os.sh t3os
           else
             curl -fsSL --retry 3 --max-time 90 https://github.com/pingdotgg/t3os/releases/download/v0.0.8/t3os.tar.gz -o release.tar.gz
@@ -827,6 +827,17 @@ jobs:
           fi
           grep -qx 'commit=d40d76f0d684dceb67251a382da00bfffab57d78' t3os/VERSION
           cp -R upstream/tests t3os/
+          if [[ $SUITE == zstd || $SUITE == btrfs ]]; then
+            (cd t3os && patch -p1 < ../boot/zstd.patch)
+            if [[ $SUITE == btrfs ]]; then
+              sed -i 's/,compress-force=zstd:1//' t3os/stick/root/usr/local/lib/t3os/storage.sh
+            fi
+            (cd t3os && python3 -B -m unittest discover -s tests -p test_installer.py)
+          fi
+          if [[ $SUITE == indexes ]]; then
+            mkdir -p t3os/stick/root/etc/apt/apt.conf.d
+            echo 'Acquire::IndexTargets::deb::Packages::KeepCompressed "true";' > t3os/stick/root/etc/apt/apt.conf.d/54owndesk
+          fi
           t3os/stick/build.sh fetch
           (cd t3os/stick/.cache && sha256sum -c ../layer.sha256)
       - name: Check the complete release and run the tools on the same guest
@@ -834,13 +845,15 @@ jobs:
           set -euo pipefail
           # Run upstream assertions unmodified for both ISO builds.
           sed -i '/^echo "== status"/i box "python3 - booted" < "$GITHUB_WORKSPACE/boot/inventory.py" | tee "$GITHUB_WORKSPACE/reports/booted.jsonl"' t3os/tests/vm-install.sh
-          if [[ $COMPARE == native ]]; then
+          if [[ $COMPARE == sizing ]]; then
+            echo 'source "$GITHUB_WORKSPACE/boot/sizing.sh"' >> t3os/tests/vm-install.sh
+          elif [[ $COMPARE == native ]]; then
             echo 'source "$GITHUB_WORKSPACE/boot/native.sh"' >> t3os/tests/vm-install.sh
           elif [[ $COMPARE == crossover ]]; then
             echo 'source "$GITHUB_WORKSPACE/boot/crossover.sh"' >> t3os/tests/vm-install.sh
           fi
           hook=overlay
-          if [[ $SUITE == integrated ]]; then hook=integrated; fi
+          if [[ $SUITE != release ]]; then hook=integrated; fi
           printf 'source "$GITHUB_WORKSPACE/boot/%s.sh"\n' "$hook" >> t3os/tests/vm-install.sh
           bash -n t3os/tests/vm-install.sh
           t3os/tests/vm-install.sh
