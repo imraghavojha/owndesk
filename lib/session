@@ -101,14 +101,12 @@ start_session() {
     # Serve RFB only on a private socket. Handoffs reach it through websockify.
     # Let glibc return temporary heap allocations after X initialization.
     # Scope glibc's threshold to the X server, preserving any operator override.
-    # Keep X initialized between xdpyinfo exiting and Openbox connecting.
-    # Each unit still owns a fresh process and cookie for its whole lifetime.
-    local -a server_options=()
-    if [[ $session == openbox ]]; then server_options+=(-noreset); fi
-    MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" "${server_options[@]}" \
-        -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
+    # X writes its display number only when it can accept clients. Keep it
+    # initialized between clients for this unit's lifetime.
+    MALLOC_TRIM_THRESHOLD_=${MALLOC_TRIM_THRESHOLD_:-65536} Xtigervnc "$DISPLAY" -noreset \
+        -displayfd 3 -s 0 -v -dpms -auth "$XAUTHORITY" -geometry "${width}x${height}" -depth 24 \
         -rfbport -1 -rfbunixpath "$runtime/vnc.sock" -rfbunixmode 0600 \
-        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 &
+        -nolisten tcp -SecurityTypes None -AcceptSetDesktopSize=0 3>"$runtime/x.ready" &
     server_pid=$!
     printf '%s\n' "$server_pid" > "$runtime/xpid"
     # Only the full desktop needs the XFCE profile and autostart filters.
@@ -126,10 +124,14 @@ start_session() {
         python3 -IBS "$lib_dir/chrome-preferences.py" "$data/chrome/Default/Preferences" "$downloads" ||
             log "Could not seed Chrome preferences for $token."
     fi
+    # A private pipe provides a timer without forking a sleep per probe.
+    local timer delay=.005
+    exec {timer}<> <(:)
     for ((attempt=0; attempt<110; attempt++)); do
         kill -0 "$server_pid" 2>/dev/null || die "Xtigervnc exited while starting $DISPLAY"
-        if xdpyinfo >/dev/null 2>&1; then break; fi
-        if (( attempt < 10 )); then sleep .005; else sleep .1; fi
+        if [[ -s $runtime/x.ready && $(<"$runtime/x.ready") == "$number" ]]; then break; fi
+        if (( attempt == 10 )); then delay=.1; fi
+        read -r -t "$delay" -u "$timer" || :
     done
     (( attempt < 110 )) || die "Xtigervnc on $DISPLAY did not become ready."
 
@@ -149,7 +151,6 @@ start_session() {
         session_pid=$!
     fi
     gsettings set org.gnome.desktop.interface toolkit-accessibility true
-    xset s off s noblank -dpms
     xsetroot -solid '#243947'
     # Activate AT-SPI on this private bus before XFCE. Its legacy startup helper
     # waits two seconds for the old CORBA AT_SPI_IOR, absent on AT-SPI2.
@@ -167,6 +168,7 @@ start_session() {
             python3 -IS "$lib_dir/apps.py" serve "$runtime" "$state" "${width}x${height}" &
         apps_pid=$!
     fi
+    if [[ $session == openbox ]]; then delay=.005; else delay=.1; fi
     for ((attempt=0; attempt<160; attempt++)); do
         kill -0 "$session_pid" 2>/dev/null || die "$session exited before desktop readiness."
         kill -0 "$apps_pid" 2>/dev/null || die "The application launcher exited before desktop readiness."
@@ -180,8 +182,10 @@ start_session() {
                 break
             fi
         fi
-        if [[ $session == openbox ]] && (( attempt < 10 )); then sleep .005; else sleep .1; fi
+        if (( attempt == 10 )); then delay=.1; fi
+        read -r -t "$delay" -u "$timer" || :
     done
+    exec {timer}>&-
     (( attempt < 160 )) || die "$session did not become ready."
     printf '%s\n%s\n' "$DISPLAY" "$DBUS_SESSION_BUS_ADDRESS" > "$runtime/display"
     : > "$runtime/lease"
