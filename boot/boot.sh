@@ -52,7 +52,7 @@ stop_guest() {
 trap stop_guest EXIT
 for profile in base own t3base; do
     [[ ${EXPERIMENT:-} != clients || $profile != base ]] || continue
-    [[ ${EXPERIMENT:-} != logout && ${EXPERIMENT:-} != ready && ${EXPERIMENT:-} != memory || $profile == own ]] || continue
+    [[ ${EXPERIMENT:-} != logout && ${EXPERIMENT:-} != ready && ${EXPERIMENT:-} != memory && ${EXPERIMENT:-} != named || $profile == own ]] || continue
     [[ $profile != t3base || $1 == 26.04 ]] || continue
     case $profile in
         base) printf '#cloud-config\npackage_update: true\n' > user-data ;;
@@ -112,11 +112,13 @@ for profile in base own t3base; do
             "${remote[@]}" "bash -s" < "$repo/boot/memory.sh"
             "${remote[@]}" 'cat memory.jsonl' > "$reports/memory.jsonl"
         fi
-        if [[ ${EXPERIMENT:-} == logout || ${EXPERIMENT:-} == ready ]]; then
+        if [[ ${EXPERIMENT:-} == logout || ${EXPERIMENT:-} == ready || ${EXPERIMENT:-} == named ]]; then
+            script=logout
+            if [[ $EXPERIMENT == named ]]; then script="jobs"; fi
             for mode in stock linger; do
-                "${remote[@]}" "bash -s -- start $mode" < "$repo/boot/logout.sh"
+                "${remote[@]}" "bash -s -- start $mode" < "$repo/boot/$script.sh"
                 sleep 31
-                "${remote[@]}" "bash -s -- check $mode" < "$repo/boot/logout.sh"
+                "${remote[@]}" "bash -s -- check $mode" < "$repo/boot/$script.sh"
             done
         fi
         if [[ ${EXPERIMENT:-} == clients || ${EXPERIMENT:-} == ready ]]; then

@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named]
         default: server
         required: true
       verification:
@@ -416,7 +416,7 @@ jobs:
           retention-days: 14
 
   boot:
-    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory"]'), inputs.suite)
+    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named"]'), inputs.suite)
     strategy:
       fail-fast: false
       matrix:
@@ -442,7 +442,7 @@ jobs:
       - uses: actions/checkout@v6
         if: inputs.suite != 'boot'
         with:
-          ref: ${{ (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
+          ref: ${{ inputs.suite == 'named' && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the two-tool profile
@@ -452,6 +452,9 @@ jobs:
           expected=4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117
           if [[ "${{ inputs.suite }}" == ready || "${{ inputs.suite }}" == memory ]]; then
             expected=c21e14a32fb348dfb803e1f6eb84e3c25ce7fb4cb4f7795fbed5ece69e6911a7
+          fi
+          if [[ "${{ inputs.suite }}" == named ]]; then
+            expected=9931e1f56c9d39f1d30d1d3ebf22d2d0e52c1a4eba7d0ffb9727a493aed4f042
           fi
           echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
@@ -488,7 +491,7 @@ jobs:
             qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios acl
           test -c /dev/kvm
           if command -v cloud-init; then cloud-init schema -c boot/owndesk.yaml; else echo 'No runner cloud-init'; fi
-          if [[ $EXPERIMENT == clients || $EXPERIMENT == logout || $EXPERIMENT == ready || $EXPERIMENT == memory ]]; then
+          if [[ $EXPERIMENT == clients || $EXPERIMENT == logout || $EXPERIMENT == ready || $EXPERIMENT == memory || $EXPERIMENT == named ]]; then
             bash boot/boot.sh "$SERIES" minimal
           elif [[ $EXPERIMENT == compact ]]; then
             bash boot/boot.sh "$SERIES" standard
