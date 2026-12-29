@@ -6,6 +6,7 @@ venv=$PWD/mcp/.venv
 # Test the binary built from this checkout, including the embedded tool schema.
 ./mcp/build-venv.sh
 tests/client.sh
+python3 -IB tests/agent_python.py
 for script in bin/agent-desktop lib/chrome-launch lib/session lib/sudo lib/*.sh install.sh mcp/*.sh tools/*.sh tests/*.sh tests/verify/*.sh; do bash -n "$script"; done
 ./bin/agent-desktop --help >/dev/null
 for invalid in 'shot --full' 'open --wait' 'start --wait xx' 'record pause' 'handoff --timeout 1' 'prune --days -1'; do

@@ -16,6 +16,20 @@ bin/agent-check -j 2 'git diff --check' 'shellcheck bin/agent-check' 'tests/agen
 
 Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check returns its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. The default concurrency is `nproc`. Use `-j 1` for heavy builds on a shared machine.
 
+## Reuse Python without a desktop
+
+For repeated data analysis, `bin/agent-python` provides a single MCP tool named `python`. Each connection keeps its interpreter, imports and variables. It requires only Python 3 on Linux. Use a fresh process for tests after changing a module.
+
+To try it in one Codex session, put this checkout's `bin` on your PATH, then start Codex in the project. This example gives the interpreter a read-only Codex sandbox and keeps sessions separate.
+
+```sh
+export PATH="$PWD/bin:$PATH"
+codex --disable mcp_connection_sharing \
+  -c 'mcp_servers.work={command="codex",args=["sandbox","-c","sandbox_mode=\"read-only\"","--","agent-python"]}'
+```
+
+The server runs code with the permissions it starts with. Use one sandboxed process per workspace and agent. It reads no stdin from snippets, returns up to 32 KiB of output and interrupts long Python calls after 60 seconds. Use the shell for long-running programs. Disconnecting discards the session.
+
 ## Use a private desktop
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Four agents on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>

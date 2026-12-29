@@ -1,0 +1,117 @@
+#!/usr/bin/env -S python3 -Iu
+"""One headless Python session per stdio connection. Run inside the client's sandbox."""
+import fcntl
+import json
+import os
+import select
+import signal
+import sys
+import threading
+import traceback
+from types import ModuleType
+
+TOOL = {
+    "name": "python",
+    "description": (
+        "Run short Python snippets in the workspace. Variables and imports persist on this "
+        "connection. Print results. Use a fresh shell process for tests or changed modules."
+    ),
+    "inputSchema": {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]},
+}
+PROTOCOLS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+LIMIT = 32_768
+
+
+def timeout(*_):
+    raise TimeoutError("Python call exceeded 60 seconds. Use the shell for long jobs.")
+
+
+def drain(reader, writer, text):
+    # Retain both ends of a log without buffering the whole output. A background
+    # child can inherit stdout, so do not depend on EOF to finish the call.
+    capacity = fcntl.fcntl(reader, fcntl.F_GETPIPE_SZ)
+    while True:
+        # Once our writer has closed, at most one pipeful belongs to this call.
+        final = writer.closed
+        if select.select([reader], [], [], 0 if final else .1)[0]:
+            chunk = reader.read1(capacity)
+            if not chunk:
+                return
+            text.extend(chunk)
+            if len(text) > LIMIT:
+                text[LIMIT // 2:-LIMIT // 2] = b"\n[output truncated]\n"
+        if final:
+            return
+
+
+def execute(code, state, errors):
+    failed = False
+    text = bytearray()
+    read_fd, write_fd = os.pipe()
+    with os.fdopen(read_fd, "rb") as reader, os.fdopen(write_fd, "wb") as writer:
+        capture = threading.Thread(target=drain, args=(reader, writer, text))
+        capture.start()
+        os.dup2(writer.fileno(), 1)
+        os.dup2(writer.fileno(), 2)
+        signal.alarm(60)
+        try:
+            exec(compile(code, "<workspace>", "exec"), state)
+        except BaseException:
+            failed = True
+            traceback.print_exc()
+        finally:
+            signal.alarm(0)
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os.dup2(errors, 1)
+            os.dup2(errors, 2)
+            writer.close()
+            capture.join()
+    return {"isError": failed, "content": [{"type": "text", "text": text.decode(errors="replace")}]}
+
+
+def serve():
+    # Keep the wire on private descriptors so input() and native writes cannot consume a message.
+    requests = os.fdopen(os.dup(0), "rb")
+    replies = os.fdopen(os.dup(1), "wb")
+    errors = os.dup(2)
+    os.dup2(errors, 1)
+    with open(os.devnull) as null:
+        os.dup2(null.fileno(), 0)
+    signal.signal(signal.SIGALRM, timeout)
+    sys.path.append(os.getcwd())
+    # Give objects defined in a snippet the same module identity as in python -i.
+    sys.modules["__main__"] = ModuleType("__main__")
+    state = vars(sys.modules["__main__"])
+    for line in requests:
+        request = json.loads(line)
+        if "id" not in request:
+            continue
+        reply = {"jsonrpc": "2.0", "id": request["id"]}
+        method = request.get("method")
+        params = request.get("params", {})
+        if method == "initialize":
+            version = params.get("protocolVersion")
+            reply["result"] = {
+                "protocolVersion": version if version in PROTOCOLS else PROTOCOLS[-1],
+                "serverInfo": {"name": "agent-python", "version": "1"},
+                "capabilities": {"tools": {}},
+            }
+        elif method == "ping":
+            reply["result"] = {}
+        elif method == "tools/list":
+            reply["result"] = {"tools": [TOOL]}
+        elif method == "tools/call":
+            code = params.get("arguments", {}).get("code")
+            if params.get("name") != "python" or not isinstance(code, str):
+                reply["error"] = {"code": -32602, "message": "Expected python with a code string."}
+            else:
+                reply["result"] = execute(code, state, errors)
+        else:
+            reply["error"] = {"code": -32601, "message": "Unknown method."}
+        replies.write(json.dumps(reply).encode() + b"\n")
+        replies.flush()
+
+
+if __name__ == "__main__":
+    serve()

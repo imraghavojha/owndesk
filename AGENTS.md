@@ -1,3 +1,9 @@
+# Shell and code
+
+Keep source work and data analysis headless. Use `agent-check -j 2 'check one' 'check two'` for independent exit-code checks when available. Run a command directly to see its full output.
+
+The optional `work` MCP server's `python` keeps variables for repeated analysis. Use a fresh shell process when testing changed code.
+
 # Private desktop
 
 Use the `pyautogui` MCP server's `python` tool for private desktop work.
