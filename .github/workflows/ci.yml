@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve]
         default: server
         required: true
       samples:
@@ -173,7 +173,7 @@ jobs:
           path: ${{ runner.temp }}/measurements/
           retention-days: 14
   shared:
-    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm","period"]'), inputs.suite)
+    if: contains(fromJSON('["shared","groups","foreground","turns","services","warm","period","mask","reserve"]'), inputs.suite)
     env:
       SUITE: ${{ inputs.suite }}
     strategy:
@@ -205,14 +205,14 @@ jobs:
           path: sample
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
+        if: inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
         with:
           repository: madler/zlib
           ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
           path: zlib
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
+        if: inputs.suite == 'mask' || inputs.suite == 'reserve' || inputs.suite == 'foreground' || inputs.suite == 'services' || inputs.suite == 'period'
         with:
           ref: 57782b3ae606581810f892158fb124d71b2117ae
           path: focused
@@ -254,7 +254,7 @@ jobs:
             jq -se 'length==39 and (map(.verified)|add)==1674 and all(.[]; (.timings|length)==18)' reports/"$SUITE".jsonl
             exit
           fi
-          if [[ $SUITE == services || $SUITE == period ]]; then
+          if [[ $SUITE == services || $SUITE == period || $SUITE == reserve ]]; then
             set -euo pipefail
             [[ $RUNNER_ENVIRONMENT == github-hosted ]]
             export XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -263,8 +263,10 @@ jobs:
             systemctl --user start dbus.socket app.slice app-t3code-agents.slice
             systemctl --user set-property --runtime app-t3code.slice CPUWeight=10
             cp -a focused equal
-            sed -i 's/--service-type=exec/-p CPUWeight=10 --service-type=exec/' equal/bin/owndesk-job
-            grep -q 'CPUWeight=10' equal/bin/owndesk-job
+            weight=10
+            if [[ $SUITE == reserve ]]; then weight=1; fi
+            sed -i "s/--service-type=exec/-p CPUWeight=$weight --service-type=exec/" equal/bin/owndesk-job
+            grep -q "CPUWeight=$weight" equal/bin/owndesk-job
             (cd candidate && python3 -B ../shared/foreground.py plan) > "$RUNNER_TEMP/plan"
             while read -r quota mode trial; do
               period=100ms
@@ -281,16 +283,16 @@ jobs:
                     ([.[]|.builds[]|.sha256]|unique|length)==1' reports/"$SUITE".jsonl
             exit
           fi
-          if [[ $SUITE == foreground ]]; then
+          if [[ $SUITE == foreground || $SUITE == mask ]]; then
             (cd candidate && python3 -B ../shared/foreground.py plan) > "$RUNNER_TEMP/plan"
             while read -r quota mode trial; do
               sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
                 --working-directory="$PWD/candidate" --setenv="PATH=$PATH" --setenv="T3=$PWD/t3os" \
-                -p PrivateNetwork=yes -p RuntimeMaxSec=200s -p CPUQuota="$((quota*100))%" -- \
+                --setenv="SUITE=$SUITE" -p PrivateNetwork=yes -p RuntimeMaxSec=200s -p CPUQuota="$((quota*100))%" -- \
                 python3 -B "$PWD/shared/foreground.py" "$quota" "$mode" "$trial" </dev/null
-            done < "$RUNNER_TEMP/plan" | tee reports/foreground.jsonl
+            done < "$RUNNER_TEMP/plan" | tee reports/"$SUITE".jsonl
             jq -se 'length==48 and ([.[]|.sessions[]|.calls[]]|length)==2304 and
-                    ([.[]|.builds[]|.sha256]|unique|length)==1' reports/foreground.jsonl
+                    ([.[]|.builds[]|.sha256]|unique|length)==1' reports/"$SUITE".jsonl
             exit
           fi
           for mode in sandboxcold fullcold; do

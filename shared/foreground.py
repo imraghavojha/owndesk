@@ -7,9 +7,12 @@ import trial
 
 here=Path(__file__).resolve().parents[1]
 hook=here/"t3os/stick/root/usr/local/lib/t3os/agent-shell.sh"
-period = os.environ.get("SUITE") == "period"
-services = period or os.environ.get("SUITE") == "services"
-policies=["stock", "short" if period else "equal" if services else "nice", "affinity", "both"]
+suite=os.environ.get("SUITE")
+period = suite == "period"
+shared = suite in ("mask","reserve")
+services = suite in ("services","period","reserve")
+weight = 1 if suite=="reserve" else 10
+policies=["stock", "short" if period else "low" if suite=="reserve" else "equal" if services else "nice", "shared" if shared else "affinity", "both"]
 if services and sys.argv[1]!="plan":
     assert "app-t3code-agents.slice" in trial.scope.parts
     app = next(p for p in trial.scope.parents if p.name=="app.slice")
@@ -39,7 +42,7 @@ def service(tree,cmd,equal):
         assert b"Result=success" in result and b"ExecMainStatus=0" in result
         unit=app/("owndesk-job-"+name+".service")
         assert (tree/"group").read_text().strip()=="0::/"+str(unit.relative_to("/sys/fs/cgroup"))
-        assert int((tree/"weight").read_text())==(10 if equal else 100)
+        assert int((tree/"weight").read_text())==(weight if equal else 100)
         return job("logs")
     finally:
         job("clean")
@@ -64,7 +67,10 @@ def run(root,quota,mode,t):
     available=sorted(os.sched_getaffinity(0))
     assert len(available)>=jobs
     prefix=[]
-    if mode in ("affinity","both"):
+    if shared and mode in ("shared","both"):
+        os.sched_setaffinity(0,available[:jobs])
+        assert len(os.sched_getaffinity(0))==jobs
+    if mode in ("affinity","shared","both"):
         prefix+=["taskset","-c",",".join(map(str,available[:jobs]))]
     if not services and mode in ("nice","both"):
         prefix+=["nice","-n","10"]
@@ -75,7 +81,7 @@ def run(root,quota,mode,t):
     with ThreadPoolExecutor(2) as pool:
         cpu=stat()
         start=time.monotonic()
-        futures=[pool.submit(make,path,prefix,jobs,start,not period and mode in ('equal','both')) for path in dirs]
+        futures=[pool.submit(make,path,prefix,jobs,start,not period and mode in ('equal','low','both')) for path in dirs]
         details=[]
         for task in (["coding","analysis"] if t%2==0 else ["analysis","coding"]):
             home=root/task
