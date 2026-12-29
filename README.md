@@ -42,6 +42,8 @@ Starting with 52469074555, the adapter launches the registered `agent-desktop mc
 
 The [separate Tk and Chrome replay](replay/) compares first input immediately after readiness and after a one-second pause on one Ubuntu 26.04 guest. It is outside the hosted scores.
 
+The [clean installation comparison](footprint/) records the package plan with and without XFCE and shows why the size ranking depends on which tools and fonts are shared.
+
 ## Replay a run
 
 Each numbered directory has its original plan, unmodified synthetic evidence from each runner, a derived score and a list of missed or unmeasured targets. The run ID links to GitHub Actions at `https://github.com/imraghavojha/owndesk/actions/runs/RUN_ID`. A red workflow can mean a task failed on either system. Keep the failures when interpreting the scores.
