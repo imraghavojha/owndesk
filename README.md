@@ -4,7 +4,51 @@
 
 <h1 align="center">owndesk</h1>
 
-<p align="center">Every AI agent gets its own Linux desktop.<br>Made for personal use on one old laptop.</p>
+<p align="center">A Linux workspace for AI agents. Run checks in a shell and start a private desktop when you need one.</p>
+
+## Run independent checks
+
+Use the regular shell for coding and data work. Group related reads and searches into one call. For independent checks, run this from the checkout on Linux with Bash 5.1+, awk and coreutils. No installation or service is required.
+
+```sh
+bin/agent-check 'bash -n bin/agent-check' 'tests/agent-check.sh'
+```
+
+Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Run commands directly when you need their full output or stdin. By default, `agent-check` uses `nproc` capped at the visible CPU quota rounded up. Run `bin/agent-capacity jobs` to see the worker count. Use `-j 1` for heavy builds on a shared machine.
+
+Before a large build, run `bin/agent-capacity` on Linux. It shows CPU quota, host pressure and free space on the current filesystem. It checks each visible cgroup v2 ancestor and shows the usage closest to each memory limit. Parent limits include sibling jobs. Usage includes cache, so the gap to a limit is not a prediction of how much RAM you can allocate. Check other volumes separately with `df -h` if caches or worktrees live elsewhere.
+
+For several agents working on one repository, see [parallel worktrees](docs/agents.md#parallel-worktrees) for checkout costs and an optional way to reuse installed packages.
+
+## Use the tools from another project
+
+From this checkout, run `export PATH="$PWD/bin:$PATH"` before starting the agent. Or download the `owndesk-headless` artifact from a successful [CI run](https://github.com/imraghavojha/owndesk/actions/workflows/ci.yml). Unzip it in an empty directory and run
+
+```sh
+sha256sum -c owndesk-headless.tar.gz.sha256
+tar -xzf owndesk-headless.tar.gz
+export PATH="$PWD/owndesk/bin:$PATH"
+agent-capacity
+```
+
+The archive contains both executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
+
+## Start a coding VM
+
+For a fresh Ubuntu cloud image, run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
+
+First boot installs the two tools in `/usr/local/bin`, plus Git, the C/C++ build tools, Python virtual environments, ripgrep, SQLite and a few shell utilities. It needs access to the Ubuntu package mirrors. Bring your own agent client and project-specific runtimes. The profile leaves login settings alone and starts no OwnDesk service.
+
+After connecting, run
+
+```sh
+cloud-init status --wait
+agent-capacity
+agent-check 'git --version' 'python -c "import sqlite3"'
+cat /usr/local/share/owndesk/shell.md
+```
+
+## Use a private desktop
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Four agents on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>
 

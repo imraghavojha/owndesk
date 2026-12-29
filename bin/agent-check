@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Run independent, exit-status-based checks. Only failures send diagnostic output to the caller.
+set -eu
+usage() {
+    echo "Usage: agent-check [-j jobs] 'check one' 'check two' ..."
+    echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of each failed check."
+}
+if [[ ${1:-} == --help ]]; then usage; exit; fi
+if [[ ${1:-} == -j ]]; then
+    [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
+    jobs=$2
+    shift 2
+elif [[ -x ${0%/*}/agent-capacity ]]; then
+    jobs=$("${0%/*}/agent-capacity" jobs)
+else
+    jobs=$(nproc)
+fi
+(( $# )) || { usage >&2; exit 2; }
+
+logs=$(mktemp -d)
+trap 'rm -rf -- "$logs"' EXIT
+declare -A running=()
+failed=0
+
+collect() {
+    local pid n status=0
+    wait -n -p pid || status=$?
+    # Bash can skip a child that died by signal when several finish together.
+    if [[ ! -v pid ]]; then
+        local pids=("${!running[@]}")
+        pid=${pids[0]}
+        status=0
+        wait "$pid" || status=$?
+    fi
+    n=${running[$pid]}
+    unset 'running[$pid]'
+    if (( status == 0 )); then
+        echo "PASS $n"
+    else
+        echo "FAIL $n (exit $status, last 4 KiB)"
+        tail -c 4096 "$logs/$n"
+        echo
+        failed=1
+    fi
+}
+
+number=0
+for check in "$@"; do
+    if (( ${#running[@]} >= jobs )); then collect; fi
+    ((++number))
+    bash -eo pipefail -c -- "$check" </dev/null >"$logs/$number" 2>&1 &
+    running[$!]=$number
+done
+while (( ${#running[@]} )); do collect; done
+exit "$failed"

@@ -41,6 +41,20 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - run: tests/verify/ubuntu.sh fast
+      - name: Package the headless tools
+        run: |
+          sed '/^# Private desktop/,$d' AGENTS.md > shell.md
+          git archive --format=tar.gz --prefix=owndesk/ --add-file=shell.md -o owndesk-headless.tar.gz HEAD -- \
+            LICENSE bin/agent-capacity bin/agent-check
+          sha256sum owndesk-headless.tar.gz > owndesk-headless.tar.gz.sha256
+          tools/cloud-init.sh > owndesk-headless.yaml
+          cloud-init schema -c owndesk-headless.yaml
+          sha256sum owndesk-headless.yaml > owndesk-headless.yaml.sha256
+      - uses: actions/upload-artifact@v6
+        with:
+          name: owndesk-headless
+          path: owndesk-headless.*
+          retention-days: 14
   installed:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     strategy:

@@ -1,3 +1,11 @@
+# Shell and code
+
+Group related reads and searches in one shell call. Keep output focused. When practical, run the relevant check immediately after editing.
+
+Before a large build, use `agent-capacity` when available to check CPU quotas, shared memory limits and disk space.
+
+For independent pass/fail checks, use `agent-check 'check one' 'check two'` when available. Run heavy builds one at a time. Use the shell directly for full logs or interactive commands.
+
 # Private desktop
 
 Use the `pyautogui` MCP server's `python` tool for private desktop work.

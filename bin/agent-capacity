@@ -1,0 +1,66 @@
+#!/usr/bin/awk -f
+# Show the Linux limits shared with other jobs. No systemd connection required.
+function readfile(path, line) {
+    getline line < path
+    close(path)
+    return line
+}
+
+# The group closest to its limit may be a parent with busy siblings.
+function memory(kind, limit, left) {
+    limit = readfile(dir "/memory." kind)
+    if (limit !~ /^[0-9]+$/) return
+    left = limit - current
+    if (!(kind in room) || left < room[kind]) {
+        room[kind] = left
+        summary[kind] = sprintf("memory.%s %d/%d MiB including cache (%s)",
+            kind, current / 1048576, limit / 1048576, dir == start ? "current" : "parent")
+    }
+}
+
+BEGIN {
+    while ((getline < "/proc/self/cgroup") > 0)
+        if (/^0::\//) group = substr($0, 4)
+    root = "/sys/fs/cgroup"
+    start = root (group == "/" ? "" : group)
+    dir = start
+    while (index(dir, root) == 1 && !index(group, "/../")) {
+        split(readfile(dir "/cpu.max"), cpu)
+        if (cpu[1] + 0 && (!quota || cpu[1] / cpu[2] <= quota)) {
+            quota = cpu[1] / cpu[2]
+            shared = dir == start ? "" : " (shared parent)"
+        }
+        current = readfile(dir "/memory.current")
+        memory("high")
+        memory("max")
+        sub(/\/[^/]+$/, "", dir)
+    }
+
+    cmd = "nproc"
+    cmd | getline n
+    if (close(cmd)) exit 1
+    if (ARGV[1] == "jobs") {
+        # Keep the last worker for fractional cores, bounded by CPU affinity.
+        if (quota && quota < n) n = int(quota) + (quota > int(quota))
+        print n
+        exit
+    }
+
+    cmd = "df -B1M --output=avail ."
+    cmd | getline
+    cmd | getline free
+    if (close(cmd)) exit 1
+    printf "nproc %d%s\n", n, quota ? sprintf(", quota %g cores%s", quota, shared) : ""
+    while ((getline < "/proc/meminfo") > 0)
+        if ($1 == "MemAvailable:") available = $2 / 1024
+    printf "Host available %d MiB, disk here %d MiB free\n", available, free
+    for (kind in summary) print summary[kind]
+
+    split("cpu memory io", resources)
+    for (i = 1; i <= 3; i++) {
+        name = resources[i]
+        if (split(readfile("/proc/pressure/" name), fields))
+            stalls = stalls " " name " " substr(fields[2], 7) "%"
+    }
+    if (stalls) print "Host stalls (10s)" stalls
+}
