@@ -1,0 +1,9 @@
+{"stock_bytes":1204453376,"alternate_bytes":1142767616,"alternate_build_ms":208996,"files":85827,"entries":107269,"stock_sha256":"384153af48aaba291afa90dce4307b6485d8a85faeb2de3f0dcdf425c0d7a366","alternate_sha256":"18a65d4461d155673d05dae885cfc266ea58726dd83cb7733eff147217a0fd1b"}
+{"trial":1,"arm":"stock","extract_ms":20160}
+{"trial":1,"arm":"alternate","extract_ms":14671}
+{"trial":2,"arm":"alternate","extract_ms":14711}
+{"trial":2,"arm":"stock","extract_ms":14703}
+{"trial":3,"arm":"stock","extract_ms":14710}
+{"trial":3,"arm":"alternate","extract_ms":14682}
+{"trial":4,"arm":"alternate","extract_ms":14699}
+{"trial":4,"arm":"stock","extract_ms":14740}

@@ -1,0 +1,3 @@
+{"phase": "initial", "bytes_initial": 607850496, "node_initial": {"v26.15.1": 153670584}}
+{"phase": "ready", "bytes_initial": 607850496, "node_initial": {"v26.15.1": 153670584}, "versions": {"node": {"version": "v26.15.1", "ms": 9.4}, "vp": {"version": "v1.12.0", "ms": 6.02}, "npm": {"version": "11.21.3", "ms": 213.04}, "npx": {"version": "11.21.3", "ms": 75.49}, "pnpm": {"version": "12.31.0", "ms": 641.02}, "bun": {"version": "1.5.0", "ms": 15.87}}, "bytes_ready": 674529280, "node_ready": {"v26.15.1": 153670584}}
+{"phase": "project", "pinned": "v24.24.0", "restored": "v26.15.1", "bytes": 888532992, "installed": {"v24.24.0": 126954960, "v26.15.1": 153670584}, "digest": "1e193434ed68879891780a08f5af37b37ca04365034900900b4b2f9abecfe747"}

@@ -92,13 +92,15 @@ def measure(image,c,patch,variant):
 
 
 def main(i):
-    assert 0<=i<16
-    rows=[r for line in (here/"predictions.jsonl").read_text().splitlines() if (r:=json.loads(line))["case"]==i]
+    probe=sys.argv[2:]==["probe"]
+    assert 0<=i<(32 if probe else 16)
+    source=here/("probe.jsonl" if probe else "predictions.jsonl")
+    rows=[r for line in source.read_text().splitlines() if (r:=json.loads(line))["case"]==i]
     name=rows[0]["instance"]
-    assert len(rows)>=2 and all(row["instance"]==name for row in rows)
-    image=json.loads((here/"pins.json").read_text())[name]
+    assert len(rows)==4 and all(row["instance"]==name for row in rows)
+    image=json.loads((here/("probe-pins.json" if probe else "pins.json")).read_text())[name]
     assert re.fullmatch(r"swebench/sweb[.]eval[.]x86_64[.][a-z0-9_.-]+@sha256:[0-9a-f]{64}",image)
-    c,=[r for r in dataset(int(i>=6)) if r["instance_id"]==name]
+    c,=[r for r in dataset(int(i>=(10 if probe else 6))) if r["instance_id"]==name]
     for attempt in range(3):
         if sp.run(["docker","pull","--quiet",image],stdout=sys.stderr).returncode==0:break
         time.sleep(5*(attempt+1))
@@ -106,7 +108,7 @@ def main(i):
     base=measure(image,c,"","base")
     gold=measure(image,c,c["patch"],"gold")
     for row in rows:
-        arm=row.get("round","a")+("-search" if row["search"] else "-plain")
+        arm=row.get("round","a")+("-probe" if row.get("probe") else "-search" if row.get("search") else "-plain")
         if row["applies"]=="ok":
             measure(image,c,row["patch"],arm)
         else:

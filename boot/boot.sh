@@ -120,7 +120,13 @@ for profile in "${profiles[@]}"; do
         -i "$key" -p 22367 -l ubuntu 127.0.0.1)
     until "${remote[@]}" true 2>/dev/null; do
         kill -0 "$pid"
-        (( SECONDS - start < 180 )) || exit 1
+        if (( SECONDS - start >= 120 )); then
+            echo "SSH timeout on $profile" >&2
+            "${remote[@]}" true || true
+            grep -Ei 'emergency|failure|failed|error|cloud-init|ssh.service|kernel panic|No bootable device|login:|timeout|timed out|grub|mounted root|read.only' "$profile.log" |
+                grep -vE '(^| )(ssh-|AAA|SHA256:|[a-zA-Z0-9+/]{48})' | cut -c1-180 | tail -35 >&2 || :
+            exit 1
+        fi
         sleep 2
     done
     {

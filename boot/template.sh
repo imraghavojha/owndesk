@@ -20,8 +20,8 @@ print("grep -c '^nameserver' /etc/resolv.conf || true")
 print("apt-get update -qq -o APT::Update::Error-Mode=any")
 print(line)
 print("apt-get check -qq; test -z \"$(dpkg --audit)\"")
-print("cloud-init clean --machine-id")
-print("test ! -s /etc/machine-id || grep -qx uninitialized /etc/machine-id")
+print("truncate -s 0 /etc/machine-id")
+print("test ! -s /etc/machine-id && test ! -s /var/lib/dbus/machine-id")
 print("test -z \"$(find /etc/ssh -name 'ssh_host_*_key' -print -quit)\"")
 PY
 start=$(tick)
@@ -44,7 +44,7 @@ sha256sum "$stock" ready.img > roots
 printf '{"build_ms":%d,"convert_ms":%d,"stock_bytes":%s,"ready_bytes":%s}\n' \
   "$((prepared-start))" "$((finish-prepared))" "$(size "$stock")" "$(size ready.img)" > "$reports/template.jsonl"
 
-profiles=(stock-1 ready-2 ready-3 stock-4)
+profiles=(ready-1 stock-2 stock-3 ready-4)
 template_instance() {
     image=$stock
     if [[ $profile == ready-* ]]; then image=ready.img; fi

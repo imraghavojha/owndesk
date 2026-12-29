@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe]
         default: server
         required: true
       samples:
@@ -25,7 +25,7 @@ permissions:
   contents: read
 jobs:
   repairs:
-    if: inputs.suite == 'repairs'
+    if: inputs.suite == 'repairs' || inputs.suite == 'probe'
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -35,6 +35,7 @@ jobs:
     timeout-minutes: 95
     env:
       ITEM: ${{ matrix.sample }}
+      SUITE: ${{ inputs.suite }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -44,11 +45,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ $RUNNER_ENVIRONMENT == github-hosted && $ITEM =~ ^([0-9]|1[0-5])$ ]]
+          [[ $RUNNER_ENVIRONMENT == github-hosted && $ITEM =~ ^([0-9]|[12][0-9]|3[01])$ ]]
           mkdir reports
           python3 -m venv "$RUNNER_TEMP/checker"
           "$RUNNER_TEMP/checker/bin/python" -m pip install --quiet --only-binary=:all: swebench==4.1.0
-          if [[ "$ITEM" == 8 ]]; then
+          if [[ "$ITEM" == 8 && "$SUITE" == repairs ]]; then
             # This evaluation image lacks the JUnit provider requested by Maven.
             # Fetch pinned dependencies on the runner. No evaluated code has network access.
             mkdir live/provider
@@ -61,7 +62,7 @@ jobs:
              chmod -R a+rX .)
           fi
           df -h /
-          "$RUNNER_TEMP/checker/bin/python" -B live/grade.py "$ITEM" | tee reports/grade.jsonl
+          "$RUNNER_TEMP/checker/bin/python" -B live/grade.py "$ITEM" "$SUITE" | tee reports/grade.jsonl
           jq -es 'length==6 and .[0].arm=="base" and .[0].failures>0 and .[1].arm=="gold" and .[1].success' reports/grade.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
