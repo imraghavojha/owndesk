@@ -444,7 +444,7 @@ case $verb in
             die 'Private desktop is missing or stale. Check agent-desktop monitor.'
         DISPLAY=${published%%$'\n'*}
         DBUS_SESSION_BUS_ADDRESS=${published#*$'\n'}
-        set_desktop_env
+        set_desktop_env attach
         require_current_desktop
         [[ $DISPLAY == "${AGENT_DESKTOP_EXPECTED_DISPLAY:-$DISPLAY}" &&
             $DBUS_SESSION_BUS_ADDRESS == "${AGENT_DESKTOP_EXPECTED_BUS:-$DBUS_SESSION_BUS_ADDRESS}" ]] ||
