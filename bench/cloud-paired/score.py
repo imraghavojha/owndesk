@@ -7,7 +7,9 @@ from pathlib import Path
 from statistics import median
 
 from compare import ALL, ARMS, PRIMARY, check_download, check_site, load, read
+from manager_report import checks as check_manager
 from site_fixture import Ticket, digest
+from xps_report import probes
 
 
 def paired(left, right):
@@ -184,8 +186,16 @@ def main():
         if admission_errors(rows):
             missed.append("admission")
         for folder in sorted(p for p in args.archive.glob("paired-*") if p.is_dir()):
-            if not smaller_install(read(folder / "host.jsonl")):
+            host = read(folder / "host.jsonl")
+            if not smaller_install(host):
                 missed.append(f"install/{folder.name}")
+            release = host[0]["harness"][:7]
+            try:
+                manager, = read(folder / "manager.jsonl")
+                check_manager(manager, release)
+                probes(read(folder / "probes.jsonl"), release)
+            except (AssertionError, FileNotFoundError, ValueError):
+                missed.append(f"acceptance/{folder.name}")
     for result in (*report(rows), *live_report(args.archive)):
         print(json.dumps(result, allow_nan=False))
         if args.require is None or result["width"] is None or result["task"] == "mix":
