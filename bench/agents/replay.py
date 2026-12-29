@@ -69,6 +69,8 @@ class Replay(BaseHTTPRequestHandler):
             if reply["call_id"] != f"call_{i - 1}":
                 raise ValueError("unexpected call ID")
             ok, size = grade(reply["output"], expected)
+            if not ok:
+                print(f"{run.profile}/{name}: {str(reply['output'])[:500]}", file=sys.stderr)
             run.calls.append(dict(name=name, ms=ms(arrived - run.sent), ok=ok, bytes=size))
         if i < len(run.steps):
             item = request_item(i, run.steps[i][1], run.profile, run.task)
