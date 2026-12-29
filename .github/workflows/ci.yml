@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor]
+        options: [server, node, monitor, shared]
         default: server
         required: true
 permissions:
@@ -76,4 +76,73 @@ jobs:
         with:
           name: ${{ inputs.suite }}-ubuntu-24.04
           path: ${{ runner.temp }}/measurements/*.json
+          retention-days: 14
+  shared:
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'shared'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          path: candidate
+          ref: e2beecab4028a767a55c68f8eeecdc3fac4b303e
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3os
+          ref: d40d76f0d684dceb67251a382da00bfffab57d78
+          path: t3os
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap ripgrep zstd
+          if ! bwrap --unshare-user --unshare-net --ro-bind / / -- /bin/true; then
+            sudo apt-get install -y -qq apparmor-profiles
+            sudo apparmor_parser -r /usr/share/apparmor/extra-profiles/bwrap-userns-restrict
+            bwrap --unshare-user --unshare-net --ro-bind / / -- /bin/true
+          fi
+          npm install --prefix "$RUNNER_TEMP/cli" --ignore-scripts --no-audit --no-fund @openai/codex@0.180.0
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+      - run: |
+          mkdir reports
+          {
+            git rev-parse HEAD
+            git -C candidate rev-parse HEAD
+            git -C t3os rev-parse HEAD
+            codex --version
+            git --version
+            python3 --version
+            uname -srmo
+            nproc
+            lscpu | grep 'Model name:'
+          } | tee reports/host.txt
+          git -C candidate apply "$PWD/shared/replay.patch"
+          for mode in sandboxcold fullcold; do
+            flags=()
+            if [[ $mode == fullcold ]]; then flags+=(--full-access); fi
+            while read -r arm task agents seed; do
+              sudo systemd-run --wait --pipe --collect --quiet --uid="$(id -u)" --gid="$(id -g)" \
+                --working-directory="$PWD/candidate" --setenv="PATH=$PATH" --setenv="T3=$PWD/t3os" \
+                -p PrivateNetwork=yes -p RuntimeMaxSec=160s -- \
+                python3 -B "$PWD/shared/trial.py" "$arm" "$task" "$agents" --seed "$seed" \
+                  "${flags[@]}" </dev/null >> "reports/$mode.jsonl"
+              n=$(wc -l < "reports/$mode.jsonl")
+              if ((n % 12 == 0)); then echo "$mode $n"; fi
+            done < <(jq -r '[.arm,.task,.agents,.seed] | @tsv' "shared/$mode.jsonl")
+            jq -s -e 'length == 96 and all(.[]; ([.turns[].sessions[].calls[]] | length) == (12*.agents))
+              and all(.[].turns[].sessions[].calls[]; .ok == true)' "reports/$mode.jsonl"
+          done
+        shell: bash
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: shared-${{ matrix.os }}
+          path: reports/
           retention-days: 14

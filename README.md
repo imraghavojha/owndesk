@@ -62,3 +62,7 @@ The [workflow](https://github.com/imraghavojha/owndesk/blob/44d3c54bb0dd5c8ddded
 - **Cache** set `NODE_COMPILE_CACHE` only during the trials. The first populated a new directory (40,584,285 bytes by `du -sb`), and the second reused it. A warm restart improved once. Steady-state throughput barely changed.
 - **Git** supplied an isolated global config with `core.fsmonitor=true` and `core.untrackedCache=true` during the trials. This tests a configuration change, without proving which repositories the reporter monitored. The first trial lost throughput at 20 threads. The second was within the control range. Faster isolated Git scans do not imply faster agent turns.
 - **Decision** Leave both settings out of the defaults. These short trials warrant further investigation before changing the host.
+
+## Concurrent Codex threads
+
+[Shared server results](shared/README.md) separate time to initialize the client, open concurrent threads and complete three turns. The tables include memory use, CPU cost and cold-start misses.
