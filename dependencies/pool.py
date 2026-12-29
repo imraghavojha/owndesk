@@ -1,7 +1,7 @@
 """Prepared worktrees, persistent overlays, disposable overlays and whole-checkout copies."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import json, os, shutil, sys, tempfile, time
+import json, sys, tempfile, time
 from overlay import allocated, exercise, git, module, run, source, usage, verify, wt
 
 base = wt.STORE.parent
@@ -39,7 +39,8 @@ def trial(pool,roots,seed,tmp):
             schedule.extend((n,t,modes[int(k)]) for k in order)
     for n,t,mode in schedule:
         print(fs,mode,n,t,file=sys.stderr,flush=True)
-        dirs=[Path(tempfile.mkdtemp(dir=tmp)) for i in range(n)]
+        folders=[tempfile.TemporaryDirectory(dir=tmp) for i in range(n)]
+        dirs=[Path(d.name) for d in folders]
         iteration=t+1
         def worker(i):
             slot=dirs[i]
@@ -75,7 +76,7 @@ def trial(pool,roots,seed,tmp):
                 (tree/"report.json").unlink()
                 git(tree,"restore","--source=HEAD","--staged","--worktree",".")
                 assert not git(tree,"status","--porcelain")
-            shutil.rmtree(dirs[i])
+            folders[i].cleanup()
         before=start()
         list(pool.map(clean,range(n)))
         cleanup=finish(before)
