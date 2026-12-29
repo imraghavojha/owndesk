@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core]
         default: server
         required: true
       verification:
@@ -392,11 +392,11 @@ jobs:
           retention-days: 14
 
   boot:
-    if: inputs.suite == 'boot'
+    if: inputs.suite == 'boot' || inputs.suite == 'core'
     strategy:
       fail-fast: false
       matrix:
-        series: ['26.04']
+        series: ['24.04', '26.04']
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     steps:
@@ -415,6 +415,18 @@ jobs:
           ref: d40d76f0d684dceb67251a382da00bfffab57d78
           path: reference
           persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.suite == 'core'
+        with:
+          ref: 4b88d5013e33ddd22c6cd20a9a60ed62de327e29
+          path: focused
+          persist-credentials: false
+      - name: Generate the two-tool profile
+        if: inputs.suite == 'core'
+        run: |
+          focused/tools/cloud-init.sh > boot/owndesk.yaml
+          echo '4b8fb4c5202e8e74d1c6a02fa76ea4f60ed78fb2e570e010901d22343d468117  boot/owndesk.yaml' | sha256sum -c -
+          ! grep -q agent-work boot/owndesk.yaml
       - name: Verify clean headless guests
         env:
           SERIES: ${{ matrix.series }}
