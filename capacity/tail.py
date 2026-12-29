@@ -25,8 +25,8 @@ if len(sys.argv) > 1:
     sys.exit()
 
 checks = ["python -B ../capacity/tail.py compress",
-          shlex.join(["gzip", "-t", data/"data/digits.csv.gz"]),
-          shlex.join(["grep", "-q", "china", data/"images/README.txt"]),
+          shlex.join(["gzip", "-t", str(data/"data/digits.csv.gz")]),
+          shlex.join(["grep", "-q", "china", str(data/"images/README.txt")]),
           "python -B -m json.tool --help >/dev/null"]
 assert int(subprocess.check_output([tools/"agent-capacity", "jobs"])) >= 4
 env = dict(PATH=str(root/"env/bin")+":/usr/bin:/bin", HOME=str(work), LANG="C.UTF-8")
