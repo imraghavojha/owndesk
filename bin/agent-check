@@ -3,7 +3,7 @@
 set -eu
 usage() {
     echo "Usage: agent-check [-j jobs] 'check one' 'check two' ..."
-    echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of each failed check."
+    echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
 if [[ ${1:-} == --help ]]; then usage; exit; fi
 if [[ ${1:-} == -j ]]; then
@@ -21,6 +21,7 @@ logs=$(mktemp -d)
 trap 'rm -rf -- "$logs"' EXIT
 declare -A running=()
 failed=0
+saved=
 
 collect() {
     local pid n status=0
@@ -41,6 +42,11 @@ collect() {
         tail -c 4096 "$logs/$n"
         echo
         failed=1
+        if (( $(stat -c %s "$logs/$n") > 4096 )); then
+            if [[ -z $saved ]]; then saved=$(mktemp -d); fi
+            mv -- "$logs/$n" "$saved/$n"
+            printf 'Full log %q\n' "$saved/$n"
+        fi
     fi
 }
 

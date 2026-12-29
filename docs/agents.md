@@ -56,17 +56,11 @@ For repeated C++ builds with the same directory layout, try [ccache with a works
 
 This can change paths embedded in the binary, including `__FILE__`. Check the results before adopting it. If several agents start with an empty cache and similar edits, [let one build populate the cache](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/dependencies/reuse.md) before starting the other builds together. Skip the wait when the cache is warm.
 
-## Keep full logs for a long check
+## Investigate a failed check
 
-To investigate an early error without repeating a long run, [save a copy of the output](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/checks/diagnostics.md). With `pipefail`, a failing command still fails its check even when `tee` succeeds.
+When a check fails with more than 4 KiB of output, `agent-check` prints the tail and a path to the complete log. Search that file for the first error before repeating the command. The tail alone missed the [complete diagnostic in 393 of 794 historical failures](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/checks/diagnostics.md).
 
-```sh
-check_logs=$(mktemp -d)
-export check_logs
-agent-check 'make test 2>&1 | tee "$check_logs/build"' 'pytest -q 2>&1 | tee "$check_logs/tests"'
-```
-
-Inspect the files in `"$check_logs"` as needed. Remove the directory when finished.
+Long failure logs can contain sensitive data. They stay in a private temporary directory until you remove them or the system clears it. To manage their lifetime, set `TMPDIR` to a private directory for the task. Successful checks and short failures leave no logs.
 
 ## Keep a job running after SSH logout
 
