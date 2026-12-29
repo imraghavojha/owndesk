@@ -39,6 +39,12 @@ if [[ $app == chrome-temp ]]; then
     cache=(--disk-cache-size=33554432 --media-cache-size=8388608)
 fi
 
+# Fill a new desktop on first use. Existing profiles and explicit Chrome
+# switches keep their own window placement.
+if [[ ! -e "$profile/Local State" && " $* " != *" -"* ]]; then
+    set -- --start-maximized "$@"
+fi
+
 # Use the same binary for every alias, with absolute paths to avoid recursion.
 for browser in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chromium /usr/bin/chromium-browser; do
     if [[ -x $browser ]]; then
@@ -47,7 +53,7 @@ for browser in /usr/bin/google-chrome /usr/bin/google-chrome-stable /usr/bin/chr
         # the components bundled with its release until the package updates.
         exec "$browser" "--user-data-dir=$profile" "${cache[@]}" --no-first-run \
             --password-store=basic --no-default-browser-check --disable-background-mode \
-            --disable-sync --disable-gpu --disable-component-update \
+            --disable-sync --disable-component-update \
             --disable-features=ChromeWhatsNewUI,SpareRendererForSitePerProcess,OptimizationHints \
             --hide-crash-restore-bubble --ozone-platform=x11 \
             --force-renderer-accessibility \
