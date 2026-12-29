@@ -7,9 +7,7 @@ from pathlib import Path
 from statistics import median
 
 from compare import ALL, ARMS, PRIMARY, check_download, check_site, load, read
-from manager_report import checks as check_manager
 from site_fixture import Ticket, digest
-from xps_report import probes
 
 
 def paired(left, right):
@@ -174,6 +172,29 @@ def smaller_install(host):
     return 0 < sizes.get("box", 0) < sizes.get("t3", 0)
 
 
+def check_acceptance(folder, release):
+    manager, = read(folder / "manager.jsonl")
+    assert manager["release"] == release
+    for name in ("launcher", "workers", "separate_variables", "timeout_reaped", "recovery", "sibling"):
+        assert manager[name] is True, name
+
+    rows = read(folder / "probes.jsonl")
+    expected = (("switch", "profiles"), ("temporary", "form"), ("wait-editor", "editor"), ("web", "form"))
+    assert len(rows) == len(expected)
+    for row, (op, task) in zip(rows, expected):
+        assert row["release"] == release and row["openbox"] and row["native_keys"]
+        assert 0 < row["screen_ms"] <= row["finish_ms"] <= row["total_ms"]
+        assert "python." + op in [call["op"] for call in row["calls"]]
+        assert row["task"] == task
+        ticket = Ticket(row["seed"], task, 1, 0)
+        if task == "form":
+            assert row["download"]["count"] == 1
+            assert row["download"]["observed"] == digest(ticket.csv)
+        elif task == "editor":
+            assert row["files"]["draft"]["observed"] == digest(ticket.item.encode())
+            assert row["files"]["note"]["observed"] == digest((ticket.item + "\n" + ticket.qty).encode())
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
@@ -191,9 +212,7 @@ def main():
                 missed.append(f"install/{folder.name}")
             release = host[0]["harness"][:7]
             try:
-                manager, = read(folder / "manager.jsonl")
-                check_manager(manager, release)
-                probes(read(folder / "probes.jsonl"), release)
+                check_acceptance(folder, release)
             except (AssertionError, FileNotFoundError, ValueError):
                 missed.append(f"acceptance/{folder.name}")
     for result in (*report(rows), *live_report(args.archive)):

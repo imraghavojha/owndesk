@@ -34,15 +34,19 @@ Use seeds 29101–29104 for the initial 0.0.8 comparison. Reserve 41001–41012 
 
 ## Recheck an archive
 
-From the repository root, run the following with Python 3.12.
+The [0.0.8 archive](https://github.com/imraghavojha/owndesk/tree/evidence/t3os-v0.0.8) keeps the raw records and the missed targets for each campaign. From the repository root, use the same scorer for both arms. The last command exits nonzero when the run missed a target.
 
 ```sh
-python3 -B bench/cloud-paired/compare.py bench/cloud-paired/evidence/51922082175
-python3 -B bench/cloud-paired/manager_report.py
-python3 -B bench/cloud-paired/xps_report.py
+git fetch origin evidence/t3os-v0.0.8
+archive=$(mktemp -d)
+git archive FETCH_HEAD | tar -x -C "$archive"
+(cd "$archive" && sha256sum --quiet -c SHA256SUMS)
+python3 -B bench/cloud-paired/score.py "$archive/52477084578" --require 0.8
 ```
 
-Each folder contains the plan at the measured Git commit and the original compressed JSON lines. The reader checks both release identities, seed completeness, arm balance, resource limits, all 30 batches and 84 submissions per arm per seed. It regenerates expected text, receipt and CSV digests, checks submission sequences and verifies trial counts against batch grades. It cannot recover a screenshot or infer what a real user would have seen.
+The [0.0.6 snapshot](https://github.com/imraghavojha/owndesk/tree/056cba09c071fac1c6bffd28b8dd4282cb04ab10/bench/cloud-paired) holds the ten earlier campaigns and their exact replay scripts. This checkout retains [one complete two-host run](evidence/51914826648) for the offline tests.
+
+Each folder contains the plan at the measured Git commit and the original JSON lines, optionally gzip-compressed. The reader checks both release identities, seed completeness, arm balance, resource limits, all 30 batches and 84 submissions per arm per seed. It regenerates expected text, receipt and CSV digests, checks submission sequences and verifies trial counts against batch grades. It cannot recover a screenshot or infer what a real user would have seen.
 
 - `mix` includes native save, Chrome order and CSV, browser-to-editor transfer, Unicode with a decoy window, recovery after killing the test editor and a synthetic return visit. Each has widths 1, 2 and 4. A missing enrollment fails the corresponding visit. Enrollment time is reported separately.
 - `queue` is a client-side backlog of three waves at each width. Each job gets a fresh thread and its slot is reused only after stop. The separate `admission` record checks that a third arrival waits on OwnDesk at a cap of two and that an existing editor survives.
@@ -50,10 +54,10 @@ Each folder contains the plan at the measured Git commit and the original compre
 - `rate` divides correct jobs by the sum of batch wall times and scales to one hour. `inclusive` adds the measured stop phase. Queue timing already includes stop. Failed attempts consume elapsed time in both. Neither rate includes provisioning, deliberate idle or model time.
 - `screen`, `first`, `finish` and `stop` are nearest-rank medians in milliseconds. The first two include attempts reaching the respective milestone. Finish uses correct jobs. Stop measures the batch. The all-attempt p95 treats failures as never completed. CPU is seconds per correct job, excluding the separate stop phase. `faster` counts OwnDesk wins on shared successes.
 - `delta_ms` is the median paired finish difference for jobs that both passed. Positive means OwnDesk took longer. `mean_gap_ms` splits the mean paired difference into admission, private screen including MCP, app readiness, first verified input, and the rest of the task. Admission includes queue delay. An editor launch counts toward app readiness. Recovery includes the second editor launch in the last interval.
-- `clean_rates` uses only the same batches where every job passed on both stacks. This excludes failed batches and the time they consumed. Use the overall rates to assess delivered work. The XPS checker also verifies the presence and order of extra VM checks and the recorded hashes for saved files and downloads.
+- `clean_rates` uses only the same batches where every job passed on both stacks. This excludes failed batches and the time they consumed. Use the overall rates to assess delivered work.
 - A job fails for an error on **either** stack or an extra acceptance check. See the per-arm records and the workflow log. A failed acceptance check may have no row in `probes.jsonl`. The later campaigns run the extra checks after the timed OwnDesk trials.
 
-The [manager report](../../docs/desktop-manager.md) includes each rollout stage. The checker verifies the recorded cgroup placement, the extra acceptance probes and local evidence. It also gives the median gap after dropping each whole VM in turn. These ranges measure sensitivity to the sample and have no confidence level. The timing tables use the original submissions even if a later replay passed.
+The [manager report](../../docs/desktop-manager.md) explains what these measurements cover. The scorer checks launcher placement, worker separation, timeout recovery, saved file and download digests, and successful cleanup.
 
 ## Reproduce on disposable hosts
 

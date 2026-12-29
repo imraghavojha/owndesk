@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 LAB = Path(__file__).resolve().parents[1] / "bench/cloud-paired"
+SAMPLE = LAB / "evidence/51914826648"
 sys.path.insert(0, str(LAB))
 import compare
 import score
@@ -14,8 +15,7 @@ import score
 class Replay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        source = LAB / "evidence/51914115289"
-        cls.trials = {r["task"]: r for r in compare.load(source)
+        cls.trials = {r["task"]: r for r in compare.load(SAMPLE)
                       if r["event"] == "trial" and r["arm"] == "box" and r["ok"]}
 
     def test_false_success(self):
@@ -76,7 +76,7 @@ class Replay(unittest.TestCase):
             return data
 
         with patch.object(compare, "read", damaged), self.assertRaises(AssertionError):
-            compare.load(LAB / "evidence/51914115289")
+            compare.load(SAMPLE)
 
     def test_only_matched_jobs_with_equal_host_weight(self):
         left = {(1, 0): 10, (1, 1): 10, (2, 0): 40, (3, 0): 2}
@@ -101,7 +101,7 @@ class Replay(unittest.TestCase):
         self.assertFalse(score.smaller_install([own, dict(other, bytes=42)]))
 
     def test_admission_verifies_files_and_all_three_stops(self):
-        rows = compare.load(LAB / "evidence/51914115289")
+        rows = compare.load(SAMPLE)
         group = [r for r in rows if r.get("task") == "admission" and r["arm"] == "box" and r["seed"] == rows[0]["seed"]]
         compare.check_admission(group)
         self.assertFalse(score.admission_errors(group))
