@@ -1,0 +1,110 @@
+"""Nested parallelism in one batch of independent checks, inside a measured CPU quota."""
+import hashlib, json, os, shlex, shutil, subprocess, sys, time, warnings
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+source = root / "zlib"
+work = root / "work"
+tools = root / "focused/bin"
+
+
+def fit(i, dest):
+    import numpy as np
+    from sklearn.datasets import load_digits
+    from sklearn.exceptions import ConvergenceWarning
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.model_selection import StratifiedKFold
+    from sklearn.preprocessing import StandardScaler
+    warnings.simplefilter("error", ConvergenceWarning)
+    X, y = load_digits(return_X_y=True)
+    fold = StratifiedKFold(n_splits=4, shuffle=True, random_state=42)
+    train, test = list(fold.split(X, y))[i]
+    scale = StandardScaler().fit(X[train])
+    model = LogisticRegression(max_iter=500, tol=1e-7)
+    model.fit(scale.transform(X[train]), y[train])
+    probs = model.predict_proba(scale.transform(X[test]))
+    assert (probs.argmax(axis=1) == y[test]).mean() > .94
+    np.save(dest, probs)
+
+
+def prepare(kind, i, path):
+    if kind == "fit":
+        return f"python -B ../capacity/nested.py fit {i} {path}.npy"
+    if kind == "image":
+        # The two example photographs distributed with scikit-learn.
+        prog = shutil.which("magick") or shutil.which("convert")
+        img = next((root/"env/lib").glob("python*/site-packages/sklearn/datasets/images/" +
+                                        ["china.jpg", "flower.jpg"][i%2]))
+        return shlex.join([prog, str(img), "-resize", "1800x1200!", "-unsharp", "0x1.2",
+                           "-rotate", str(90*i), "-depth", "8", "RGB:"+path])
+    if kind == "search":
+        return f"git -C ../zlib grep -n -F -e deflate -e inflate -- '*.c' '*.h' > {path}"
+    assert kind == "build"
+    tree = work / (path+"-src")
+    shutil.rmtree(tree, ignore_errors=True)
+    shutil.copytree(source, tree, ignore=shutil.ignore_patterns(".git"))
+    subprocess.run(["./configure"], cwd=tree, check=True, stdout=subprocess.DEVNULL)
+    return (f'cd {tree.name} && make -j"$(nproc)" && make test > run.log && '
+            f'test "$(grep -c "test OK" run.log)" = 3 && cp libz.a ../{path}')
+
+
+def stats():
+    group = Path("/sys/fs/cgroup") / Path("/proc/self/cgroup").read_text().strip().split("::")[1].lstrip("/")
+    return {k:int(v) for k,v in (x.split() for x in (group/"cpu.stat").read_text().splitlines())}
+
+
+def measure(kind, quota, variant, trial):
+    cases = dict(model=["fit"]*4, images=["image"]*4, code=["build"]*4,
+                 mixed=["fit","build","image","search"], uneven=["build"]+["search"]*3)
+    jobs = int(subprocess.check_output([tools/"agent-capacity", "jobs"]))
+    assert jobs == int(quota)//100
+    env = dict(PATH=str(root/"env/bin")+":/usr/bin:/bin", HOME=str(work), LANG="C.UTF-8")
+    if variant == "single":
+        env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
+    checks = []
+    for i, task in enumerate(cases[kind]):
+        path = f"out{i}"
+        for suffix in ["",".npy"]:
+            (work/(path+suffix)).unlink(missing_ok=True)
+        checks.append(prepare(task,i,path))
+    nproc = int(subprocess.check_output(["nproc"],env=env))
+    before = stats()
+    start = time.perf_counter()
+    result = subprocess.run([tools/"agent-check","-j",str(jobs),*checks], cwd=work, env=env,
+                            capture_output=True, text=True, timeout=180)
+    wall = time.perf_counter()-start
+    after = stats()
+    assert result.returncode==0 and sorted(result.stdout.splitlines())==[f"PASS {i+1}" for i in range(4)], (result.stdout,result.stderr)
+    verified = []
+    for i,task in enumerate(cases[kind]):
+        path = work/(f"out{i}"+(".npy" if task=="fit" else ""))
+        ref = work/f"ref-{task}-{i}"
+        data = path.read_bytes()
+        assert len(data)>5000
+        if task=="image":
+            assert len(data)==1800*1200*3
+        if not ref.exists():
+            shutil.copyfile(path,ref)
+        if task=="fit":
+            import numpy as np
+            x,y = np.load(ref),np.load(path)
+            np.testing.assert_allclose(x,y,atol=1e-7,rtol=1e-6)
+            np.testing.assert_array_equal(x.argmax(axis=1),y.argmax(axis=1))
+        else:
+            assert data==ref.read_bytes()
+        verified.append(dict(task=task,sha256=hashlib.sha256(data).hexdigest()))
+    print(json.dumps(dict(workload=kind,quota=int(quota),variant=variant,trial=int(trial),jobs=jobs,nproc=nproc,
+        wall_s=round(wall,5),cpu_s=round((after["usage_usec"]-before["usage_usec"])/1e6,5),
+        throttled=after["nr_throttled"]-before["nr_throttled"],outputs=verified)))
+
+
+if sys.argv[1]=="fit":
+    fit(int(sys.argv[2]), sys.argv[3])
+elif sys.argv[1]=="plan":
+    for i in range(4):
+        for q in ([100,200,400] if i%2==0 else [400,200,100]):
+            for j,name in enumerate(["model","images","code","mixed","uneven"]):
+                for v in (["default","single"] if (i+j)%2==0 else ["single","default"]):
+                    print(name,q,v,i)
+else:
+    measure(*sys.argv[1:])

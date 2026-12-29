@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested]
         default: server
         required: true
       project:
@@ -653,6 +653,65 @@ jobs:
         if: always()
         with:
           name: ${{ matrix.project }}-${{ matrix.os }}
+          path: reports/
+          retention-days: 14
+
+  nested:
+    if: inputs.suite == 'nested'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ['ubuntu-24.04', 'ubuntu-26.04']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          path: zlib
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2
+          path: focused
+          persist-credentials: false
+      - name: Check inner thread counts on cold independent commands
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends imagemagick
+          mkdir reports work
+          python3 -m pip install -q --target "$RUNNER_TEMP/tools" 'uv==0.9.28'
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH" UV_PYTHON_INSTALL_DIR="$RUNNER_TEMP/managed"
+          uv python install 3.11.14 --no-bin
+          uv venv --python "$(uv python find --managed-python 3.11.14)" env
+          uv pip install --python env/bin/python numpy==2.3.5 scipy==1.16.3 scikit-learn==1.8.0 threadpoolctl==3.6.0 joblib==1.5.2
+          {
+            uname -srmo
+            lscpu | grep 'Model name:'
+            nproc --version | head -1
+            nproc
+            git -C zlib rev-parse HEAD
+            env/bin/python -V
+            uv pip freeze --python env/bin/python
+            if command -v magick >/dev/null; then magick -version; else convert -version; fi
+            env/bin/python -c 'import sklearn,threadpoolctl;print([(p["user_api"],p["version"],p["num_threads"]) for p in threadpoolctl.threadpool_info()])'
+          } | tee reports/host.txt
+          python3 -B capacity/nested.py plan > "$RUNNER_TEMP/plan"
+          while read -r name quota variant trial; do
+            sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
+              --working-directory="$PWD" -p PrivateNetwork=yes -p CPUQuota="$quota%" \
+              -- "$PWD/env/bin/python" -B capacity/nested.py "$name" "$quota" "$variant" "$trial" </dev/null
+          done < "$RUNNER_TEMP/plan" | tee reports/nested.jsonl
+          jq -es 'length==120 and all(.outputs|length==4)' reports/nested.jsonl
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: nested-${{ matrix.os }}
           path: reports/
           retention-days: 14
 
