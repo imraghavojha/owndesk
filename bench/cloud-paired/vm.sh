@@ -4,7 +4,8 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")/../.."
 source /etc/os-release
-[[ $ID == ubuntu && $VERSION_ID == 24.04 && $UID != 0 && $(cat /proc/1/comm) == systemd ]]
+[[ $ID == ubuntu && ( $VERSION_ID == 24.04 || $VERSION_ID == 26.04 ) && $UID != 0 && $(cat /proc/1/comm) == systemd ]]
+[[ $VERSION_ID == "$(jq -er '.ubuntu // "24.04"' bench/cloud-paired/plan.json)" ]]
 [[ ${RUNNER_ENVIRONMENT:-} == github-hosted || ${PAIRED_DISPOSABLE_VM:-} == yes ]]
 [[ -r /sys/fs/cgroup/cgroup.controllers ]]
 [[ $1 =~ ^[0-9]{1,9}$ ]]
@@ -26,9 +27,9 @@ chrome=$(/usr/bin/google-chrome-stable --version)
 digest=$(sha256sum /opt/google/chrome/chrome | cut -d' ' -f1)
 jq -nc --arg kernel "$(uname -r)" --arg cpu "$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2-)" \
     --arg cpus "$cpus" --arg chrome "$chrome" --arg digest "$digest" --arg image "${ImageVersion:-manual}" \
-    --arg candidate "$candidate" --arg t3 "$t3" --arg harness "$(git rev-parse HEAD)" --arg run "${GITHUB_RUN_ID:-manual}" \
+    --arg ubuntu "$VERSION_ID" --arg candidate "$candidate" --arg t3 "$t3" --arg harness "$(git rev-parse HEAD)" --arg run "${GITHUB_RUN_ID:-manual}" \
     --argjson seed "$1" --arg suite "$(jq -er .suite bench/cloud-paired/plan.json)" \
-    '{event:"host",kernel:$kernel,cpu:$cpu,cpus:$cpus,chrome:$chrome,chrome_sha256:$digest,image:$image,lifecycle:"fresh",
+    '{event:"host",ubuntu:$ubuntu,kernel:$kernel,cpu:$cpu,cpus:$cpus,chrome:$chrome,chrome_sha256:$digest,image:$image,lifecycle:"fresh",
       candidate:$candidate,t3:$t3,harness:$harness,run:$run,seed:$seed,suite:$suite}' | tee reports/host.jsonl
 systemd-run --version
 systemd-run --help | grep expand-environment

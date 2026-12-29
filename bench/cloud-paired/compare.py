@@ -130,6 +130,8 @@ def load(root):
         host = read(folder / "host.jsonl")
         seed = int(folder.name.split("-")[1])
         assert host[0]["seed"] == seed and seed not in seeds and host[0]["t3"] == t3
+        if "ubuntu" in plan:
+            assert host[0]["ubuntu"] == plan["ubuntu"]
         seeds.add(seed)
         assert re.fullmatch("[0-9a-f]{40}", host[0]["harness"])
         if "candidate" in host[0] or "t3" in plan:

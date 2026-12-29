@@ -1,6 +1,8 @@
 # Paired desktop replay
 
-The lab compares two desktop components on the same disposable Ubuntu 24.04 runner. It installs T3 OS v0.0.8 at `d40d76f` and the checked-out OwnDesk runtime with Openbox. The lab uses different local users, private profiles, identical Chrome binaries, two cores, 6 GiB per slice, no swap and loopback networking for the measured processes. One stack runs at a time, in balanced order. No model, external account, human viewer, or OS installer participates.
+The lab compares two desktop components on the same disposable Ubuntu runner. It installs T3 OS v0.0.8 at `d40d76f` and the checked-out OwnDesk runtime with Openbox. The lab uses different local users, private profiles, identical Chrome binaries, two cores, 6 GiB per slice, no swap and loopback networking for the measured processes. One stack runs at a time, in balanced order. No model, external account, human viewer, or OS installer participates.
+
+The plan selects Ubuntu 24.04 (the default) or 26.04 with the `ubuntu` field. Each host records the installed version. Score the two versions separately.
 
 ## How to read the comparison
 
