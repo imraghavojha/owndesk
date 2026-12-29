@@ -35,6 +35,21 @@ agent-capacity
 
 The archive contains the three executables, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
 
+## Start a coding VM
+
+For a fresh Ubuntu cloud image, run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
+
+First boot installs the three tools in `/usr/local/bin`, plus Git, the C/C++ build tools, Python virtual environments, ripgrep, SQLite and a few shell utilities. It needs access to the Ubuntu package mirrors. Bring your own agent client and project-specific runtimes. The profile leaves login settings alone and starts no OwnDesk service.
+
+After connecting, run
+
+```sh
+cloud-init status --wait
+agent-capacity
+agent-check 'git --version' 'python -c "import sqlite3"'
+cat /usr/local/share/owndesk/shell.md
+```
+
 ## Use a private desktop
 
 <p align="center"><img src="assets/demo.gif" width="720" alt="Four agents on one laptop, each on its own desktop with its own plushie cursor: a Logisim circuit, a LibreOffice chart, a Wikipedia note in a text editor, and a web form. Played at 2x."><br><sub>Cursors by <a href="https://prathje.github.io/plushies/">plushies</a></sub></p>
