@@ -1,6 +1,6 @@
 """Check the installed JS runtimes after a clean T3 OS boot."""
 from pathlib import Path
-import hashlib, json, os, subprocess as sp, sys, time, tempfile
+import hashlib, json, os, re, subprocess as sp, sys, time, tempfile
 
 def command(*argv, cwd=None):
     return sp.check_output(argv,stdin=sp.DEVNULL,timeout=150,cwd=cwd).decode().strip()
@@ -22,12 +22,14 @@ def runtimes():
     return files
 
 out=dict(bytes_initial=usage(),node_initial=runtimes())
+print(json.dumps({"phase":"initial",**out}),flush=True)
 out["versions"]={}
 for name in ("node","vp","npm","npx","pnpm","bun"):
     t=time.monotonic()
-    version=command(name,"--version")
-    assert version and len(version)<240
-    out["versions"][name]=dict(version=version.splitlines()[-1],ms=round((time.monotonic()-t)*1000,2))
+    text=sp.check_output([name,"--version"],stdin=sp.DEVNULL,stderr=sp.STDOUT,timeout=150).decode()
+    version=re.search(r"v?\d+\.\d+\.\d+",text)
+    assert version,(name,len(text))
+    out["versions"][name]=dict(version=version[0],ms=round((time.monotonic()-t)*1000,2))
 out.update(bytes_ready=usage(),node_ready=runtimes())
 print(json.dumps({"phase":"ready",**out}),flush=True)
 version=out["versions"]["node"]["version"]
@@ -49,7 +51,7 @@ console.log(createHash("sha256").update(bytes).digest("hex"))
     assert command("npm","run","--silent","verify",cwd=wd)==expected
     pinned="24" if not version.startswith("v24.") else "22"
     (wd/".node-version").write_text(pinned+"\n")
-    changed=command("node","--version",cwd=wd)
+    changed=command("node","--version",cwd=wd).splitlines()[-1]
     assert changed.startswith("v"+pinned+"."),changed
     assert command("node","check.mjs",cwd=wd)==expected
     assert command("node","--version")==version
