@@ -2,11 +2,13 @@
 from collections import Counter
 import gzip
 import json
-from math import ceil
+from math import ceil, isfinite
 from pathlib import Path
+import re
 import sys
 from statistics import mean, median
 
+from schedule import order as scheduled_order
 from site_fixture import Ticket, digest
 
 PRIMARY = ("native", "form", "mixed", "unicode", "recovery", "visit")
@@ -28,6 +30,31 @@ def read(path):
         return [json.loads(line) for line in stream]
 
 
+def check_site(task, ticket, site):
+    """Reconstruct the expected HTTP trace from the seed, including its POST bytes."""
+    assert not site["wrong_profile"] and not site["untrusted"]
+    assert site["downloads"] == int(task in ("form", "tools"))
+    assert site["copies"] == ([dict(trusted=True, focused=True, full=True)] if task == "mixed" else [])
+    if task == "mixed":
+        hits, first, ready, posts = ["copy"], [], ["copy"], []
+    elif task in ("form", "tools"):
+        hits, first, ready = ["form", "download"], ["form"], ["form", "receipt"]
+        posts = [("order", f"item={ticket.item}&qty={ticket.qty}&priority=yes")]
+    else:
+        hits, first, ready = ["start"], ["start"], ["enrolled", "start"]
+        posts = [("join", "member=" + ticket.tag)]
+        if task == "visit":
+            assert type(site["remembered"]) is bool
+            stage = "resume" if site["remembered"] else "identify"
+            hits.append("visit")
+            first.append(stage)
+            ready.extend([stage, "confirmed"])
+            member = "" if site["remembered"] else f"member={ticket.tag}&"
+            posts.append(("confirm", member + "qty=" + ticket.qty))
+    assert site["hits"] == hits and site["first"] == sorted(first) and site["ready"] == sorted(ready)
+    assert site["posts"] == [dict(action=action, exact=True, sha256=digest(body.encode())) for action, body in posts]
+
+
 def check_trial(row):
     task = row["task"]
     ticket = Ticket(row["seed"], "return" if task == "visit" else task, row["n"], row["i"])
@@ -35,7 +62,15 @@ def check_trial(row):
     if not row["ok"]:
         assert row.get("error")
         return
-    assert not row.get("error") and row["screen_ms"] <= row["elapsed_ms"] <= row["finish_ms"]
+    assert not row.get("error")
+    assert re.fullmatch(r":1(?:0[1-9]|[1-3][0-9]|40)" if row["arm"] == "t3" else r":[2-9][0-9]", row["display"])
+    assert 0 <= row["admit_ms"] and 0 < row["connect_ms"] <= row["screen_ms"]
+    if task != "idle":
+        assert row["screen_ms"] <= row["ready_ms"] <= row["input_ms"] <= row["elapsed_ms"]
+    assert row["screen_ms"] <= row["elapsed_ms"] <= row["finish_ms"] and isfinite(row["finish_ms"])
+    assert [call["op"] for call in row["calls"][:3]] == ["initialize", "notifications/initialized", "tools/list"]
+    assert len(row["calls"]) >= 4 and all(c["ms"] >= 0 and not c.get("error") for c in row["calls"])
+    assert sum(c["ms"] for c in row["calls"]) <= row["elapsed_ms"]
     files = {}
     if task in ("native", "unicode", "recovery", "queue"):
         draft = ticket.item
@@ -54,12 +89,8 @@ def check_trial(row):
         result = row["download"]
         assert result["expected"] == result["observed"] == digest(ticket.csv)
         assert result["count"] == row["site"]["downloads"] == 1
-    if task in ("form", "tools", "return", "visit"):
-        site = row["site"]
-        assert not site["wrong_profile"] and not site["untrusted"]
-        actions = {"return": ["join"], "visit": ["join", "confirm"]}.get(task, ["order"])
-        assert [p["action"] for p in site["posts"]] == actions
-        assert all(p["exact"] for p in site["posts"])
+    if task in ("form", "tools", "return", "visit", "mixed"):
+        check_site(task, ticket, row["site"])
 
 
 def load(root):
@@ -77,9 +108,15 @@ def load(root):
         seed = int(folder.name.split("-")[1])
         assert host[0]["seed"] == seed and seed not in seeds and host[0]["t3"] == t3
         seeds.add(seed)
-        heads.add(host[0]["harness"])
+        assert re.fullmatch("[0-9a-f]{40}", host[0]["harness"])
+        if "candidate" in host[0] or "t3" in plan:
+            assert host[0]["candidate"] == host[0]["harness"]
+        heads.add((host[0]["harness"], host[0]["run"]))
         order, = [tuple(r["arms"]) for r in host if r["event"] == "order"]
-        assert set(order) == set(ARMS)
+        assert sorted(order) == sorted(ARMS)
+        assert [r["arm"] for r in host if r["event"] == "release"] == list(order)
+        if "t3" in plan:
+            assert order == scheduled_order(seed, plan) and host[0]["lifecycle"] == "fresh"
         orders[order] += 1
         for arm in ARMS:
             release, = [r["sha"] for r in host if r["event"] == "release" and r["arm"] == arm]
@@ -100,7 +137,20 @@ def load(root):
                 total = n * (3 if t == "queue" else 1)
                 assert sorted(r["i"] for r in trials) == list(range(total))
                 assert total == batch["total"] and sum(r["ok"] for r in trials) == batch["passed"]
-                assert batch["wall_ms"] > 0
+                assert 0 < batch["wall_ms"] < float("inf") and batch["cpu"]["usage_usec"] > 0
+                assert max(r["finish_ms"] for r in trials) <= batch["wall_ms"]
+                if t != "queue":
+                    assert 0 < batch["stop_ms"] < float("inf")
+                    displays = [r["display"] for r in trials if "display" in r]
+                    assert len(displays) == len(set(displays))
+                stops = [r for r in rows if r["event"] == "stop" and r["task"] == t and r["n"] == n]
+                # No desktop is allocated when the prior enrollment failed.
+                assert sorted(r["i"] for r in stops) == sorted(
+                    r["i"] for r in trials if r.get("error") != "enrollment-failed")
+                for stop in stops:
+                    assert 0 <= stop["ms"] < float("inf")
+                    if "t3" in plan and not stop.get("error"):
+                        assert 0 <= stop["disconnect_ms"] <= stop["ms"]
                 for row in trials:
                     check_trial(row)
             assert not expected

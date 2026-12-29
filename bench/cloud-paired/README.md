@@ -1,6 +1,19 @@
 # Paired desktop replay
 
-The lab compares two desktop components on the same disposable Ubuntu 24.04 runner. It installs T3OS v0.0.6 at `808d723` and the checked-out OwnDesk runtime with Openbox. The lab uses different local users, private profiles, identical Chrome binaries, two cores, 6 GiB per slice, no swap and loopback networking for the measured processes. One stack runs at a time, in balanced order. No model, external account, human viewer, or OS installer participates.
+The lab compares two desktop components on the same disposable Ubuntu 24.04 runner. It installs T3 OS v0.0.8 at `d40d76f` and the checked-out OwnDesk runtime with Openbox. The lab uses different local users, private profiles, identical Chrome binaries, two cores, 6 GiB per slice, no swap and loopback networking for the measured processes. One stack runs at a time, in balanced order. No model, external account, human viewer, or OS installer participates.
+
+## How to read the comparison
+
+Fresh jobs use T3 OS's anonymous MCP session. T3 OS 0.0.8 keeps named screens for up to 30 minutes, so a named disconnect no longer means the desktop was destroyed. OwnDesk supplies a unique ID and explicitly stops the desktop. The second half of a return visit reuses the enrollment ID after full shutdown. Both remembered identity and re-entry are valid, and the site records which occurred. Keep the enrollment time and any fallback visible. Historical runs at 0.0.6 used named sessions and polled the space list with its CLI.
+
+Run `python3 -B bench/cloud-paired/score.py ARCHIVE --require 0.8` to check a campaign. Include the measured commit's `plan.json` alongside every `paired-SEED` directory. The command prints JSON lines, exits nonzero for an incomplete campaign and lists missed task/width combinations on stderr. It reports the six-task mix for continuity, and tests the individual workloads at widths 1, 2 and 4. A fast pooled result cannot offset a slow task.
+
+- `elapsed` is the median of per-VM median OwnDesk / T3 OS completion ratios on identical successful jobs. Each VM has equal weight. A ratio of 0.8 means 20% less elapsed time, 0.5 means twice the speed.
+- `through_stop`, `cpu` and `pss` use identical fully successful batches. The first two include teardown. PSS measures the whole user slice at the end of work, or during the first queue wave. Snapshots with exited or unreadable processes are omitted and the number of matched snapshots is printed. This is neither peak RAM nor install size.
+- `correct_per_hour` includes failed attempts and teardown. The all-attempt p95 is null if too many jobs failed. The time target applies to paired completion and batch time through stop. The check additionally requires lower measured PSS, successful cleanup and at least 20% fewer errors wherever T3 OS had errors. Zero errors on both sides is a tie.
+- The desktop sizes are 1280×800 for OwnDesk and 1440×900 for T3 OS. Report this difference, the asymmetric Playwright probe, and any failed grades alongside comparisons. A successful run describes these scripts and machines only.
+
+Use seeds 29101–29104 for the initial 0.0.8 comparison. Reserve 41001–41012 for confirmation after tuning. Use other seeds for development. Keep a failed confirmation if a change leads to another round.
 
 ## Recheck an archive
 

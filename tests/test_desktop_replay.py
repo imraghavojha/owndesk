@@ -3,10 +3,12 @@ from copy import deepcopy
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 LAB = Path(__file__).resolve().parents[1] / "bench/cloud-paired"
 sys.path.insert(0, str(LAB))
 import compare
+import score
 
 
 class Replay(unittest.TestCase):
@@ -23,6 +25,13 @@ class Replay(unittest.TestCase):
             ("recovery", ("editor_exit",), False),
             ("form", ("download", "count"), 2),
             ("mixed", ("files", "dispatch", "observed"), ""),
+            ("mixed", ("site", "copies"), []),
+            ("form", ("site", "first"), []),
+            ("form", ("site", "posts", 0, "sha256"), "0" * 64),
+            ("form", ("input_ms",), -1),
+            ("idle", ("display",), ""),
+            ("idle", ("calls",), []),
+            ("visit", ("site", "remembered"), None),
             ("visit", ("site", "posts"), []),
             ("tools", ("site", "wrong_profile"), True),
         ]:
@@ -56,3 +65,29 @@ class Replay(unittest.TestCase):
         self.assertEqual(sample["rate"], 3600)
         self.assertEqual(sample["inclusive"], 1800)
         self.assertIsNone(sample["p95"])
+
+    def test_missing_stop_invalidates_archive(self):
+        read = compare.read
+
+        def damaged(path):
+            data = read(path)
+            if path.name == "box.jsonl":
+                data.remove(next(r for r in data if r["event"] == "stop" and r["task"] == "native"))
+            return data
+
+        with patch.object(compare, "read", damaged), self.assertRaises(AssertionError):
+            compare.load(LAB / "evidence/51914115289")
+
+    def test_only_matched_jobs_with_equal_host_weight(self):
+        left = {(1, 0): 10, (1, 1): 10, (2, 0): 40, (3, 0): 2}
+        right = {(1, 0): 20, (1, 1): 20, (2, 0): 20, (4, 0): 50}
+        self.assertEqual(score.paired(left, right), 1.25)
+        self.assertIsNone(score.paired(left, {}))
+
+    def test_no_win_from_missing_memory_failed_cleanup_or_pooled_results(self):
+        clean = dict(errors=0, stop_errors=0)
+        result = dict(box=clean, t3=clean, elapsed=.8, through_stop=.8, pss=.99)
+        self.assertTrue(score.meets(result, .8))
+        for change in (dict(through_stop=.81), dict(elapsed=None), dict(pss=None), dict(pss=1),
+                       dict(box=dict(clean, stop_errors=1)), dict(box=dict(clean, errors=1))):
+            self.assertFalse(score.meets(result | change, .8))
