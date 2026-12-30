@@ -4,6 +4,9 @@ set -euo pipefail
 [[ $RUNNER_ENVIRONMENT == github-hosted && $PWD == "$RUNNER_TEMP"/guests.* ]]
 "$repo/focused/tools/worker.sh" "$image" workstation 22345
 cd workstation
+# Explicit -device declarations can precede implicit if=virtio disks on the PCI bus.
+sed -i 's|file=system.qcow2,format=qcow2,if=virtio,discard=unmap|file=system.qcow2,format=qcow2,if=none,id=os,discard=unmap -device virtio-blk-pci,drive=os,bootindex=1|' start
+grep -q 'drive=os,bootindex=1' start
 # Disks have no data or partitions. Give each a stable serial for the guest.
 for disk in ext4 xfs btrfs; do
     qemu-img create -q -f qcow2 "$disk.img" 9G
@@ -11,13 +14,15 @@ for disk in ext4 xfs btrfs; do
 done
 bash -n start
 sudo setfacl -m "u:$USER:rw" /dev/kvm
-CPUS=4 MEMORY=7G ./start &
+CPUS=4 MEMORY=6G ./start &
 pid=$!
 run() { ssh -F ssh.conf -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=4 worker "$@"; }
 limit=$((SECONDS + 180))
 until run true 2>/dev/null; do
     kill -0 "$pid"
     if (( SECONDS >= limit )); then
+        wc -c boot.log >&2
+        run true || :
         grep -aiE "failed|error|panic|mounting|booting" boot.log | tail -18 >&2 || :
         exit 1
     fi
