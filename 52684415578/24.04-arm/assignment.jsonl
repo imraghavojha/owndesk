@@ -1,0 +1,2 @@
+{"trial": 0, "method": "bundle", "jobs": 4, "sent": 38569, "returned": 5156, "seed_ms": 64, "work_ms": 445, "check_ms": 5363, "total_ms": 5872, "sha256": "fb1f61e9bfb9546d3ba940455c35b8cb5cf241d9793387ac0b29877e82e95707"}
+{"trial": 0, "method": "tar", "jobs": 4, "sent": 35899, "returned": 5156, "seed_ms": 37, "work_ms": 396, "check_ms": 5408, "total_ms": 5842, "sha256": "fb1f61e9bfb9546d3ba940455c35b8cb5cf241d9793387ac0b29877e82e95707"}

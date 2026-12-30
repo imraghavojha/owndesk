@@ -1,0 +1,45 @@
+shallow b'true'
+count: 0
+size: 0
+in-pack: 46051
+packs: 1
+size-pack: 154609
+prune-packable: 0
+garbage: 0
+size-garbage: 0
+
+shallow b'true'
+count: 0
+size: 0
+in-pack: 46051
+packs: 1
+size-pack: 154609
+prune-packable: 0
+garbage: 0
+size-garbage: 0
+
+phase pack-objects write-pack-file 3.751557
+pack-objects 3828.9
+upload-pack 3837.6
+index-pack 5068.4
+clone 5083.9
+read-tree 58.2
+apply 30.2
+write-tree 22.7
+read-tree 19.1
+checkout 79.0
+apply 39.7
+write-tree 35.9
+phase pack-objects write-pack-file 3.694535
+pack-objects 3769.9
+upload-pack 3777.8
+index-pack 4997.7
+clone 5013.7
+read-tree 58.4
+apply 30.4
+write-tree 22.2
+read-tree 19.0
+sparse-checkout 23.2
+checkout 85.1
+apply 50.5
+write-tree 38.7

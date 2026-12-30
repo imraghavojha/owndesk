@@ -96,23 +96,7 @@ def seed(owner,work,method,patch):
     run(seed,"git",*identity,"commit","-qm","Working copy")
     return size
 
-def integration(owner,inputs,jobs,where):
-    opts={**os.environ,"GIT_TRACE2_EVENT":str(where/"trace")}
-    output=run(owner,"agent-check","--scope",scripts,"--combine",*inputs,"--","-j",str(jobs),*[testcmd(i) for i in range(4)],env=opts)
-    commands={}
-    for row in (where/"trace").read_text().splitlines():
-        event=json.loads(row)
-        if event["event"]=="cmd_name":
-            commands[event["sid"]]=event["name"]
-        elif event["event"]=="exit":
-            verb=commands.get(event["sid"],"other")
-            duration=round(event["t_abs"]*1000,1)
-            if duration>=3: print(verb,duration,file=sys.stderr)
-        elif event["event"]=="region_leave" and event.get("t_rel",0)>0.2:
-            print("phase",event.get("category"),event.get("label"),event["t_rel"],file=sys.stderr)
-    return output
-
-def batch(owner,where,method,trial,jobs):
+def batch(owner,where,method,trial,jobs,version):
     work=Path(where)
     t0=clock()
     original=run(owner,"git","diff","--binary","HEAD","--",*files)
@@ -135,10 +119,10 @@ def batch(owner,where,method,trial,jobs):
     inputs=[work/("input"+str(n)) for n in range(5)]
     for f,p in zip(inputs,changes):
         f.write_bytes(p)
-    final=integration(owner,inputs,jobs,work)
+    final=run(owner,"agent-check","--scope",scripts,"--combine",*inputs,"--","-j",str(jobs),*[testcmd(i) for i in range(4)])
     assert final.count(b"diff --git ")==8 and b"+MAX_ENTRIES = 40_000" in final
     done=clock()
-    print(json.dumps(dict(trial=trial,method=method,jobs=jobs,sent=sent,returned=sum(map(len,edits)),
+    print(json.dumps(dict(trial=trial,method=method,version=version,jobs=jobs,sent=sent,returned=sum(map(len,edits)),
         seed_ms=round((ready-t0)*1000),work_ms=round((back-ready)*1000),check_ms=round((done-back)*1000),
         total_ms=round((done-t0)*1000),sha256=hashlib.sha256(final).hexdigest())),flush=True)
 
@@ -150,20 +134,21 @@ def main(repo,repeat,jobs,methods):
         run(owner,"git","sparse-checkout","set","--cone",scripts)
         run(owner,"git","checkout","-q","--detach","HEAD")
         run(owner,"git","config","uploadpack.allowFilter","true")
-        for p in (repo,owner):
-            print("shallow",run(p,"git","rev-parse","--is-shallow-repository").strip(),file=sys.stderr)
-            print(run(p,"git","count-objects","-v").decode().partition("alternate:")[0],file=sys.stderr)
         (owner/"local-only").write_text("unrelated working file")
         module=owner/paths(0)[0]
         replace(module,"MAX_ENTRIES = 50_000","MAX_ENTRIES = 45_000")
         run(owner,"git","add",paths(0)[0])
         replace(module,"MAX_ENTRIES = 45_000","MAX_ENTRIES = 40_000")
         status=run(owner,"git","status","--porcelain")
+        path=os.environ["PATH"]
         for trial in range(repeat):
-            for method in methods[trial%len(methods):]+methods[:trial%len(methods)]:
-                with tempfile.TemporaryDirectory(dir=d) as output:
-                    batch(owner,output,method,trial,jobs)
-                assert run(owner,"git","status","--porcelain")==status
+            order=["focused","changed"] if trial%2==0 else ["changed","focused"]
+            for i,method in enumerate(methods):
+                for version in order[::1 if i%2==0 else -1]:
+                    os.environ["PATH"]=str(Path(version,"bin").resolve())+":"+path
+                    with tempfile.TemporaryDirectory(dir=d) as output:
+                        batch(owner,output,method,trial,jobs,version)
+                    assert run(owner,"git","status","--porcelain")==status
 
 if __name__=="__main__":
     main(Path(sys.argv[1]),int(sys.argv[2]),int(sys.argv[3]),sys.argv[4:])

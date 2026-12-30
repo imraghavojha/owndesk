@@ -1,0 +1,46 @@
+diff --git a/bin/agent-check b/bin/agent-check
+index 3c758eb..63f533e 100755
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -76,13 +76,18 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
+     if [[ -s $shallow ]]; then
+         # Git ignores --shared on shallow clones. Seed the same object store
+         # and history boundary before clone negotiates a full local transfer.
+-        mkdir -p "$work/template/objects/info"
++        mkdir -p "$work/template/objects/info" "$work/template/refs/owndesk"
+         git rev-parse --path-format=absolute --git-path objects > "$work/template/objects/info/alternates"
+         cp -- "$shallow" "$work/template/shallow"
++        # A detached CI checkout may have no refs for Git to advertise as local.
++        git rev-parse HEAD > "$work/template/refs/owndesk/base"
+         template=(--template="$work/template")
+     fi
+     # A temporary clone needs no reflog. Looking up an identity can wait on DNS.
+     git -c core.logAllRefUpdates=false clone -q --shared --no-checkout "${template[@]}" "$root" "$work/review" >&2
++    if [[ -s $shallow ]]; then
++        git -C "$work/review" update-ref -d refs/owndesk/base
++    fi
+     repo=$root
+     if (( ${#inputs[@]} )); then
+         # Assemble selected files or patches in the clone. The source can be read-only.
+diff --git a/tests/agent-check.sh b/tests/agent-check.sh
+index 764aa16..05f7105 100755
+--- a/tests/agent-check.sh
++++ b/tests/agent-check.sh
+@@ -73,10 +73,16 @@ tree=$(git write-tree)
+ grep -Fxq verified ../summary
+ if grep -aFq verified ../change; then exit 1; fi
+ [[ $(cat helper) == 'exit 7' ]]
++# A depth-one CI checkout can have a detached HEAD and no named refs.
++branch=$(git -C ../receiver branch --show-current)
++git -C ../receiver checkout -q --detach
++git -C ../receiver branch -qD "$branch"
++git -C ../receiver remote remove origin
+ git -C ../receiver apply --index ../change
+ [[ $(git -C ../receiver write-tree) == "$tree" ]]
+ (cd ../receiver && "$check" --patch HEAD 'bash build | grep -qx new' \
+-    'test -s .git/objects/info/alternates && git rev-parse --is-shallow-repository | grep -qx true') > ../shallow
++    'test -s .git/objects/info/alternates && git rev-parse --is-shallow-repository | grep -qx true' \
++    'git for-each-ref | cmp - /dev/null && git count-objects -v | grep -qx "in-pack: 0"') > ../shallow
+ cmp ../change ../shallow
+ echo "PASS checked patches include staged and committed files and exclude unstaged edits"
+ 
