@@ -13,7 +13,7 @@ from mcp.client.stdio import stdio_client
 
 @asynccontextmanager
 async def session(path):
-    params = StdioServerParameters(command=str(TESTS.parent / "bin/agent-work"), cwd=path)
+    params = StdioServerParameters(command=str(TESTS.parent / "bench/agents/agent-work"), cwd=path)
     async with stdio_client(params) as pipes, ClientSession(*pipes) as client:
         await client.initialize()
         assert [t.name for t in (await client.list_tools()).tools] == ["python", "shell"]

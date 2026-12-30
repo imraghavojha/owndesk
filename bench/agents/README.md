@@ -32,7 +32,7 @@ Choose 1, 2 or 4 clients. Six rounds balance order across all permutations. Use 
 
 Each client gets an isolated home, a clean environment and its own working directory. No API key, user configuration or desktop is required. The server sends only the code from [workloads.py](workloads.py). The local MCP approval setting is for this fixed test alone.
 
-The `t3os` arm uses the [v0.0.8 Codex shell settings](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-desktop-setup#L49-L52) and upstream Bash hook. The `shell` arm uses Codex defaults, which OwnDesk leaves in place. The `work` arm uses one [agent-work](../../bin/agent-work) sandbox per session with the same access mode, fresh Bash processes for coding and a persistent Python interpreter for analysis. All three run headless.
+The `t3os` arm uses the [v0.0.8 Codex shell settings](https://github.com/pingdotgg/t3os/blob/v0.0.8/stick/root/usr/local/sbin/t3os-desktop-setup#L49-L52) and upstream Bash hook. The `shell` arm uses Codex defaults, which OwnDesk leaves in place. The `work` arm uses one [agent-work](agent-work) sandbox per session with the same access mode, fresh Bash processes for coding and a persistent Python interpreter for analysis. All three run headless.
 
 ## Reading the output
 
@@ -57,16 +57,6 @@ The report separates observed monitor readiness (`ready_ms`, including status pr
 
 ## Experimental workspace server
 
-Try this for repeated short operations in one workspace. Keep using built-in commands when starting another tool would require a separate approval for every call. The scripted replay measures preapproved fixture commands. The [live trials](https://github.com/imraghavojha/owndesk/tree/evidence/agent-work/live) include the cost of approval and agent decisions.
+[The server](agent-work) is kept here for reproducibility. It starts a fresh Bash per command and keeps a Python interpreter per session. [Live trials](https://github.com/imraghavojha/owndesk/tree/evidence/agent-work/live) included approval time and model decisions. They showed little benefit over ordinary client commands. The installer leaves this benchmark out of the executable path.
 
-`bin/agent-work` serves two MCP tools over stdio. `shell` starts a fresh noninteractive Bash for each call and returns the exit code and combined output. `python` keeps imports and variables for repeated analysis. Use a fresh process when testing a module you just changed.
-
-To try it in one Codex session, put this checkout's `bin` on your PATH and launch Codex from the working directory. This example runs the tools in a separate read-only sandbox for that session.
-
-```sh
-export PATH="$PWD/bin:$PATH"
-codex --disable mcp_connection_sharing \
-  -c 'mcp_servers.work={command="codex",args=["sandbox","-c","sandbox_mode=\"read-only\"","--","agent-work"]}'
-```
-
-For edits in a trusted working directory, replace `read-only` with `workspace-write`. The server runs with its own launch permissions throughout the session. Use one process per agent and workspace. It requires Linux, Python 3 and Bash. Both tools have no interactive stdin, cap output at about 32 KiB and time out after 60 seconds. Use the regular terminal for long jobs, full logs or interactive programs. Disconnecting discards interpreter state.
+If you configured the prototype manually, point that entry at the absolute path to `bench/agents/agent-work` in this checkout or remove the entry.

@@ -19,7 +19,7 @@ import time
 import workloads
 
 CODEX = shutil.which("codex")
-WORK_TOOL = Path(__file__).resolve().parents[2] / "bin/agent-work"
+WORK_TOOL = Path(__file__).resolve().with_name("agent-work")
 HOOK_SHA256 = "c35fb8f76ca2529f488f0c5b0b31ff2fa9b2f818a39b0c5d84ca1183a1fad9d2"
 clock = time.perf_counter
 
