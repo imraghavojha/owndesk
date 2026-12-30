@@ -44,6 +44,9 @@ Host worker
     User ubuntu
     IdentityFile key
     IdentitiesOnly yes
+    ControlMaster auto
+    ControlPath control-%C
+    ControlPersist 60
     UserKnownHostsFile known_hosts
     StrictHostKeyChecking accept-new
 EOF
