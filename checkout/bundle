@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# -gt 0 && -e .git ]] || exit 2
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+git init -q -b main "$tmp"
+git --literal-pathspecs ls-files --error-unmatch --cached -z -- "$@" |
+    git --git-dir="$tmp/.git" --work-tree="$PWD" update-index --add --remove -z --stdin
+git -C "$tmp" -c user.name=OwnDesk -c user.email=worker@localhost commit -qm "Working copy"
+git -C "$tmp" bundle create - HEAD refs/heads/main
