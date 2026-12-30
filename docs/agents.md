@@ -29,14 +29,21 @@ These workflows share the account, network and files outside the work directory 
 
 ### Hand off a change
 
-Review `git status` and stage the files you intend to send. Run this from the prepared clone, replacing the example tests with the project's own. For a writable view, omit `--copy`.
+From the working checkout, name the files you want to send and the checks to run. This works inside a sandbox that protects `.git`. The resulting patch contains the current contents of those files compared with `HEAD`, including new files and deletions. Leave unrelated edits out of the named files.
+
+```sh
+agent-check --files src/api.py tests/test_api.py -- \
+  'git diff --cached --check' 'python -m pytest -q tests/test_api.py' > api.patch
+```
+
+For staged changes or a series of commits, use `--patch` instead. Review `git status` and stage your files. Run this from the prepared clone, replacing the example tests with the project's own. For a writable view, omit `--copy`.
 
 ```sh
 owndesk --copy ../fix agent-check --patch "$(git rev-parse HEAD)" \
   'git diff --cached --check' 'python -m pytest -q' > ../fix.patch
 ```
 
-This applies committed and staged changes since the given base to a temporary local clone, compares the resulting Git tree to the staged tree and runs the checks there. Unstaged edits, ignored files and untracked helpers stay behind. Include any required setup in the check that needs it. Only trusted checks should run here. The clone borrows Git objects and uses the same account and environment.
+Both commands apply the proposed patch to a temporary local clone and compare its Git tree to the intended result before testing it. With `--patch`, only committed and staged changes since the given base count. Include any required setup in the check that needs it. Only trusted checks should run here. The clone borrows Git objects and uses the same account and environment.
 
 Diagnostics go to stderr. An empty change or failed check exits nonzero without printing a patch. On success, review the patch before applying it in the receiving checkout with `git apply --index ../fix.patch`. To use the same check from any Git project, run `agent-check --patch HEAD 'make test' > ../change.patch` after staging your edits.
 

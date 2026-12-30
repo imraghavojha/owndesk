@@ -4,19 +4,21 @@ set -eu
 usage() {
     echo "Usage: agent-check [-j jobs] 'check one' 'check two' ..."
     echo "       agent-check --patch BASE [-j jobs] 'check one' ... > change.patch"
+    echo "       agent-check --files file ... -- [-j jobs] 'check one' ... > change.patch"
     echo "       agent-check --combine one.patch two.patch ... -- [-j jobs] 'check one' ... > combined.patch"
-    echo "Test staged and committed changes from BASE, or patches applied to HEAD, in a clean clone."
+    echo "Test staged and committed changes from BASE, or selected files or patches against HEAD."
     echo "Print the resulting patch only on success."
     echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
 if [[ ${1:-} == --help ]]; then usage; exit; fi
-if [[ ${1:-} == --patch || ${1:-} == --combine ]]; then
+if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
+    mode=$1
     runner=$(realpath -- "$0")
-    repo=$(git rev-parse --show-toplevel)
+    root=$(git rev-parse --show-toplevel)
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    patches=()
-    if [[ $1 == --patch ]]; then
+    inputs=()
+    if [[ $mode == --patch ]]; then
         (( $# >= 3 )) || { usage >&2; exit 2; }
         base=$(git rev-parse --verify --end-of-options "$2^{commit}")
         tree=$(git write-tree)
@@ -25,25 +27,38 @@ if [[ ${1:-} == --patch || ${1:-} == --combine ]]; then
         base=$(git rev-parse --verify HEAD)
         shift
         while (( $# )) && [[ $1 != -- ]]; do
-            patch=$(realpath -e -- "$1")
-            patches+=("$patch")
+            file=$1
+            if [[ $mode == --combine ]]; then
+                file=$(realpath -e -- "$file")
+            else
+                # A deleted directory is still a directory in HEAD. Don't stage its whole subtree.
+                path=$(realpath -ms --relative-to="$root" -- "$file")
+                if [[ ( -d $file && ! -L $file ) || $(git cat-file -t "$base:$path" 2>/dev/null) == tree ]]; then
+                    echo "Name individual files instead of a directory: $file" >&2
+                    exit 2
+                fi
+            fi
+            inputs+=("$file")
             shift
         done
-        (( ${#patches[@]} && $# >= 2 )) || { usage >&2; exit 2; }
+        (( ${#inputs[@]} && $# >= 2 )) || { usage >&2; exit 2; }
         shift
     fi
     [[ $1 != --help ]] || { usage >&2; exit 2; }
 
     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
-    git clone -q --shared --no-checkout "$repo" "$work/review" >&2
-    if (( ${#patches[@]} )); then
-        # Build a candidate tree in the clone. The receiver can be dirty or read-only.
+    git clone -q --shared --no-checkout "$root" "$work/review" >&2
+    repo=$root
+    if (( ${#inputs[@]} )); then
+        # Assemble selected files or patches in the clone. The source can be read-only.
         repo=$work/review
         git -C "$repo" read-tree "$base"
-        git -C "$repo" apply --cached --3way -- "${patches[@]}" >"$work/apply" 2>&1 || {
+        if [[ $mode == --files ]]; then
+            git --git-dir="$repo/.git" --work-tree="$root" --literal-pathspecs add -A -- "${inputs[@]}" >&2
+        elif ! git -C "$repo" apply --cached --3way -- "${inputs[@]}" >"$work/apply" 2>&1; then
             cat "$work/apply" >&2
             exit 1
-        }
+        fi
         tree=$(git -C "$repo" write-tree)
     fi
     # A shallow clone may not share the original repository's staged objects.
