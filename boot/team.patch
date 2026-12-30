@@ -1,0 +1,103 @@
+--- a/bin/owndesk-job
++++ b/bin/owndesk-job
+@@ -3,13 +3,14 @@
+ set -euo pipefail
+ usage() {
+     echo "Usage: owndesk-job start NAME -- COMMAND [ARG...]"
+-    echo "       owndesk-job status NAME [--wait SECONDS]"
++    echo "       owndesk-job status NAME... [--wait SECONDS]"
+     echo "       owndesk-job logs NAME | owndesk-job clean NAME"
+     echo "Status returns 0 for success, 124 while running, 1 for a failed or missing job."
+     echo "Clean stops the job and removes its log."
+ }
+ if [[ ${1:-} == --help ]]; then usage; exit; fi
+-[[ ${2:-} =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]*$ ]] || { usage >&2; exit 2; }
++valid_name='^[a-zA-Z0-9][a-zA-Z0-9_-]*$'
++[[ ${2:-} =~ $valid_name ]] || { usage >&2; exit 2; }
+ verb=$1 name=$2
+ shift 2
+ unit="owndesk-job-$name.service"
+@@ -36,24 +37,36 @@
+         echo "Log file $log"
+         ;;
+     status)
++        units=("$unit")
++        while (( $# )) && [[ $1 != --wait ]]; do
++            [[ $1 =~ $valid_name ]] || { usage >&2; exit 2; }
++            units+=("owndesk-job-$1.service")
++            shift
++        done
+         [[ $# == 0 || ( $# == 2 && $1 == --wait && $2 =~ ^[0-9]+$ ) ]] || { usage >&2; exit 2; }
+-        end=$((SECONDS + 10#${2:-0}))
++        # Use microseconds so each job gets the remainder of the same timeout.
++        end_us=$((${EPOCHREALTIME/[.,]/} + 1000000 * 10#${2:-0}))
+         while :; do
+-            state=$(systemctl --user show -p LoadState,SubState,Result,ExecMainStatus,MainPID "$unit")
+-            remaining=$((end - SECONDS))
+-            [[ $state == *SubState=running* && $remaining -gt 0 ]] || break
++            state=$(systemctl --user show -p Id,LoadState,SubState,Result,ExecMainStatus,MainPID "${units[@]}")
++            remaining_us=$((end_us - ${EPOCHREALTIME/[.,]/}))
++            [[ $state == *SubState=running* && $remaining_us -gt 0 ]] || break
+             # Wake on process exit. Only systemd knows the result.
+             if [[ $state =~ MainPID=([1-9][0-9]*) ]]; then
+                 python3 -ISc 'import os, select, sys
+-select.select([os.pidfd_open(int(sys.argv[1]))], [], [], int(sys.argv[2]))' \
+-                    "${BASH_REMATCH[1]}" "$remaining" 2>/dev/null && continue
++select.select([os.pidfd_open(int(sys.argv[1]))], [], [], int(sys.argv[2]) / 1_000_000)' \
++                    "${BASH_REMATCH[1]}" "$remaining_us" 2>/dev/null && continue
+             fi
+             sleep .1
+         done
+         echo "$state"
+         [[ $state != *SubState=running* ]] || exit 124
+-        [[ $state == *LoadState=loaded* && $state == *SubState=exited* &&
+-           $state == *Result=success* && $state == *ExecMainStatus=0* ]]
++        # Every unit must have completed successfully, including after a signal.
++        while IFS= read -r field; do
++            case $field in
++                ''|Id=*|MainPID=*|LoadState=loaded|SubState=exited|Result=success|ExecMainStatus=0) ;;
++                *) exit 1 ;;
++            esac
++        done <<< "$state"
+         ;;
+     logs)
+         (( $# == 0 )) || { usage >&2; exit 2; }
+--- a/tests/owndesk-job.sh
++++ b/tests/owndesk-job.sh
+@@ -5,7 +5,7 @@
+ name="test-$BASHPID-$RANDOM"
+ export XDG_STATE_HOME="$work/state"
+ cd "$work"
+-trap '"$job" clean "$name" || true; rm -rf -- "$work"' EXIT
++trap '"$job" clean "$name" || true; "$job" clean "$name-b" || true; rm -rf -- "$work"' EXIT
+ 
+ expect() {
+     local result=0
+@@ -33,12 +33,26 @@
+ # shellcheck disable=SC2016
+ expect 0 start "$name" -- bash -ec 'while [[ ! -e proceed && $SECONDS -lt 10 ]]; do sleep .1; done; echo done'
+ [[ $(systemctl --user show --value -p Slice "owndesk-job-$name.service") == background.slice ]]
+-expect 124 status "$name" --wait 1
++expect 0 start "$name-b" -- true
++expect 124 status "$name-b" "$name" --wait 1
++expect 2 status "$name" '*'
++expect 124 status "$name"
+ touch proceed
+ expect 0 status "$name" --wait 5 >result
+ grep -x ExecMainStatus=0 result
+ grep -x Result=success result
+ [[ $("$job" logs "$name") == "done" ]]
++expect 0 status "$name" "$name-b" --wait 5 >result
++grep -Fx "Id=owndesk-job-$name-b.service" result
++expect 0 clean "$name-b"
++expect 1 status "$name" "$name-b"
++expect 0 start "$name-b" -- false
++expect 1 status "$name" "$name-b" --wait 5
+ expect 0 clean "$name"
+ expect 1 status "$name"
++expect 0 clean "$name-b"
++# Collect two jobs that finish at different times within a single wait.
++expect 0 start "$name" -- sleep .3
++expect 0 start "$name-b" -- sleep .6
++expect 0 status "$name" "$name-b" --wait 1
+ echo "Checked exit, signal, timeout, output, duplicate names, cleanup and reuse"
