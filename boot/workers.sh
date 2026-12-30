@@ -29,6 +29,16 @@ worker() (
     if [[ $name == isolated* ]]; then
         sed -i 's/user,id=net,hostfwd=/user,id=net,restrict=on,hostfwd=/' start
         grep -q restrict=on start
+        # Only a local address exists on this LAN. There is no gateway or DNS.
+        cat > network-config <<'YAML'
+version: 2
+ethernets:
+  local:
+    match: {name: "e*"}
+    addresses: [10.0.2.15/24]
+    optional: true
+YAML
+        genisoimage -quiet -output seed.iso -volid cidata -joliet -rock user-data meta-data network-config
     fi
     born=$(tick)
     stat -c '%a' . | grep -qx 700
@@ -127,7 +137,9 @@ SH
             run '! sudo grep -Eq "^(Hit|Get):[0-9]+" /var/log/cloud-init-output.log'
         fi
         if [[ $name == isolated* ]]; then
-            run '! curl -sI --max-time 3 https://archive.ubuntu.com/'
+            run 'command -v curl >/dev/null &&
+                ! grep -Eq "^[^[:space:]]+[[:space:]]+00000000[[:space:]]" /proc/net/route &&
+                ! curl -sI --max-time 3 https://archive.ubuntu.com/'
         fi
     fi
     run 'sync && sudo umount /work'
