@@ -96,6 +96,22 @@ def seed(owner,work,method,patch):
     run(seed,"git",*identity,"commit","-qm","Working copy")
     return size
 
+def integration(owner,inputs,jobs,where):
+    opts={**os.environ,"GIT_TRACE2_EVENT":str(where/"trace")}
+    output=run(owner,"agent-check","--scope",scripts,"--combine",*inputs,"--","-j",str(jobs),*[testcmd(i) for i in range(4)],env=opts)
+    commands={}
+    for row in (where/"trace").read_text().splitlines():
+        event=json.loads(row)
+        if event["event"]=="cmd_name":
+            commands[event["sid"]]=event["name"]
+        elif event["event"]=="exit":
+            verb=commands.get(event["sid"],"other")
+            duration=round(event["t_abs"]*1000,1)
+            if duration>=3: print(verb,duration,file=sys.stderr)
+        elif event["event"]=="region_leave" and event.get("t_rel",0)>0.2:
+            print("phase",event.get("category"),event.get("label"),event["t_rel"],file=sys.stderr)
+    return output
+
 def batch(owner,where,method,trial,jobs):
     work=Path(where)
     t0=clock()
@@ -119,7 +135,7 @@ def batch(owner,where,method,trial,jobs):
     inputs=[work/("input"+str(n)) for n in range(5)]
     for f,p in zip(inputs,changes):
         f.write_bytes(p)
-    final=run(owner,"agent-check","--scope",scripts,"--combine",*inputs,"--","-j",str(jobs),*[testcmd(i) for i in range(4)])
+    final=integration(owner,inputs,jobs,work)
     assert final.count(b"diff --git ")==8 and b"+MAX_ENTRIES = 40_000" in final
     done=clock()
     print(json.dumps(dict(trial=trial,method=method,jobs=jobs,sent=sent,returned=sum(map(len,edits)),
@@ -134,6 +150,9 @@ def main(repo,repeat,jobs,methods):
         run(owner,"git","sparse-checkout","set","--cone",scripts)
         run(owner,"git","checkout","-q","--detach","HEAD")
         run(owner,"git","config","uploadpack.allowFilter","true")
+        for p in (repo,owner):
+            print("shallow",run(p,"git","rev-parse","--is-shallow-repository").strip(),file=sys.stderr)
+            print(run(p,"git","count-objects","-v").decode().partition("alternate:")[0],file=sys.stderr)
         (owner/"local-only").write_text("unrelated working file")
         module=owner/paths(0)[0]
         replace(module,"MAX_ENTRIES = 50_000","MAX_ENTRIES = 45_000")

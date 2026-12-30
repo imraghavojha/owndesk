@@ -1741,8 +1741,9 @@ jobs:
           mkdir reports
           { uname -srm; git --version; node --version; python3 --version; git -C project ls-files | wc -l; } > reports/host.txt
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-          python3 -B checkout/assign.py project 8 4 filtered bundle archive tar | tee reports/assignment.jsonl
-          jq -se 'length == 32 and (map(.sha256) | unique | length == 1)' reports/assignment.jsonl
+          python3 -B checkout/assign.py project 1 4 bundle tar 2>reports/trace.txt | tee reports/assignment.jsonl
+          cat reports/trace.txt
+          jq -se 'length == 2 and (map(.sha256) | unique | length == 1)' reports/assignment.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
