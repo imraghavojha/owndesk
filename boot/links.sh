@@ -20,6 +20,7 @@ run 'test -x /usr/local/bin/owndesk && python3 --version && git --version && ssh
 if [[ $EXPERIMENT == sshvm ]]; then
     client() (cd "../$1"; shift; ssh -F ssh.conf -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=4 "$@")
     "$repo/focused/tools/worker.sh" "../$image" ../peer 22346
+    sudo setfacl -m "u:$USER:rw" /dev/kvm
     CPUS=2 MEMORY=3G ../peer/start &
     peer=$!
     stop_peer() { kill -TERM "$peer" 2>/dev/null || true; wait "$peer" || true; }
