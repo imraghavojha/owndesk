@@ -25,6 +25,7 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     inputs=()
+    missing=()
     if [[ $mode == --patch ]]; then
         (( $# >= 3 )) || { usage >&2; exit 2; }
         base=$(git rev-parse --verify --end-of-options "$2^{commit}")
@@ -40,6 +41,8 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
             elif [[ -d $file && ! -L $file ]]; then
                 echo "Name individual files instead of a directory: $file" >&2
                 exit 2
+            elif [[ ! -e $file && ! -L $file ]]; then
+                missing+=("$file")
             fi
             inputs+=("$file")
             shift
@@ -47,6 +50,14 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
         (( ${#inputs[@]} && $# >= 2 )) || { usage >&2; exit 2; }
         shift
         if [[ $mode == --files ]]; then
+            # A path Git left out of a sparse checkout is not a deletion.
+            if (( ${#missing[@]} )); then
+                git --literal-pathspecs ls-files -t -- "${missing[@]}" > "$work/tracked"
+                if grep '^S ' "$work/tracked" >&2; then
+                    echo "Include these files in the source checkout before exporting them." >&2
+                    exit 2
+                fi
+            fi
             # A trailing slash selects children of deleted or replaced directories in HEAD.
             git --literal-pathspecs ls-tree --name-only "$base" -- "${inputs[@]/%//}" > "$work/dirs"
             if IFS= read -r child < "$work/dirs"; then
