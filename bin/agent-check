@@ -63,6 +63,7 @@ collect() {
     n=${running[$pid]}
     unset 'running[$pid]'
     if (( status == 0 )); then
+        : > "$logs/$n"
         echo "PASS $n"
     else
         echo "FAIL $n (exit $status, last 4 KiB)"
