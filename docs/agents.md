@@ -107,6 +107,17 @@ Run the project's normal checks. Dependencies are shared writable files, and som
 
 Group related reads in the regular shell. [Matched replays](https://github.com/imraghavojha/owndesk/tree/fb684319c13e589183dd2144c4ba000a21d1a950/shared) found most of the improvement came from fewer requests. [Four test suites](https://github.com/imraghavojha/owndesk/tree/34cda4bd5ffe72eee031b09c03691ab4c3f35e8b/checks) already ran concurrently through native Codex calls. Use `agent-check` when you want less output or a lower worker limit.
 
+### Run integration tests that bind the same port
+
+Prefer a port assigned by the operating system when the test server supports it. For a suite that requires a fixed port and only uses loopback, run each server and its client in the same private network namespace. From a trusted Linux shell with Bubblewrap and unprivileged user namespaces, for example, run two projects that both expect port 8000.
+
+```sh
+agent-check 'cd api && bwrap --unshare-net --dev-bind / / -- ./test-server' \
+            'cd web && bwrap --unshare-net --dev-bind / / -- ./test-server'
+```
+
+This shares the host filesystem and devices. It isolates only the network. The tests cannot use the host network or download dependencies. Run this from the host when starting trusted jobs. A client sandbox may disallow creating another namespace.
+
 ### Queue large builds when memory is tight
 
 Several agents can each follow a two-worker limit and still run eight compilers at once. On Linux, prefix each competing build with the same advisory lock. This example shares one lock across linked worktrees of one repository.
@@ -196,6 +207,8 @@ tail -n 20 boot.log
 ssh -F ssh.conf worker 'cloud-init status --wait && mountpoint -q /work && test -w /work' &&
   ssh -F ssh.conf worker
 ```
+
+Run the SSH commands from the worker's private directory. [OpenSSH](https://man.openbsd.org/ssh_config#ControlPersist) reuses the authenticated connection for up to 60 seconds after its last session closes. Each command still starts a new shell. For a fresh connection, use `ssh -S none -F ssh.conf worker`.
 
 Inside the VM, set up a trusted project under `/work`. Keep credentials, personal configuration and login sessions out of that disk. Everything on it, including ignored files and Git remotes, will be visible to each worker.
 
