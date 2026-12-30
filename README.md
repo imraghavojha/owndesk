@@ -23,10 +23,10 @@ This creates a [sparse Git worktree](docs/agents.md#parallel-worktrees) at the c
 A sandboxed agent can [test and export named files](docs/agents.md#hand-off-a-change) without writing to the Git index. For a Python project that imports from `src`, run this in the worktree after editing `src/api.py`.
 
 ```sh
-agent-check --files src/api.py -- 'PYTHONPATH=src python -m pytest -q tests/test_api.py' > api.patch
+agent-check --files src/api.py -- -v 'PYTHONPATH=src python -m pytest -q tests/test_api.py' > api.patch
 ```
 
-The check uses a clean checkout. If the test only needs specific directories, [limit the checkout](docs/agents.md#check-a-small-part-of-a-large-repository) with `--scope`. Review patches before applying them. For multiple workers, [check the combined patch](docs/agents.md#check-several-agents-together) once with `agent-check --combine`.
+The check applies the patch to a clean checkout and verifies its Git tree before testing. `-v` shows the end of the test log on stderr. Only the patch goes to `api.patch`. If the test only needs specific directories, [limit the checkout](docs/agents.md#check-a-small-part-of-a-large-repository) with `--scope`. Review patches before applying them. For multiple workers, [check the combined patch](docs/agents.md#check-several-agents-together) once with `agent-check --combine`.
 
 ## Reuse installed dependencies
 
@@ -58,7 +58,7 @@ Use the regular shell for coding and data work. Group related reads and searches
 bin/agent-check 'bash -n bin/agent-check' 'tests/agent-check.sh'
 ```
 
-Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. A failed check prints its exit status and the last 4 KiB of output. For longer failures it also prints the path to a [private log](docs/agents.md#investigate-a-failed-check). The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Use the shell directly for successful output or stdin. By default, `agent-check` uses `nproc` capped at the visible CPU quota rounded up. Run `bin/agent-capacity jobs` to see the worker count. Use `-j 1` for heavy builds on a shared machine.
+Each argument runs in a fresh Bash with `-e` and `pipefail`. Checks report their number in completion order. Add `-v` for the last 4 KiB from each successful check. A failed check prints its exit status and the last 4 KiB of output. For longer failures it also prints the path to a [private log](docs/agents.md#investigate-a-failed-check). The group exits nonzero if any failed. Use this for independent checks whose exit status decides success. Use the shell directly for full output or stdin. By default, `agent-check` uses `nproc` capped at the visible CPU quota rounded up. Run `bin/agent-capacity jobs` to see the worker count. Use `-j 1` for heavy builds on a shared machine.
 
 During iteration, run a focused test first. For independent checks, put likely failures first and use `-x` to stop launching more checks after a failure. Checks already running finish and report their results. All checks must pass to produce a patch. Omit `-x` to see every failure.
 

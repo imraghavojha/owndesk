@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Run independent, exit-status-based checks. Only failures send diagnostic output to the caller.
+# Run independent, exit-status-based checks. Show diagnostics for failures by default.
 set -eu
 usage() {
-    echo "Usage: agent-check [-x] [-j jobs] 'check one' 'check two' ..."
-    echo "       agent-check --patch BASE [-x] [-j jobs] 'check one' ... > change.patch"
-    echo "       agent-check --files file ... -- [-x] [-j jobs] 'check one' ... > change.patch"
-    echo "       agent-check --combine one.patch two.patch ... -- [-x] [-j jobs] 'check one' ... > combined.patch"
+    echo "Usage: agent-check [-vx] [-j jobs] 'check one' 'check two' ..."
+    echo "       agent-check --patch BASE [-vx] [-j jobs] 'check one' ... > change.patch"
+    echo "       agent-check --files file ... -- [-vx] [-j jobs] 'check one' ... > change.patch"
+    echo "       agent-check --combine one.patch two.patch ... -- [-vx] [-j jobs] 'check one' ... > combined.patch"
     echo "Use --scope DIR before a patch option for a sparse checkout. Repeat for additional directories."
     echo "Test staged and committed changes from BASE, or selected files or patches against HEAD."
     echo "Print the resulting patch only on success. With --combine, use - to read a patch from stdin."
+    echo "With -v, also show the last 4 KiB of successful checks."
     echo "With -x, skip queued checks after a failure. Started checks finish."
     echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
@@ -118,9 +119,11 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
 fi
 (( ${#scope[@]} == 0 )) || { usage >&2; exit 2; }
 stop=0
+verbose=0
 jobs=
-while getopts :xj: opt; do
+while getopts :vxj: opt; do
     case $opt in
+        v) verbose=1 ;;
         x) stop=1 ;;
         j) [[ $OPTARG =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
            jobs=$OPTARG ;;
@@ -156,8 +159,12 @@ collect() {
     n=${running[$pid]}
     unset 'running[$pid]'
     if (( status == 0 )); then
-        : > "$logs/$n"
         echo "PASS $n"
+        if (( verbose )) && [[ -s $logs/$n ]]; then
+            tail -c 4096 -- "$logs/$n"
+            echo
+        fi
+        : > "$logs/$n"
     else
         echo "FAIL $n (exit $status, last 4 KiB)"
         tail -c 4096 "$logs/$n"

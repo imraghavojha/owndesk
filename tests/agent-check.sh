@@ -12,6 +12,10 @@ mkfifo ready
 out=$(timeout 10 "$check" -j 2 'grep -qx ready ready' 'echo ready >ready')
 [[ $(sort <<<"$out") == $'PASS 1\nPASS 2' ]]
 
+# Success summaries are opt-in and bounded, including output on stderr.
+out=$("$check" -v 'echo hidden; printf "%08000d" 0; echo summary >&2')
+[[ $out == PASS*summary && $out != *hidden* && ${#out} -lt 4200 ]]
+
 # Preserve the exit status even if a later pipeline stage or a later check succeeds.
 if out=$("$check" -j 1 'false | cat' 'printf "%08000d" 0; echo diagnostic >&2; exit 7' \
       'echo successful-output; touch finished'); then
@@ -65,7 +69,9 @@ echo 'exit 7' > helper
 printf 'binary\0data' > example
 git add example
 tree=$(git write-tree)
-"$check" --patch "$base" 'bash build | grep -qx new' 'git diff --cached --check' > ../change
+"$check" --patch "$base" -v 'bash build | grep -qx new && echo verified' 'git diff --cached --check' > ../change 2>../summary
+grep -Fxq verified ../summary
+if grep -aFq verified ../change; then exit 1; fi
 [[ $(cat helper) == 'exit 7' ]]
 git -C ../receiver apply --index ../change
 [[ $(git -C ../receiver write-tree) == "$tree" ]]
