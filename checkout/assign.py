@@ -13,7 +13,25 @@ files=["AGENTS.md","package.json"]+[f for i in range(4) for f in paths(i)]
 identity=["-c","user.name=Worker","-c","user.email=worker@localhost"]
 
 def run(cwd,*args,env=None,data=None,bad=False):
-    result=sp.run(args,cwd=cwd,env=env,input=data,stdout=sp.PIPE,stderr=sp.PIPE,timeout=75)
+    if args[0]=="agent-check" and "--combine" in args:
+        # A hosted run stalled here once. Record what is waiting if it recurs.
+        print(shutil.which("agent-check"),file=sys.stderr,flush=True)
+        with sp.Popen(args,cwd=cwd,stdout=sp.PIPE,stderr=sp.PIPE,start_new_session=True) as child:
+            try:
+                out,err=child.communicate(timeout=8)
+            except sp.TimeoutExpired:
+                sp.run(["ps","--sid",str(child.pid),"-o","pid,ppid,stat,etimes,wchan:32,comm"],stdout=sys.stderr)
+                try:
+                    out,err=child.communicate(timeout=67)
+                except sp.TimeoutExpired:
+                    import signal
+                    os.killpg(child.pid,signal.SIGKILL)
+                    out,err=child.communicate()
+                    print(err[-1000:],file=sys.stderr)
+                    raise
+            result=sp.CompletedProcess(args,child.returncode,out,err)
+    else:
+        result=sp.run(args,cwd=cwd,env=env,input=data,stdout=sp.PIPE,stderr=sp.PIPE,timeout=75)
     if (not bad and result.returncode) or (bad and result.returncode!=1):
         raise AssertionError((args,result.returncode,result.stdout[-1200:],result.stderr[-1200:]))
     return result.stdout+result.stderr if bad else result.stdout
