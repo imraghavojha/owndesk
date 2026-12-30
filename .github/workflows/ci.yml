@@ -1726,7 +1726,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: f168d6c55ec1dc4cf122cb3fad96937a08b3d157
+          ref: c5ddadfba3073759eef156054071d4c7d3c7c177
           persist-credentials: false
           path: focused
       - uses: actions/checkout@v6
@@ -1742,10 +1742,11 @@ jobs:
           { uname -srm; git --version; node --version; python3 --version; git -C project ls-files | wc -l; } > reports/host.txt
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           cp -a focused changed
-          git -C changed apply ../checkout/ref.patch
+          sed -i 's/sparse-checkout set --cone -- /sparse-checkout set --cone --sparse-index -- /' changed/bin/agent-check
+          grep -Fq -- '--sparse-index' changed/bin/agent-check
           (cd changed && tests/agent-check.sh)
-          python3 -B checkout/assign.py project 4 4 bundle tar | tee reports/assignment.jsonl
-          jq -se 'length == 16 and (map(.tree) | unique | length == 1) and (map(.full_hash) | unique | length == 1) and (group_by(.version) | all(map(.sha256) | unique | length == 1))' reports/assignment.jsonl
+          python3 -B checkout/assign.py project 6 4 bundle tar | tee reports/assignment.jsonl
+          jq -se 'length == 24 and (map(.tree) | unique | length == 1) and (map(.full_hash) | unique | length == 1) and (group_by(.version) | all(map(.sha256) | unique | length == 1))' reports/assignment.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
