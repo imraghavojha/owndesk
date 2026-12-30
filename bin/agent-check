@@ -8,7 +8,7 @@ usage() {
     echo "       agent-check --combine one.patch two.patch ... -- [-x] [-j jobs] 'check one' ... > combined.patch"
     echo "Use --scope DIR before a patch option for a sparse checkout. Repeat for additional directories."
     echo "Test staged and committed changes from BASE, or selected files or patches against HEAD."
-    echo "Print the resulting patch only on success."
+    echo "Print the resulting patch only on success. With --combine, use - to read a patch from stdin."
     echo "With -x, skip queued checks after a failure. Started checks finish."
     echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
@@ -38,7 +38,7 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
         while (( $# )) && [[ $1 != -- ]]; do
             file=$1
             if [[ $mode == --combine ]]; then
-                [[ $file == /* ]] || file=$PWD/$file
+                [[ $file == /* || $file == - ]] || file=$PWD/$file
             elif [[ -d $file && ! -L $file ]]; then
                 echo "Name individual files instead of a directory: $file" >&2
                 exit 2

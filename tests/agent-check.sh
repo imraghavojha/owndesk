@@ -89,6 +89,8 @@ git add build
 before=$(git write-tree)
 echo local > helper
 (cd sub && "$check" --combine ../../one.patch ../../two.patch -- 'bash build | grep -qx alpha && bash helper | grep -qx beta') > ../combined
+"$check" --combine - -- 'bash build | grep -qx alpha && bash helper | grep -qx beta' < ../combined > ../streamed
+cmp ../combined ../streamed
 [[ $(git write-tree) == "$before" && $(cat helper) == local && $(cat build) == 'echo conflict' ]]
 if "$check" --combine ../one.patch ../other.patch -- true > ../failed 2>../error; then exit 1; fi
 [[ ! -s ../failed ]]

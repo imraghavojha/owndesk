@@ -70,6 +70,17 @@ agent-check --combine ../api.patch ../client.patch -- \
 
 OwnDesk uses `git apply --3way` in a private clone, in the supplied order. Review overlapping edits and deletions because Git can resolve them differently from a branch merge. A conflict or failed check stops the handoff and leaves the output empty. Resolve conflicts in the workers and try again. Local staged and unstaged edits in the receiving checkout are excluded. Review the result before applying it to a clean checkout with `git apply --index ../combined.patch`.
 
+### Check a patch over SSH
+
+With a checkout of the same starting commit on a worker, you can send a patch, check it and get the verified version back in one SSH call. `--combine -` reads a patch from stdin. The other checkout's edits stay in place. From a [worker directory](#give-each-agent-a-linux-vm), run
+
+```sh
+ssh -F ssh.conf worker 'cd /work/app && agent-check --combine - -- "make test"' \
+  < change.patch > checked.patch
+```
+
+Check the SSH exit status before using the result. A failed check leaves the output empty. Diagnostics go to stderr.
+
 ## Test a patch against a prepared build
 
 For repeated checks, start each run from the same prepared commit. Keep the agent and its credentials outside the build. Run these examples on the host for trusted projects. Use a clean build after changing dependencies or build configuration, or if the build system can miss stale outputs.
