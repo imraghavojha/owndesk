@@ -23,7 +23,9 @@ owndesk ../build git status --short
 
 Keep the workspace on ext4 or XFS. Never edit, move or update the source underneath a view. The path and starting commit are checked on resume but other changes can invalidate the [OverlayFS state](https://docs.kernel.org/filesystems/overlayfs.html). If `git mv` reports a cross-device error on an inherited directory, use `mv src lib && git add -A -- src lib` with the appropriate paths.
 
-These workflows share the account, network and files outside the project. User services see the host filesystem. For a [named job](#keep-a-job-running-after-ssh-logout), start the whole workspace from the host with `owndesk-job start build -- owndesk ../build make`.
+Each workspace sets `TMPDIR` to its own `tmp` directory. Keep the work path short for tools that create Unix sockets there. Tools that write directly to `/tmp` still share it.
+
+These workflows share the account, network and files outside the work directory and project. User services see the host filesystem. For a [named job](#keep-a-job-running-after-ssh-logout), start the whole workspace from the host with `owndesk-job start build -- owndesk ../build make`.
 
 ### Hand off a change
 

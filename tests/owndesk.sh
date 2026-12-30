@@ -24,8 +24,9 @@ echo prepared > cache/deps
 
 edit() {
     # shellcheck disable=SC2016 # $1 belongs to the child shell.
-    "${desk[@]}" "../$1" bash -euc '
+    GIT_INDEX_FILE="$PWD/.git/index" "${desk[@]}" "../$1" bash -euc '
         test "$(cat cache/deps)" = prepared
+        echo "$1" > "$TMPDIR/result"
         echo "$1" > colour
         test "$(cat cache/link)" = "$1"
         echo "$1" > cache/deps
@@ -44,6 +45,7 @@ wait "$a"
 wait "$b"
 
 for colour in red green; do
+    [[ $(cat "../$colour/tmp/result") == "$colour" ]]
     [[ $("${desk[@]}" "../$colour" cat cache/deps) == "$colour" ]]
     [[ $("${desk[@]}" "../$colour" cat colour) == "$colour" ]]
     git apply --check "../$colour.patch"
