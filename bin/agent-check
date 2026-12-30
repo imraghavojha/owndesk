@@ -47,7 +47,17 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     [[ $1 != --help ]] || { usage >&2; exit 2; }
 
     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
-    git clone -q --shared --no-checkout "$root" "$work/review" >&2
+    template=()
+    shallow=$(git rev-parse --git-path shallow)
+    if [[ -s $shallow ]]; then
+        # Git ignores --shared on shallow clones. Seed the same object store
+        # and history boundary before clone negotiates a full local transfer.
+        mkdir -p "$work/template/objects/info"
+        git rev-parse --path-format=absolute --git-path objects > "$work/template/objects/info/alternates"
+        cp -- "$shallow" "$work/template/shallow"
+        template=(--template="$work/template")
+    fi
+    git clone -q --shared --no-checkout "${template[@]}" "$root" "$work/review" >&2
     repo=$root
     if (( ${#inputs[@]} )); then
         # Assemble selected files or patches in the clone. The source can be read-only.
@@ -61,7 +71,7 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
         fi
         tree=$(git -C "$repo" write-tree)
     fi
-    # A shallow clone may not share the original repository's staged objects.
+    # For --patch the source can fetch missing blobs from its promisor remote.
     git -C "$repo" diff --binary --no-ext-diff --no-textconv --ignore-submodules=none --submodule=short \
         --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" -- > "$work/change"
     [[ -s $work/change ]] || { echo "No changes from $base." >&2; exit 1; }
