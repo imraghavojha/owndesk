@@ -37,20 +37,24 @@ for kernel in /boot/vmlinuz-*; do
 done
 test -r "$SUPERMIN_KERNEL"
 start=$(tick)
+builder=()
 if [[ $EXPERIMENT == packed ]]; then
-    sudo setfacl -m "u:$USER:rw" /dev/kvm
-    export LIBGUESTFS_BACKEND_SETTINGS=force_kvm
+    # Change only this subprocess's group, leaving the account unchanged.
+    builder=(sudo -H -u "$USER" -g kvm env "LIBGUESTFS_BACKEND=direct"
+        "LIBGUESTFS_BACKEND_SETTINGS=force_kvm" "SUPERMIN_KERNEL=$SUPERMIN_KERNEL"
+        "SUPERMIN_KERNEL_VERSION=$SUPERMIN_KERNEL_VERSION" "SUPERMIN_MODULES=$SUPERMIN_MODULES")
+    "${builder[@]}" id
+    "${builder[@]}" test -w /dev/kvm
 fi
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.
 chmod 0400 "$stock"
-virt-customize --format qcow2 -a "$dir/stage.qcow2" \
+"${builder[@]}" virt-customize --format qcow2 -a "$dir/stage.qcow2" \
     --run "$dir/prepare" --truncate /etc/machine-id --run "$dir/audit" --no-logfile
 
 prepared=$(tick)
 if [[ $EXPERIMENT == sparsevm || $EXPERIMENT == packed ]]; then
-    sudo setfacl -m "u:$USER:rw" /dev/kvm
-    virt-sparsify --in-place --format qcow2 "$dir/stage.qcow2"
+    "${builder[@]}" virt-sparsify --in-place --format qcow2 "$dir/stage.qcow2"
 fi
 qemu-img check -f qcow2 stage.qcow2
 qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 ready.img
