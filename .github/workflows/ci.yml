@@ -50,6 +50,9 @@ jobs:
           tools/cloud-init.sh > owndesk-headless.yaml
           cloud-init schema -c owndesk-headless.yaml
           sha256sum owndesk-headless.yaml > owndesk-headless.yaml.sha256
+          gzip -9n -c owndesk-headless.yaml > owndesk-headless.yaml.gz
+          test "$(stat -c %s owndesk-headless.yaml.gz)" -le 16384
+          sha256sum owndesk-headless.yaml.gz > owndesk-headless.yaml.gz.sha256
       - uses: actions/upload-artifact@v6
         with:
           name: owndesk-headless
