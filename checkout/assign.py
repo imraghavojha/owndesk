@@ -96,6 +96,33 @@ def seed(owner,work,method,patch):
     run(seed,"git",*identity,"commit","-qm","Working copy")
     return size
 
+def replay(owner,work,changes,final):
+    # Apply the five inputs in order and the combined output alone, each from HEAD.
+    objects=work/"objects"
+    objects.mkdir()
+    env={**os.environ,"GIT_INDEX_FILE":str(work/"index"),"GIT_OBJECT_DIRECTORY":str(objects),
+         "GIT_ALTERNATE_OBJECT_DIRECTORIES":str(owner/".git/objects")}
+    trees=[]
+    for group in (changes,[final]):
+        run(owner,"git","read-tree","HEAD",env=env)
+        for patch in group:
+            run(owner,"git","apply","--cached","-",env=env,data=patch)
+        trees.append(run(owner,"git","write-tree",env=env).strip())
+    assert trees[0]==trees[1]
+    # Require byte equality with the full-ID diff except for Git shortening each object ID.
+    full=run(owner,"git","diff","--cached","--full-index","--binary","HEAD",env=env)
+    widths=set()
+    for actual,expected in zip(final.splitlines(True),full.splitlines(True),strict=True):
+        if actual.startswith(b"index ") and expected.startswith(b"index "):
+            a,b=actual.split(b" ",2),expected.split(b" ",2)
+            assert a[2:]==b[2:]
+            for short,long in zip(a[1].split(b".."),b[1].split(b".."),strict=True):
+                assert len(short)>=4 and long.startswith(short)
+                widths.add(len(short))
+        else:
+            assert actual==expected
+    return trees[0].decode(),hashlib.sha256(full).hexdigest(),sorted(widths)
+
 def batch(owner,where,method,trial,jobs,version):
     work=Path(where)
     t0=clock()
@@ -122,7 +149,8 @@ def batch(owner,where,method,trial,jobs,version):
     final=run(owner,"agent-check","--scope",scripts,"--combine",*inputs,"--","-j",str(jobs),*[testcmd(i) for i in range(4)])
     assert final.count(b"diff --git ")==8 and b"+MAX_ENTRIES = 40_000" in final
     done=clock()
-    print(json.dumps(dict(trial=trial,method=method,version=version,jobs=jobs,sent=sent,returned=sum(map(len,edits)),
+    tree,full_hash,widths=replay(owner,work,changes,final)
+    print(json.dumps(dict(tree=tree,full_hash=full_hash,widths=widths,trial=trial,method=method,version=version,jobs=jobs,sent=sent,returned=sum(map(len,edits)),
         seed_ms=round((ready-t0)*1000),work_ms=round((back-ready)*1000),check_ms=round((done-back)*1000),
         total_ms=round((done-t0)*1000),sha256=hashlib.sha256(final).hexdigest())),flush=True)
 

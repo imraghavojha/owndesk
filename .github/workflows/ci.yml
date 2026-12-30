@@ -1745,7 +1745,7 @@ jobs:
           git -C changed apply ../checkout/ref.patch
           (cd changed && tests/agent-check.sh)
           python3 -B checkout/assign.py project 4 4 bundle tar | tee reports/assignment.jsonl
-          jq -se 'length == 16 and (map(.sha256) | unique | length == 1)' reports/assignment.jsonl
+          jq -se 'length == 16 and (map(.tree) | unique | length == 1) and (map(.full_hash) | unique | length == 1) and (group_by(.version) | all(map(.sha256) | unique | length == 1))' reports/assignment.jsonl
       - uses: actions/upload-artifact@v6
         if: always()
         with:
