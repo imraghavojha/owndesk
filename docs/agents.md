@@ -137,6 +137,26 @@ This creates a normal Git worktree at the current commit with a detached HEAD. E
 
 OwnDesk coordinates concurrent starts while Git registers the worktrees. Git enables worktree-specific configuration in the repository. A normal index lets Git read status inside sandboxes that protect the index from writes. Use `git grep -nF needle HEAD --` to search the whole commit. Add a missing directory with `git sparse-checkout add docs` or restore the full tree with `git sparse-checkout disable`. Start with a full checkout if the work needs most of the repository.
 
+### Start from unfinished edits
+
+For a task with known inputs, `--snapshot` gives the agent a small, independent Git repository. It starts with the current contents of the tracked files you select, including your unstaged edits. When the agent changes the same file, its patch contains only the difference from that starting point.
+
+```sh
+owndesk --snapshot ../fix pyproject.toml src tests
+cd ../fix
+codex
+```
+
+Include project instructions, build configuration, tests and any `.gitattributes` files that control line endings or encodings. Stage additions and deletions first. Leave the selected files unchanged during setup. The snapshot has one local commit and no remote. It excludes untracked files such as installed dependencies. Use a normal checkout for submodules or history. Keep the agent’s sandbox enabled.
+
+Ask the agent to [hand off its change](#hand-off-a-change) as `fix.patch` inside the new repo. Back in the original project, review the patch and apply it to the working files, leaving the index intact.
+
+```sh
+git apply --check ../fix/fix.patch && git apply ../fix/fix.patch
+```
+
+For several agents, create their snapshots from the same starting files. [Combine their patches](#check-several-agents-together) inside one of those snapshots before applying the result in the original project. The original HEAD lacks your unfinished edits. Run the project’s checks again after applying the patch.
+
 ### Check a small part of a large repository
 
 When the test only needs specific directories, use `--scope` before `--files`, `--patch` or `--combine`. Repeat it for each directory, relative to the repository root. This example uses an explicit test so missing tests cause an error.
