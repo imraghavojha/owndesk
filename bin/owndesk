@@ -66,7 +66,8 @@ fi
 
 PATH="$(realpath -- "${0%/*}"):$PATH"
 exec 9< "$state"
-flock -n 9 || { echo "Workspace busy: $state" >&2; exit 1; }
+# Let short-lived helpers such as Git maintenance finish after the command exits.
+flock -w 1 9 || { echo "Workspace busy: $state" >&2; exit 1; }
 export TMPDIR="$state/tmp"
 [[ -d $TMPDIR ]] || mkdir -m 700 -- "$TMPDIR"
 if [[ $mode == --copy ]]; then
