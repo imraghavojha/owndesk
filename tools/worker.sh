@@ -29,7 +29,7 @@ else
 fi
 ssh-keygen -q -t ed25519 -N '' -C worker -f key
 printf 'instance-id: %s\n' "$(cat /proc/sys/kernel/random/uuid)" > meta-data
-"$profile" > user-data
+"$profile" --worker > user-data
 cat >> user-data <<EOF
 mounts:
   - ["LABEL=owndesk", /work, ext4, "defaults,nodev,nosuid", "0", "2"]

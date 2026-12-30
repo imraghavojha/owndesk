@@ -159,7 +159,9 @@ Long failure logs can contain sensitive data. They stay in a private temporary d
 
 Named jobs run in systemd's `background.slice`. This gives interactive work more CPU during contention on hosts with the standard CPU weights. It leaves spare cores available to the job. Run latency-sensitive commands directly.
 
-On a dedicated Ubuntu VM, enable lingering once for the account running the jobs. This starts its user manager at boot and keeps it running after logout. Skip this on accounts where services should end at logout.
+New VMs made by `tools/worker.sh` enable [user lingering](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html) for `ubuntu`. The user manager starts at boot and keeps jobs and their results available after SSH logout. Transient jobs end when the VM stops.
+
+On other systemd hosts, including older workers and VMs using only `tools/cloud-init.sh`, enable lingering once for the account if its services should survive logout.
 
 ```sh
 sudo loginctl enable-linger "$USER"

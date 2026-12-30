@@ -89,7 +89,7 @@ tools/worker.sh ../ubuntu/base.qcow2 ../worker 2222
 ../worker/start
 ```
 
-Each VM gets its own system and SSH keys. A shared read-only project disk lets workers reuse prepared builds at the original path, including virtual environments. For repeated launches you can also [prepare the packages once](docs/agents.md#prepare-a-base-for-repeated-vm-launches).
+Each VM gets its own system and SSH keys. [Named jobs](docs/agents.md#keep-a-job-running-after-ssh-logout) keep running when SSH disconnects. A shared read-only project disk lets workers reuse prepared builds at the original path, including virtual environments. For repeated launches you can also [prepare the packages once](docs/agents.md#prepare-a-base-for-repeated-vm-launches).
 
 First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service. The [T3 OS installer option](docs/agents.md#build-on-the-full-t3-os-installer) is available separately.
 

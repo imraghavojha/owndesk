@@ -72,6 +72,9 @@ jobs:
           tools/worker.sh ubuntu.img seed 2222
           chmod 400 seed/project.qcow2
           tools/worker.sh ubuntu.img worker 2223 seed/project.qcow2
+          grep -Fxq '    loginctl enable-linger ubuntu' worker/user-data
+          tools/cloud-init.sh > generic.yaml
+          if grep -q enable-linger generic.yaml; then exit 1; fi
           bash -n worker/start
           qemu-img compare seed/project.qcow2 worker/project.qcow2
           test -s worker/seed.iso

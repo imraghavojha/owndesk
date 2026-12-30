@@ -41,6 +41,8 @@ runcmd:
     sysctl -p /etc/sysctl.d/90-owndesk.conf
 YAML
 install_packages | sed 's/^/    /'
+# The private KVM worker accepts jobs that outlive its SSH session.
+if [[ ${1:-} == --worker ]]; then echo '    loginctl enable-linger ubuntu'; fi
 cat <<'YAML'
     if [ ! -e "$profile" ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
         install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
