@@ -2,13 +2,14 @@
 # Run independent, exit-status-based checks. Only failures send diagnostic output to the caller.
 set -eu
 usage() {
-    echo "Usage: agent-check [-j jobs] 'check one' 'check two' ..."
-    echo "       agent-check --patch BASE [-j jobs] 'check one' ... > change.patch"
-    echo "       agent-check --files file ... -- [-j jobs] 'check one' ... > change.patch"
-    echo "       agent-check --combine one.patch two.patch ... -- [-j jobs] 'check one' ... > combined.patch"
+    echo "Usage: agent-check [-x] [-j jobs] 'check one' 'check two' ..."
+    echo "       agent-check --patch BASE [-x] [-j jobs] 'check one' ... > change.patch"
+    echo "       agent-check --files file ... -- [-x] [-j jobs] 'check one' ... > change.patch"
+    echo "       agent-check --combine one.patch two.patch ... -- [-x] [-j jobs] 'check one' ... > combined.patch"
     echo "Use --scope DIR before a patch option for a sparse checkout. Repeat for additional directories."
     echo "Test staged and committed changes from BASE, or selected files or patches against HEAD."
     echo "Print the resulting patch only on success."
+    echo "With -x, skip queued checks after a failure. Started checks finish."
     echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
 if [[ ${1:-} == --help ]]; then usage; exit; fi
@@ -115,16 +116,25 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     exit
 fi
 (( ${#scope[@]} == 0 )) || { usage >&2; exit 2; }
-if [[ ${1:-} == -j ]]; then
-    [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
-    jobs=$2
-    shift 2
-elif [[ -x ${0%/*}/agent-capacity ]]; then
-    jobs=$("${0%/*}/agent-capacity" jobs)
-else
-    jobs=$(nproc)
-fi
+stop=0
+jobs=
+while getopts :xj: opt; do
+    case $opt in
+        x) stop=1 ;;
+        j) [[ $OPTARG =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
+           jobs=$OPTARG ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+shift "$((OPTIND - 1))"
 (( $# )) || { usage >&2; exit 2; }
+if [[ -z $jobs ]]; then
+    if [[ -x ${0%/*}/agent-capacity ]]; then
+        jobs=$("${0%/*}/agent-capacity" jobs)
+    else
+        jobs=$(nproc)
+    fi
+fi
 
 logs=$(mktemp -d)
 trap 'rm -rf -- "$logs"' EXIT
@@ -163,6 +173,10 @@ collect() {
 number=0
 for check in "$@"; do
     if (( ${#running[@]} >= jobs )); then collect; fi
+    if (( stop && failed )); then
+        echo "SKIP $(($# - number)) queued"
+        break
+    fi
     ((++number))
     bash -eo pipefail -c -- "$check" </dev/null >"$logs/$number" 2>&1 &
     running[$!]=$number

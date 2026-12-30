@@ -1,10 +1,10 @@
 # Shell and code
 
-Group related reads in one shell call. For all lines matching any of several strings in the same files, use one search like `rg -nF -e first -e second src`. Keep output focused. When practical, run the relevant check immediately after editing.
+Group related reads in one shell call. For all lines matching any of several strings in the same files, use one search like `rg -nF -e first -e second src`. Keep output focused. After an edit, run the smallest check that exercises the change. Fix failures before starting broader verification.
 
 Before a large build, use `agent-capacity` when available to check CPU quotas, shared memory limits and disk space.
 
-For independent pass/fail checks, use `agent-check 'check one' 'check two'` when available. Run heavy builds one at a time. Search the saved log for earlier errors before rerunning a failed check.
+For independent pass/fail checks, use `agent-check 'check one' 'check two'` when available. Use `agent-check -x` to skip queued checks after a failure. Run heavy builds one at a time. Search the saved log for earlier errors before rerunning a failed check.
 
 For a requested patch handoff, `agent-check --files path ... -- 'check'` tests just those changes against HEAD and prints the patch on success. Use `agent-check --help` for staged or combined changes.
 
