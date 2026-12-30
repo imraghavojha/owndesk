@@ -20,10 +20,10 @@ codex
 
 This creates a [sparse Git worktree](docs/agents.md#parallel-worktrees) at the current commit. Local edits stay in your original checkout. Use a new directory for each agent and `cd` back into it to resume. For a full checkout use `git worktree add --detach ../fix HEAD`.
 
-A sandboxed agent can [test and export named files](docs/agents.md#hand-off-a-change) without writing to the Git index. For example, after editing `src/api.py`, run this in the worktree.
+A sandboxed agent can [test and export named files](docs/agents.md#hand-off-a-change) without writing to the Git index. For a Python project that imports from `src`, run this in the worktree after editing `src/api.py`.
 
 ```sh
-agent-check --files src/api.py -- 'python -m pytest -q tests/test_api.py' > api.patch
+agent-check --files src/api.py -- 'PYTHONPATH=src python -m pytest -q tests/test_api.py' > api.patch
 ```
 
 The check uses a clean checkout. If the test only needs specific directories, [limit the checkout](docs/agents.md#check-a-small-part-of-a-large-repository) with `--scope`. Review patches before applying them. For multiple workers, [check the combined patch](docs/agents.md#check-several-agents-together) once with `agent-check --combine`.
