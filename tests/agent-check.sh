@@ -124,6 +124,16 @@ echo extra > docs/report
 cmp ../scoped ../full
 echo "PASS scoped and full checks return the same patch"
 
+git sparse-checkout set --cone sub include
+[[ ! -e other/data ]]
+if "$check" --files 'sub/new data' other/data -- true > ../failed 2>../error; then exit 1; fi
+[[ ! -s ../failed ]]
+grep -Fxq 'S other/data' ../error
+rm include/lib
+"$check" --files include/lib -- 'test ! -e include/lib && test -f other/data' > ../removed
+grep -Fxq 'deleted file mode 100644' ../removed
+echo "PASS omitted files stay in the patch base and real deletions work"
+
 rm -r sub
 if "$check" --files sub 'sub/new data' -- true > ../failed 2>../error; then exit 1; fi
 [[ ! -s ../failed ]]
