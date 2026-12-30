@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots, project, workersvm, packed, factory, branches, offline]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots, project, workersvm, packed, factory, branches, offline, handoff]
         default: server
         required: true
       samples:
@@ -819,7 +819,7 @@ jobs:
           retention-days: 14
 
   boot:
-    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named","coverage","discovery","provision","limits","confirm","waiting","metadata","packages","narrow","metazst","template","sparsevm","project","workersvm","packed","factory","branches","offline"]'), inputs.suite)
+    if: contains(fromJSON('["boot","core","compact","clients","logout","ready","memory","named","coverage","discovery","provision","limits","confirm","waiting","metadata","packages","narrow","metazst","template","sparsevm","project","workersvm","packed","factory","branches","offline","handoff"]'), inputs.suite)
     strategy:
       fail-fast: false
       matrix:
@@ -845,7 +845,7 @@ jobs:
       - uses: actions/checkout@v6
         if: inputs.suite != 'boot'
         with:
-          ref: ${{ inputs.suite == 'offline' && 'e02e2a0a8e18900f9e32fd2ea890e30dc5a6695a' || inputs.suite == 'branches' && '22fb1be753fd6ad3b8be61f4e28f12a67597de83' || (inputs.suite == 'packed' || inputs.suite == 'factory') && '9461f18476f9538b5414b6dbee58c14ba0625626' || inputs.suite == 'workersvm' && '66c5699fff730806bc22a2414085fcff22b94582' || inputs.suite == 'project' && '92de663e9f08c1dd3dce69a00bc90792dfd9a326' || (inputs.suite == 'metazst' || inputs.suite == 'template' || inputs.suite == 'sparsevm') && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
+          ref: ${{ inputs.suite == 'handoff' && '0ca5bc10489ab45f81203f902b168a9636aa6240' || inputs.suite == 'offline' && 'e02e2a0a8e18900f9e32fd2ea890e30dc5a6695a' || inputs.suite == 'branches' && '22fb1be753fd6ad3b8be61f4e28f12a67597de83' || (inputs.suite == 'packed' || inputs.suite == 'factory') && '9461f18476f9538b5414b6dbee58c14ba0625626' || inputs.suite == 'workersvm' && '66c5699fff730806bc22a2414085fcff22b94582' || inputs.suite == 'project' && '92de663e9f08c1dd3dce69a00bc90792dfd9a326' || (inputs.suite == 'metazst' || inputs.suite == 'template' || inputs.suite == 'sparsevm') && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the pinned profile
@@ -900,19 +900,20 @@ jobs:
           if [[ "${{ inputs.suite }}" == project ]]; then expected=e51266b3ede889067788cac431fcf610679818f5d6b7437f468dfaeae373c615; fi
           if [[ "${{ inputs.suite }}" == workersvm ]]; then expected=51d1fa3fc7a1210370b0a67d885b7583ec81f9f6b5b48bef9240c1e47134bcd4; fi
           if [[ "${{ inputs.suite }}" == packed || "${{ inputs.suite }}" == factory ]]; then expected=48074d344fcf6f151a0ba2256d6a75ffbca1faee2781317632e1c67b69ba3399; fi
+          if [[ "${{ inputs.suite }}" == handoff ]]; then expected=5e1d47744af8e67ba70c3da814e5410fdc3f16984b842d69e922eac0c0d5de49; fi
           if [[ "${{ inputs.suite }}" == branches ]]; then expected=e20d16a6393d48dee4ff7dc3fba8b4c889b7c47bbdb7a19bcdae5f0ad7468f2e; fi
           if [[ "${{ inputs.suite }}" == offline ]]; then expected=e7495ed4bd7172d5306d413cfacc4284d91f06fdaa14930ef8887899fa240b42; fi
           echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
       - uses: actions/checkout@v6
-        if: inputs.suite == 'offline' || inputs.suite == 'branches' || inputs.suite == 'factory' || inputs.suite == 'packed' || inputs.suite == 'workersvm' || inputs.suite == 'project' || inputs.suite == 'confirm' || inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
+        if: inputs.suite == 'handoff' || inputs.suite == 'offline' || inputs.suite == 'branches' || inputs.suite == 'factory' || inputs.suite == 'packed' || inputs.suite == 'workersvm' || inputs.suite == 'project' || inputs.suite == 'confirm' || inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
         with:
           ref: 63cef9275bf9ec85d11df922ff8bb621abb73b96
           path: benchmark
           persist-credentials: false
           sparse-checkout: bench/agents
       - name: Prepare the Codex guest trial
-        if: inputs.suite == 'offline' || inputs.suite == 'branches' || inputs.suite == 'factory' || inputs.suite == 'packed' || inputs.suite == 'workersvm' || inputs.suite == 'project' || inputs.suite == 'confirm' || inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
+        if: inputs.suite == 'handoff' || inputs.suite == 'offline' || inputs.suite == 'branches' || inputs.suite == 'factory' || inputs.suite == 'packed' || inputs.suite == 'workersvm' || inputs.suite == 'project' || inputs.suite == 'confirm' || inputs.suite == 'clients' || inputs.suite == 'ready' || inputs.suite == 'discovery'
         run: |
           mkdir runner
           cp boot/guidance.{py,sh} reference/stick/root/etc/t3os/AGENTS.md runner/
@@ -927,7 +928,7 @@ jobs:
           path: fmt
           persist-credentials: false
       - uses: actions/checkout@v6
-        if: inputs.suite == 'branches' || inputs.suite == 'confirm' || inputs.suite == 'limits'
+        if: inputs.suite == 'handoff' || inputs.suite == 'branches' || inputs.suite == 'confirm' || inputs.suite == 'limits'
         with:
           repository: pingdotgg/t3code
           ref: 5a750d1a8cbf7911424c0d3515eadaba4a784d44

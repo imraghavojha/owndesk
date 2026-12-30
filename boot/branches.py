@@ -13,6 +13,7 @@ source = Path.home() / "code"
 module = ".github/scripts/stage-preview-bundle.py"
 suite = ".github/scripts/stage-preview-bundle.test.py"
 scope = ".github/scripts"
+verify_export = "handoff" in sys.argv[1:]
 
 # An error message should identify which required files are missing. Exercise the
 # real upstream unit suite plus a new assertion, with a different label per worker.
@@ -27,7 +28,15 @@ if python3 -B "$2" > .result 2>&1; then exit 1; fi
 grep -q 'FAILED (failures=1)' .result
 rm .result
 sed -i "s@\"Preview bundle is missing required entry points\"@\"$3 missing \" + \", \".join(sorted(REQUIRED_FILES - files))@" "$1"
-agent-check 'git --no-optional-locks diff --check' "python3 -B $2"
+if [[ $4 == local ]]; then
+    agent-check 'git --no-optional-locks diff --check' "python3 -B $2"
+else
+    args=()
+    if [[ $4 == targeted ]]; then args=(--scope "$5"); fi
+    agent-check "${args[@]}" --files "$1" "$2" -- 'git diff --cached --check' "python3 -B $2" > result.patch
+    test -s result.patch
+    git --no-optional-locks diff --cached --quiet
+fi
 """
 
 def run(cwd, *args, **kwargs):
@@ -42,8 +51,12 @@ def batch(root, seed, mode, count, trial):
         tree = state / "repo"
         state.mkdir(mode=0o700)
         begin = clock()
-        if mode == "worktree":
+        if mode in ("worktree", "full"):
             git(seed, "worktree", "add", "--quiet", "--detach", tree, "HEAD")
+        elif mode in ("targeted", "limited"):
+            git(seed, "worktree", "add", "--quiet", "--no-checkout", "--detach", tree, "HEAD")
+            git(tree, "sparse-checkout", "set", "--cone", "--no-sparse-index", "--", scope)
+            git(tree, "read-tree", "-mu", "HEAD")
         elif mode == "copy":
             run(seed, "owndesk", "--copy", state / "view", "true")
             tree = state / "view/repo"
@@ -62,13 +75,22 @@ def batch(root, seed, mode, count, trial):
             raise ValueError(mode)
         created = clock()
         label = "worker-" + str(i)
+        scratch = state / "scratch"
+        scratch.mkdir()
         answer = run(tree, "codex", "sandbox", "-c", 'sandbox_mode="workspace-write"',
-                     "--", "bash", "-c", edit, "--", module, suite, label)
-        assert sorted(answer.splitlines()) == ["PASS 1", "PASS 2"], answer
+                     "--", "bash", "-c", edit, "--", module, suite, label, mode if verify_export else "local",
+                     scope, env=dict(os.environ, TMPDIR=str(scratch)))
+        if verify_export:
+            assert answer == ""
+        else:
+            assert sorted(answer.splitlines()) == ["PASS 1", "PASS 2"], answer
         git(tree, "add", "--", module, suite)
         assert sorted(git(tree, "diff", "--cached", "--name-only").splitlines()) == sorted([module, suite])
         expected = git(tree, "write-tree")
         patch = git(tree, "diff", "--cached", "--binary") + "\n"
+        if verify_export:
+            assert (tree / "result.patch").read_bytes() == patch.encode()
+            assert not any(scratch.glob("tmp.*/review"))
         checked = clock()
         assert label in patch
         return tree, expected, patch, created - begin, checked - begin
@@ -86,7 +108,7 @@ def batch(root, seed, mode, count, trial):
 
     def clean(result):
         tree = result[0]
-        if mode == "worktree":
+        if mode in ("worktree", "full", "limited", "targeted"):
             git(seed, "worktree", "remove", "--force", tree)
         if mode == "snapshot":
             run(seed, "btrfs", "subvolume", "delete", tree)
@@ -128,6 +150,10 @@ def main():
         git(root, "clone", "-q", "--no-hardlinks", source, seed)
         assert len(git(seed, "ls-files").splitlines()) == 41725
         assert not git(seed, "status", "--porcelain")
+        if verify_export:
+            assert git(seed, "rev-parse", "--is-shallow-repository") == "true"
+            # Avoid racing four first-time Git config migrations.
+            git(seed, "config", "extensions.worktreeConfig", "true")
         assert "missing required entry points" in (seed / module).read_text()
     for trial in range(2):
         for fs in (volumes if trial == 0 else reversed(volumes)):
@@ -137,6 +163,8 @@ def main():
                 modes.insert(1, "snapshot")
             if fs == "ext4":
                 modes.append("fuse")
+            if verify_export:
+                modes = ["full", "limited", "targeted"]
             for n in ([1, 4] if trial == 0 else [4, 1]):
                 for mode in (modes if trial == 0 else reversed(modes)):
                     print(fs, n, mode, trial, file=sys.stderr, flush=True)

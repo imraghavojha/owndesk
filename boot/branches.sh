@@ -51,7 +51,7 @@ for disk in ext4 xfs btrfs; do
     findmnt -T "/mnt/$disk" -no SOURCE,FSTYPE,OPTIONS
 done
 GUEST
-run 'PATH="$HOME/.local/bin:$PATH" python3 -Bu boot/branches.py' | tee "$reports/branches.jsonl"
+run 'PATH="$HOME/.local/bin:$PATH" python3 -Bu boot/branches.py' "$EXPERIMENT" | tee "$reports/branches.jsonl"
 run 'sync; sudo umount /mnt/{xfs,btrfs,ext4}'
 stop_guest
 trap - EXIT
