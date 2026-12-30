@@ -29,6 +29,8 @@ if [[ $state/ == "$root/"* ]]; then
     exit 1
 fi
 
+# A parent Git command can point child processes back at its own index.
+unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
 # Reopening the same edits over a different base could silently change the result.
 head=$(git rev-parse --verify HEAD)
 if [[ ! -e $state ]]; then
@@ -47,6 +49,8 @@ fi
 PATH="$(realpath -- "${0%/*}"):$PATH"
 exec 9< "$state"
 flock -n 9 || { echo "Workspace busy: $state" >&2; exit 1; }
+export TMPDIR="$state/tmp"
+[[ -d $TMPDIR ]] || mkdir -m 700 -- "$TMPDIR"
 if $copy; then
     cd -- "$state/repo"
     exec "$@"
