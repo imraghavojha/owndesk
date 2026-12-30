@@ -92,3 +92,23 @@ git clone -q . ../final
 git -C ../final apply --index ../combined
 [[ $(bash ../final/build) == alpha && $(bash ../final/helper) == beta ]]
 echo "PASS combined checks exclude local edits and withhold conflicting or failing patches"
+
+# An agent may be allowed to edit files but not its repository's Git index.
+printf 'new\0file' > 'sub/new data'
+rm helper
+(cd sub && "$check" --files 'new data' ../helper -- 'test ! -e helper && test -f "sub/new data"') > ../selected
+[[ $(git write-tree) == "$before" && ! -e helper ]]
+git diff --cached --quiet -- 'sub/new data'
+if "$check" --files sub -- true > ../failed 2>../error; then exit 1; fi
+[[ ! -s ../failed ]]
+git clone -q . ../selected-receiver
+git -C ../selected-receiver apply --index ../selected
+cmp 'sub/new data' '../selected-receiver/sub/new data'
+[[ ! -e ../selected-receiver/helper && $(cat ../selected-receiver/build) == 'bash helper' ]]
+echo "PASS selected working files include additions and deletions without staging in the source"
+
+cd ../selected-receiver
+git -c user.name=test -c user.email=test@localhost commit -qm selected
+rm -r sub
+if "$check" --files sub -- true > ../failed 2>../error; then exit 1; fi
+[[ ! -s ../failed ]]
