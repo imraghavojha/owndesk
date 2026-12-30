@@ -52,14 +52,14 @@ chmod 400 root.raw
     du -B1 linux root.raw
 } | tee "$repo/reports/host.txt"
 # Run as the hosted account with the normal KVM group, including parallel boots.
-ls -l /dev/kvm
-getent group kvm
-sudo -n -u "$USER" -g kvm -- id
-run() { timeout 60 sudo -n -u "$USER" -g kvm -- bash "$repo/boot/runvm.sh" root.raw linux "$1"; }
+as_worker=(sudo -n setpriv --reuid="$USER" --regid=kvm --init-groups --reset-env)
+"${as_worker[@]}" id
+"${as_worker[@]}" test -w /dev/kvm
+run() { timeout 60 "${as_worker[@]}" bash "$repo/boot/runvm.sh" root.raw linux "$1"; }
 # shellcheck disable=SC2016
 run 'id; uname -sr; test "$(id -u)" = 1000; test -w /work; test ! -w /etc; test ! -e /sys/class/net/eth0; agent-capacity; python -m venv /work/env; env/bin/python -c "import sqlite3"; git --version' </dev/null | tee -a "$repo/reports/host.txt"
 head -c 131073 /dev/urandom > sample
 rc=0
 run 'test ! -e env; cat; echo check >&2; exit 37' <sample >copy 2>err || rc=$?
 if [[ $rc != 37 ]] || ! cmp sample copy || ! grep -qx check err; then tail -12 err; exit 1; fi
-sudo -n -u "$USER" -g kvm -- python3 -Bu "$repo/boot/direct.py" | tee "$repo/reports/direct.jsonl"
+"${as_worker[@]}" python3 -Bu "$repo/boot/direct.py" | tee "$repo/reports/direct.jsonl"
