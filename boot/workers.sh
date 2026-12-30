@@ -37,7 +37,8 @@ worker() (
         exit 1
     fi
     ready=$(tick)
-    run 'mountpoint -q /work && test -w /work && test -x /usr/local/bin/owndesk && cloud-init schema --system'
+    run 'mountpoint -q /work && test -w /work && test -x /usr/local/bin/owndesk'
+    run 'cat > profile.yaml && cloud-init schema -c profile.yaml' < user-data
     run 'cat /etc/machine-id /etc/ssh/ssh_host_ed25519_key.pub .ssh/authorized_keys' > ids
     test "$(wc -l < ids)" == 3
     grep -Fxq "$(cat key.pub)" ids
