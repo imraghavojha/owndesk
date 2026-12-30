@@ -6,6 +6,8 @@ Before a large build, use `agent-capacity` when available to check CPU quotas, s
 
 For independent pass/fail checks, use `agent-check 'check one' 'check two'` when available. Run heavy builds one at a time. Search the saved log for earlier errors before rerunning a failed check.
 
+For a requested patch handoff, `agent-check --files path ... -- 'check'` tests just those changes against HEAD and prints the patch on success. Use `agent-check --help` for staged or combined changes.
+
 For trusted background jobs in a systemd login shell, see `owndesk-job --help` when available. Surviving logout requires user lingering. Keep sandboxed work in its sandbox.
 
 # Private desktop

@@ -4,16 +4,35 @@
 
 <h1 align="center">owndesk</h1>
 
-<p align="center">Prepare one Linux project. Run multiple agents with their own changes and reuse the work between sessions.</p>
+<p align="center">Run coding agents side by side on Linux. Give each its own files and check their changes together.</p>
 
-## Run agents from one prepared repo
+## Start from an active project
 
-Set up a dedicated Git clone once. Each agent gets its own writable checkout, Git index, installed dependencies and build outputs. It can resume its work between sessions. No daemon or desktop needs to start.
-
-Use Linux with Bash, Git, GNU coreutils and `flock`. Start with a **relocatable project** whose files work at another path. In particular, build virtual environments or absolute-path caches inside the new checkout. From the OwnDesk checkout, put the tools on your path and switch to the prepared project.
+Use Linux with Bash, Git, GNU coreutils and `flock`. From the OwnDesk checkout, put the tools on your path. Switch to your project and choose the directories needed for the task.
 
 ```sh
 export PATH="$PWD/bin:$PATH"
+cd ~/projects/app
+owndesk --worktree ../fix src tests
+cd ../fix
+codex
+```
+
+This creates a [sparse Git worktree](docs/agents.md#parallel-worktrees) at the current commit. Local edits stay in your original checkout. Use a new directory for each agent and `cd` back into it to resume. For a full checkout use `git worktree add --detach ../fix HEAD`.
+
+A sandboxed agent can [test and export named files](docs/agents.md#hand-off-a-change) without writing to the Git index. For example, after editing `src/api.py`, run this in the worktree.
+
+```sh
+agent-check --files src/api.py -- 'python -m pytest -q tests/test_api.py' > api.patch
+```
+
+The check uses a clean checkout. If the test only needs specific directories, [limit the checkout](docs/agents.md#check-a-small-part-of-a-large-repository) with `--scope`. Review patches before applying them. For multiple workers, [check the combined patch](docs/agents.md#check-several-agents-together) once with `agent-check --combine`.
+
+## Reuse installed dependencies
+
+For a project that works at a different path, prepare a dedicated standalone clone once. Each agent can copy it with its installed dependencies, build outputs and Git directory. Create virtual environments or absolute-path caches inside the new checkout.
+
+```sh
 cd ~/projects/prepared
 owndesk --copy ../fix codex
 ```
@@ -25,9 +44,9 @@ owndesk --copy ../fix git status --short
 owndesk --copy ../fix git diff --cached --binary "$(git rev-parse HEAD)"
 ```
 
-A sandboxed agent can [test and export named files](docs/agents.md#hand-off-a-change) with `agent-check --files src/api.py -- 'make test' > api.patch`. It leaves the Git index alone. The diff above shows staged and committed work together. To [verify the patch](docs/agents.md#hand-off-a-change) without unstaged or untracked files, use `agent-check --patch`. The checkout is also available directly at `../fix/repo`. For multiple workers, [check the combined patch](docs/agents.md#check-several-agents-together) once with `agent-check --combine`.
+The diff shows staged and committed work together. To [verify the patch](docs/agents.md#hand-off-a-change) without unstaged or untracked files, use `agent-check --patch`. The checkout is also available directly at `../fix/repo`.
 
-Copies use filesystem reflinks where available. Otherwise budget space for the entire clone per worker. For builds that need the original path, use a [writable view](docs/agents.md#work-from-a-prepared-clone). Use either workflow only for trusted code. Keep the source unchanged and the client's sandbox enabled. Use [Git worktrees](docs/agents.md#parallel-worktrees) if the source is in active use.
+Copies use filesystem reflinks where available. Otherwise budget space for the entire clone per worker. For builds that need the original path, use a [writable view](docs/agents.md#work-from-a-prepared-clone). Use either workflow only for trusted code. Keep the source unchanged and the client's sandbox enabled.
 
 ## Run independent checks
 
