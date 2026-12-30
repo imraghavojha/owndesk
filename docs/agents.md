@@ -72,16 +72,17 @@ OwnDesk uses `git apply --3way` in a private clone, in the supplied order. Revie
 
 Keep worktrees and package caches on the same filesystem so package managers can link files. Give each agent its own writable checkout. Leave Git's worker count unset unless you measure a benefit for your workload. In [756 verified checkouts](https://github.com/imraghavojha/owndesk/tree/efb49f2bb55ce65401e315f23ca45f15d58d45fe/checkout), automatic workers helped a single checkout and slowed four simultaneous checkouts on both four-CPU hosts.
 
-If you know which directories a job needs, [a sparse worktree](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/dependencies/scoped.md) can skip most files in a large repository. From a checkout, choose a new directory and replace `packages` and `scripts` with the paths you need.
+If you know which directories a job needs, [a sparse worktree](https://github.com/imraghavojha/owndesk/blob/ae9c0f221ad45b609b9ee79eaa5258e8ec73bd1d/dependencies/scoped.md) can skip most files in a large repository. Run from the root of a regular or linked checkout. Replace `packages` and `scripts` with the directories you need. Run this setup on the host before starting the sandboxed client.
 
 ```sh
-git worktree add --no-checkout --detach ../job HEAD &&
-  cd ../job &&
-  git sparse-checkout set --cone --no-sparse-index -- packages scripts &&
-  git read-tree -mu HEAD
+owndesk --worktree ../job packages scripts
+cd ../job
+codex
 ```
 
-This starts at the current commit. Local edits stay in the original checkout. A normal index lets Git read status inside sandboxes that protect the index from writes. Use `git grep -nF needle HEAD --` to search the whole commit. Add a missing directory with `git sparse-checkout add docs` or restore the full tree with `git sparse-checkout disable`. Start with a full checkout if the work needs most of the repository.
+This creates a normal Git worktree at the current commit with a detached HEAD. Each worker has its own index and files. They share Git objects and refs. Local edits and installed dependencies stay in the original checkout. To resume, use `cd ../job`. To keep commits, create a branch with `git switch -c my-fix`. Once you have saved the work, run `git worktree remove ../job` from the original checkout.
+
+OwnDesk coordinates concurrent starts while Git registers the worktrees. Git enables worktree-specific configuration in the repository. A normal index lets Git read status inside sandboxes that protect the index from writes. Use `git grep -nF needle HEAD --` to search the whole commit. Add a missing directory with `git sparse-checkout add docs` or restore the full tree with `git sparse-checkout disable`. Start with a full checkout if the work needs most of the repository.
 
 ### Check a small part of a large repository
 

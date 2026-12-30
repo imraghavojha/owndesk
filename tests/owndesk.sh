@@ -10,6 +10,10 @@ printf 'blue\n' > colour
 echo old > remove
 printf 'before\n' > generated
 echo cache/ > .gitignore
+mkdir src tests docs
+echo start > src/item
+echo check > tests/test
+echo extra > docs/readme
 git add -A
 git -c user.name=test -c user.email=test@localhost commit -qm initial
 printf 'built\n' > generated
@@ -21,6 +25,26 @@ else
     ln -s "$PWD/colour" cache/link
 fi
 echo prepared > cache/deps
+
+if [[ ${1:-} == --copy ]]; then
+    # A fresh repo has no shared worktree settings yet.
+    desk_bin=${desk[0]}
+    "$desk_bin" --worktree "../one job" src tests &
+    first=$!
+    "$desk_bin" --worktree ../two docs
+    wait "$first"
+    (
+        cd "../one job"
+        [[ -e src/item && -e tests/test && ! -e docs && ! -e cache ]]
+        [[ $(cat generated) == before && -z $(git status --short) ]]
+        echo fix > src/item
+        [[ $(git diff --name-only) == src/item ]]
+        if "$desk_bin" --worktree ../third 'src/*'; then exit 1; fi
+        "$desk_bin" --worktree ../third src
+    )
+    [[ -e ../two/docs/readme && ! -e ../two/src && $(cat ../third/src/item) == start ]]
+    [[ $(cat src/item) == start && $(cat generated) == built ]]
+fi
 
 edit() {
     # shellcheck disable=SC2016 # $1 belongs to the child shell.
