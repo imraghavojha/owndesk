@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots, project, workersvm, packed, factory, branches, offline, handoff, duel, links, sshvm, stages, team, linger, selection, extract, paths, portable, frompatch, direct]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots, project, workersvm, packed, factory, branches, offline, handoff, duel, links, sshvm, stages, team, linger, selection, extract, paths, portable, frompatch, direct, identity]
         default: server
         required: true
       samples:
@@ -1613,5 +1613,36 @@ jobs:
         if: always()
         with:
           name: direct-${{ matrix.os }}
+          path: reports
+          retention-days: 14
+  identity:
+    if: inputs.suite == 'identity'
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['24.04', '26.04']
+    runs-on: ubuntu-${{ matrix.version }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: d52f21425301be4bb507e6880d2a121da0bba80b
+          persist-credentials: false
+          path: focused
+      - uses: actions/checkout@v6
+        with:
+          repository: pingdotgg/t3os
+          ref: ef47bd50154a4e56a5189a71fbbe90059a343e8f
+          fetch-depth: 2
+          persist-credentials: false
+          path: reference
+      - run: bash boot/identity.sh ${{ matrix.version }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: identity-${{ matrix.version }}
           path: reports
           retention-days: 14
