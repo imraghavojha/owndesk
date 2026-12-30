@@ -8,7 +8,6 @@ d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 sudo apt-get update -qq
 sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils fakeroot busybox-static acl
-sudo setfacl -m "u:$USER:rw" /dev/kvm
 git -C focused archive HEAD tools/Containerfile LICENSE bin | docker build -t owndesk -f tools/Containerfile -
 mkdir -p "$d/app"
 git -C source archive --prefix=zlib/ HEAD | tar xf - -C "$d/app"
@@ -52,6 +51,19 @@ chmod 400 root.raw
     sha256sum linux
     du -B1 linux root.raw
 } | tee "$repo/reports/host.txt"
+# These ephemeral runners reset /dev/kvm access after the last VM exits.
+# Keep runner setup out of the guest launcher.
+QEMU=$(command -v qemu-system-x86_64)
+export QEMU
+mkdir ci
+cat > ci/qemu-system-x86_64 <<'WRAPPER'
+#!/usr/bin/env bash
+set -eu
+sudo setfacl -m "u:$USER:rw" /dev/kvm
+exec "$QEMU" "$@"
+WRAPPER
+chmod +x ci/qemu-system-x86_64
+export PATH="$PWD/ci:$PATH"
 run() { timeout 60 bash "$repo/boot/runvm.sh" root.raw linux "$1"; }
 # shellcheck disable=SC2016
 run 'id; uname -sr; test "$(id -u)" = 1000; test -w /work; test ! -w /etc; test ! -e /sys/class/net/eth0; agent-capacity; python -m venv /work/env; env/bin/python -c "import sqlite3"; git --version' </dev/null | tee -a "$repo/reports/host.txt"

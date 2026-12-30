@@ -15,7 +15,7 @@ cd /work
 rc=0
 # The child expands $job after switching user.
 # shellcheck disable=SC2016
-setpriv --reuid=ubuntu --regid=ubuntu --init-groups --reset-env --no-new-privs \
+setpriv --reuid=ubuntu --regid=ubuntu --clear-groups --reset-env --no-new-privs \
     bash -ec '
         job=$(mktemp -d)
         tar xf - -C "$job"
