@@ -50,6 +50,10 @@ stop_guest() {
     fi
 }
 trap stop_guest EXIT
+if [[ ${EXPERIMENT:-} == workersvm ]]; then
+    source "$repo/boot/workers.sh"
+    exit
+fi
 profiles=(base own t3base)
 key=$dir/client
 template=false

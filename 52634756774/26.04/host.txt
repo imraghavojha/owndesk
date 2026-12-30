@@ -1,0 +1,9 @@
+782d5d30965164330807d8c8f0bbe38121731174
+e2beecab4028a767a55c68f8eeecdc3fac4b303e
+d40d76f0d684dceb67251a382da00bfffab57d78
+codex-cli 0.180.0
+git version 2.56.1
+Python 3.14.4
+Linux 7.0.0-1021-aws x86_64 GNU/Linux
+4
+Model name:                              Intel(R) Xeon(R) 6975P-C

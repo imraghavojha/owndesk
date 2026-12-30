@@ -1,0 +1,12 @@
+2ae9393b4e4ad64202404dc1d39e593dd5003a6f
+e2beecab4028a767a55c68f8eeecdc3fac4b303e
+d40d76f0d684dceb67251a382da00bfffab57d78
+codex-cli 0.180.0
+git version 2.56.1
+Python 3.14.4
+Linux 7.0.0-1024-azure x86_64 GNU/Linux
+4
+Model name:                              AMD EPYC 9V45 96-Core Processor
+GNU Make 4.4.1
+cmake version 4.5.1
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0

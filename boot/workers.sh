@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Two real workers built from one project disk. Sourced by boot.sh on hosted Linux.
+set -euo pipefail
+[[ $RUNNER_ENVIRONMENT == github-hosted && $PWD == "$RUNNER_TEMP"/guests.* ]]
+sudo setfacl -m "u:$USER:rw" /dev/kvm
+install -m 755 "$repo/boot/worker.sh" "$repo/focused/tools/worker.sh"
+chmod 400 "$image"
+sha256sum "$image" > roots
+result="$reports/workers.jsonl"
+tick() { date +%s%3N; }
+size() { du -B1 "$1" | cut -f1; }
+run() { ssh -F ssh.conf -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=4 worker "$@"; }
+worker() (
+    set -euo pipefail
+    name=$1
+    port=$2
+    extra=()
+    if [[ $name != seed ]]; then extra=(seed/project.qcow2); fi
+    start=$(tick)
+    "$repo/focused/tools/worker.sh" "$image" "$name" "$port" "${extra[@]}"
+    cd "$name"
+    born=$(tick)
+    stat -c '%a' . | grep -qx 700
+    stat -c '%a' key | grep -qx 600
+    sh -n start
+    ./start &
+    pid=$!
+    trap stop_guest EXIT
+    limit=$((SECONDS + 150))
+    until run true 2>/dev/null; do
+        kill -0 "$pid"
+        if (( SECONDS > limit )); then echo "No SSH for $name" >&2; exit 1; fi
+        sleep 1
+    done
+    if ! timeout 540 ssh -F ssh.conf worker 'cloud-init status --wait'; then
+        run 'cloud-init status --long; sudo grep -E "^E:|^Err:|failed|Failed" /var/log/cloud-init-output.log | tail -12' >&2
+        exit 1
+    fi
+    ready=$(tick)
+    run 'mountpoint -q /work && test -w /work && test -x /usr/local/bin/owndesk && cloud-init schema --system'
+    run 'cat /etc/machine-id /etc/ssh/ssh_host_ed25519_key.pub .ssh/authorized_keys' > ids
+    test "$(wc -l < ids)" == 3
+    grep -Fxq "$(cat key.pub)" ids
+    if [[ $name == seed ]]; then
+        tar -C "$repo" -cf - source reference | run 'tar -C /work -xf -'
+        run 'bash -seu' <<'SH'
+cd /work
+test -z "$(git -C source status --porcelain)"
+test -z "$(git -C reference status --porcelain)"
+python -m venv env
+cd source
+./configure > /dev/null
+make -sj2 all > /dev/null
+sha256sum libz.a > /work/original
+SH
+    else
+        run 'test ! -e /work/task && test ! -e .codex'
+        tar -C "$repo" -cf - runner/install.sh | run 'tar -xf -'
+        run 'CODEX_NON_INTERACTIVE=1 CODEX_RELEASE=0.180.0 sh runner/install.sh </dev/null'
+    fi
+    prepared=$(tick)
+    run "bash -s -- $name" <<'SH'
+set -euo pipefail
+cd /work
+env/bin/pip --version | grep -F /work/env/
+env/bin/python reference/tests/test_desktop_mcp.py
+cd source
+sha256sum -c /work/original
+grep -q 'insufficient memory' zutil.c
+git diff --exit-code -- zutil.c
+if [[ $1 != seed ]]; then
+    "$HOME/.local/bin/codex" sandbox -c 'sandbox_mode="workspace-write"' -- bash -ec '
+        test ! -w .git
+        test ! -w /work
+        sed -i "s/insufficient memory/diagnostic $1/" zutil.c
+        grep -q "diagnostic $1" zutil.c
+        agent-check "git diff --check" "git fsck --no-progress"
+    ' -- "$1"
+    git add zutil.c
+    git diff --cached --binary HEAD > /work/change
+    echo "$1" > /work/task
+fi
+make -sj2 test test64 > test.log
+test "$(grep -c "test OK" test.log)" = 3
+if [[ $1 != seed ]]; then
+    if sha256sum -c /work/original >/dev/null 2>&1; then exit 1; fi
+    grep -aFq "diagnostic $1" libz.a
+fi
+SH
+    verified=$(tick)
+    if [[ $name != seed ]]; then
+        run 'cat /work/change' > change
+        grep -q "^+.*diagnostic $name" change
+        git -C "$repo/source" apply --check "$PWD/change"
+    fi
+    run 'sync && sudo umount /work'
+    stop_guest
+    trap - EXIT
+    qemu-img check project.qcow2
+    printf '{"name":"%s","create_ms":%d,"ready_ms":%d,"setup_ms":%d,"tests_ms":%d,"system_bytes":%s,"project_bytes":%s}\n' \
+        "$name" "$((born-start))" "$((ready-start))" "$((prepared-ready))" "$((verified-prepared))" \
+        "$(size system.qcow2)" "$(size project.qcow2)" > stats
+)
+worker seed 22345
+chmod 400 seed/project.qcow2
+sha256sum seed/project.qcow2 >> roots
+worker first 22346 &
+a=$!
+worker second 22347 &
+b=$!
+rc=0
+wait "$a" || rc=1
+wait "$b" || rc=1
+(( rc == 0 )) || exit "$rc"
+sha256sum -c roots
+for n in 1 2 3; do
+    count=$(for f in seed first second; do sed -n "${n}p" "$f/ids"; done | sort -u | wc -l)
+    [[ $count == 3 ]]
+done
+if cmp -s first/change second/change; then exit 1; fi
+cat seed/stats first/stats second/stats | tee "$result"
+echo 'Verified unique identities, isolated edits, fresh sandbox, C build, Python environment and both patches'
