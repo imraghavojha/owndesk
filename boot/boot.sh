@@ -50,7 +50,11 @@ stop_guest() {
     fi
 }
 trap stop_guest EXIT
-if [[ ${EXPERIMENT:-} == workersvm ]]; then
+if [[ ${EXPERIMENT:-} == packed ]]; then
+    source "$repo/boot/template.sh"
+    image=ready.img
+fi
+if [[ ${EXPERIMENT:-} == workersvm || ${EXPERIMENT:-} == packed ]]; then
     source "$repo/boot/workers.sh"
     exit
 fi

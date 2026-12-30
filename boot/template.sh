@@ -37,6 +37,10 @@ for kernel in /boot/vmlinuz-*; do
 done
 test -r "$SUPERMIN_KERNEL"
 start=$(tick)
+if [[ $EXPERIMENT == packed ]]; then
+    sudo setfacl -m "u:$USER:rw" /dev/kvm
+    export LIBGUESTFS_BACKEND_SETTINGS=force_kvm
+fi
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.
 chmod 0400 "$stock"
@@ -44,7 +48,8 @@ virt-customize --format qcow2 -a "$dir/stage.qcow2" \
     --run "$dir/prepare" --truncate /etc/machine-id --run "$dir/audit" --no-logfile
 
 prepared=$(tick)
-if [[ $EXPERIMENT == sparsevm ]]; then
+if [[ $EXPERIMENT == sparsevm || $EXPERIMENT == packed ]]; then
+    sudo setfacl -m "u:$USER:rw" /dev/kvm
     virt-sparsify --in-place --format qcow2 "$dir/stage.qcow2"
 fi
 qemu-img check -f qcow2 stage.qcow2

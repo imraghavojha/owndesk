@@ -2,9 +2,11 @@
 # Two real workers built from one project disk. Sourced by boot.sh on hosted Linux.
 set -euo pipefail
 [[ $RUNNER_ENVIRONMENT == github-hosted && $PWD == "$RUNNER_TEMP"/guests.* ]]
-install -m 755 "$repo/boot/worker.sh" "$repo/focused/tools/worker.sh"
-chmod 400 "$image"
-sha256sum "$image" > roots
+if [[ $EXPERIMENT == workersvm ]]; then
+    install -m 755 "$repo/boot/worker.sh" "$repo/focused/tools/worker.sh"
+    chmod 400 "$image"
+    sha256sum "$image" > roots
+fi
 result="$reports/workers.jsonl"
 tick() { date +%s%3N; }
 size() { du -B1 "$1" | cut -f1; }
@@ -14,7 +16,11 @@ worker() (
     name=$1
     port=$2
     extra=()
-    if [[ $name != seed ]]; then extra=(seed/project.qcow2); fi
+    if [[ $name == cold* ]]; then
+        image=$stock
+    elif [[ $name != seed ]]; then
+        extra=(seed/project.qcow2)
+    fi
     start=$(tick)
     "$repo/focused/tools/worker.sh" "$image" "$name" "$port" "${extra[@]}"
     cd "$name"
@@ -42,7 +48,10 @@ worker() (
     run 'cat /etc/machine-id /etc/ssh/ssh_host_ed25519_key.pub .ssh/authorized_keys' > ids
     test "$(wc -l < ids)" == 3
     grep -Fxq "$(cat key.pub)" ids
-    if [[ $name == seed ]]; then
+    if [[ $EXPERIMENT == packed ]]; then
+        tar -C "$repo" -cf - runner boot/worker_client.py | run 'tar -xf - && mv boot/worker_client.py runner/'
+    fi
+    if [[ $name == seed || $name == cold* ]]; then
         tar -C "$repo" -cf - source reference | run 'tar -C /work -xf -'
         run 'bash -seu' <<'SH'
 cd /work
@@ -54,13 +63,16 @@ cd source
 make -sj2 all > /dev/null
 sha256sum libz.a > /work/original
 SH
-    else
+        if [[ $EXPERIMENT == packed ]]; then
+            run 'CODEX_INSTALL_DIR=/work/bin CODEX_HOME=/work/tools CODEX_NON_INTERACTIVE=1 CODEX_RELEASE=0.180.0 sh runner/install.sh </dev/null'
+        fi
+    elif [[ $EXPERIMENT == workersvm ]]; then
         run 'test ! -e /work/task && test ! -e .codex'
         tar -C "$repo" -cf - runner/install.sh | run 'tar -xf -'
         run 'CODEX_NON_INTERACTIVE=1 CODEX_RELEASE=0.180.0 sh runner/install.sh </dev/null'
     fi
     prepared=$(tick)
-    run "bash -s -- $name" <<'SH'
+    run "bash -s -- $name $EXPERIMENT" <<'SH'
 set -euo pipefail
 cd /work
 env/bin/pip --version | grep -F /work/env/
@@ -69,7 +81,14 @@ cd source
 sha256sum -c /work/original
 grep -q 'insufficient memory' zutil.c
 git diff --exit-code -- zutil.c
-if [[ $1 != seed ]]; then
+if [[ $1 != seed && $2 == packed ]]; then
+    test ! -e /work/task && test ! -e "$HOME/.codex" && test ! -e /work/tools/auth.json
+    export PATH="/work/bin:$PATH"
+    python -B "$HOME/runner/worker_client.py" "$1"
+    git add zutil.c
+    agent-check --patch HEAD -j 1 "git diff --cached --check" './configure > build.log && make -sj2 test test64 >> build.log && test "$(grep -c "test OK" build.log)" = 3' > /work/change
+    echo "$1" > /work/task
+elif [[ $1 != seed ]]; then
     "$HOME/.local/bin/codex" sandbox -c 'sandbox_mode="workspace-write"' -- bash -ec '
         test ! -w .git
         test ! -w /work
@@ -81,7 +100,7 @@ if [[ $1 != seed ]]; then
     git diff --cached --binary HEAD > /work/change
     echo "$1" > /work/task
 fi
-make -sj2 test test64 > test.log
+if [[ $1 == seed || $2 != packed ]]; then make -sj2 test test64 > test.log; fi
 test "$(grep -c "test OK" test.log)" = 3
 if [[ $1 != seed ]]; then
     if sha256sum -c /work/original >/dev/null 2>&1; then exit 1; fi
@@ -105,19 +124,31 @@ SH
 worker seed 22345
 chmod 400 seed/project.qcow2
 sha256sum seed/project.qcow2 >> roots
-worker first 22346 &
-a=$!
-worker second 22347 &
-b=$!
-rc=0
-wait "$a" || rc=1
-wait "$b" || rc=1
-(( rc == 0 )) || exit "$rc"
+names=(seed)
+pair() {
+    local a b rc=0
+    worker "$1" 22346 &
+    a=$!
+    worker "$2" 22347 &
+    b=$!
+    wait "$a" || rc=1
+    wait "$b" || rc=1
+    (( rc == 0 )) || exit "$rc"
+    if cmp -s "$1/change" "$2/change"; then exit 1; fi
+    names+=("$1" "$2")
+}
+if [[ $EXPERIMENT == packed ]]; then
+    pair warm1 warm2
+    pair cold1 cold2
+    pair cold3 cold4
+    pair warm3 warm4
+else
+    pair first second
+fi
 sha256sum -c roots
 for n in 1 2 3; do
-    count=$(for f in seed first second; do sed -n "${n}p" "$f/ids"; done | sort -u | wc -l)
-    [[ $count == 3 ]]
+    count=$(for f in "${names[@]}"; do sed -n "${n}p" "$f/ids"; done | sort -u | wc -l)
+    [[ $count == "${#names[@]}" ]]
 done
-if cmp -s first/change second/change; then exit 1; fi
-cat seed/stats first/stats second/stats | tee "$result"
+cat "${names[@]/%//stats}" | tee "$result"
 echo 'Verified unique identities, isolated edits, fresh sandbox, C build, Python environment and both patches'
