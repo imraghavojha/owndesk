@@ -29,6 +29,11 @@ cmp "$log" <(printf "%08000d" 0; echo diagnostic)
 rm "$log"
 rmdir "${log%/*}"
 
+# Once a failure is known, -x skips the queue and still collects both started checks.
+if out=$("$check" -j 2 -x 'exit 7' 'exit 8' 'touch queued'); then exit 1; fi
+[[ $out == *'FAIL 1 (exit 7,'* && $out == *'FAIL 2 (exit 8,'* ]]
+[[ $out == *'SKIP 1 queued'* && ! -e queued ]]
+
 # A killed process must not hide a different failure or a successful check.
 if out=$("$check" -j 3 'exit 1' 'kill -TERM $$' 'kill -KILL $$' 'echo ready' 2>/dev/null); then
     exit 1
@@ -51,7 +56,8 @@ git add build
 git -c user.name=test -c user.email=test@localhost commit -qm change
 echo 'echo new' > helper
 "$check" 'bash build'
-if "$check" --patch "$base" 'bash build' > ../change 2>../errors; then exit 1; fi
+if "$check" --patch "$base" -x -j 1 'bash build' true > ../change 2>../errors; then exit 1; fi
+grep -q 'SKIP 1 queued' ../errors
 grep -q "helper" ../errors
 [[ ! -s ../change ]]
 git add helper
