@@ -1,0 +1,55 @@
+diff --git a/tools/codex.sh b/tools/codex.sh
+new file mode 100644
+index 0000000..b99aad0
+--- /dev/null
++++ b/tools/codex.sh
+@@ -0,0 +1,19 @@
++#!/bin/sh
++# For ubuntu.sh --prepare only. Run inside the unbooted guest filesystem.
++set -eu
++if [ -e /var/lib/cloud/instance ] || [ -s /var/lib/systemd/random-seed ]; then
++    echo "Use a fresh, never booted Ubuntu image." >&2
++    exit 1
++fi
++
++umask 022
++cd /tmp
++curl -fsSL --retry 3 -o codex.tar.gz \
++    https://releases.openai.com/codex/releases/0.180.0/codex-package-x86_64-unknown-linux-musl.tar.gz
++echo '2cb8bcc392ab7d5a18e767bbd7350fbd88d499ada25d6ba7baaf33dc10b70cb2  codex.tar.gz' | sha256sum -c -
++mkdir /opt/codex
++tar -xzf codex.tar.gz -C /opt/codex --no-same-owner
++rm codex.tar.gz
++ln -s /opt/codex/bin/codex /usr/local/bin/codex
++mkdir -p /etc/skel/.codex
++ln -s /usr/local/share/owndesk/shell.md /etc/skel/.codex/AGENTS.md
+diff --git a/tools/ubuntu.sh b/tools/ubuntu.sh
+index a7cca2f..f8fa3bc 100755
+--- a/tools/ubuntu.sh
++++ b/tools/ubuntu.sh
+@@ -4,8 +4,15 @@ set -euo pipefail
+ umask 077
+ prepare=false
+ if [[ ${1:-} == --prepare ]]; then prepare=true; shift; fi
++setup=()
++if $prepare && [[ $# == 3 ]]; then
++    script=$(realpath -e -- "$3")
++    setup=(--run "$script")
++    set -- "$1" "$2"
++fi
+ if [[ $# != 2 || ( $1 != 24.04 && $1 != 26.04 ) ]]; then
+-    echo "Usage: ubuntu.sh [--prepare] 24.04|26.04 NEW_DIRECTORY" >&2
++    echo "Usage: ubuntu.sh 24.04|26.04 NEW_DIRECTORY" >&2
++    echo "       ubuntu.sh --prepare 24.04|26.04 NEW_DIRECTORY [SETUP_SCRIPT]" >&2
+     exit 2
+ fi
+ series=noble
+@@ -24,7 +31,7 @@ chmod 400 "$image"
+ if $prepare; then
+     "$profile" --preinstall > preinstall.sh
+     qemu-img create -q -f qcow2 -F qcow2 -b "$PWD/$image" stage.qcow2
+-    virt-customize --format qcow2 -a stage.qcow2 --run preinstall.sh --truncate /etc/machine-id --no-logfile
++    virt-customize --format qcow2 -a stage.qcow2 --run preinstall.sh "${setup[@]}" --truncate /etc/machine-id --no-logfile
+     virt-sparsify --in-place --format qcow2 stage.qcow2
+     qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 prepared.img
+     qemu-img compare -f qcow2 -F qcow2 stage.qcow2 prepared.img

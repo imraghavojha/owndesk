@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Run on disposable GitHub-hosted runners. Only aggregate data leaves the runner.
+set -euo pipefail
+[[ $RUNNER_ENVIRONMENT == github-hosted && $(uname -m) == x86_64 ]]
+version=$1 repo=$PWD
+sudo apt-get update -qq
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+    guestfs-tools isc-dhcp-client passt- qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios
+mkdir reports runner
+git -C focused apply ../boot/client.patch
+cp benchmark/bench/agents/{replay,workloads}.py runner/
+sed 's/assert not (Path.home()\/"\.codex").exists()/assert (Path.home()\/".codex"\/"AGENTS.md").is_file()/' \
+    boot/worker_client.py > runner/worker_client.py
+grep -q AGENTS.md runner/worker_client.py
+d=$(mktemp -d)
+trap 'rm -rf -- "$d"' EXIT
+cd "$d"
+for kernel in /boot/vmlinuz-*; do
+    release=${kernel#/boot/vmlinuz-}
+    [[ -d /lib/modules/$release ]] || continue
+    # shellcheck disable=SC2024
+    sudo cat "$kernel" > vmlinuz
+    break
+done
+as_worker=(sudo -n setpriv --reuid="$USER" --regid=kvm --init-groups --reset-env)
+"${as_worker[@]}" test -w /dev/kvm
+start=$SECONDS
+"${as_worker[@]}" env LIBGUESTFS_BACKEND=direct LIBGUESTFS_BACKEND_SETTINGS=force_kvm \
+    SUPERMIN_KERNEL="$PWD/vmlinuz" SUPERMIN_KERNEL_VERSION="$release" SUPERMIN_MODULES="/lib/modules/$release" \
+    "$repo/focused/tools/ubuntu.sh" --prepare "$version" built "$repo/focused/tools/codex.sh"
+image=$d/built/base.qcow2
+test ! -w "$image"
+qemu-img check "$image"
+sha256sum "$image" > original
+{
+    echo "download_build_s $((SECONDS-start))"
+    uname -srm
+    virt-customize --version
+    du -B1 built/base.qcow2
+} | tee "$repo/reports/host.txt"
+
+tick() { date +%s%3N; }
+check_worker() (
+    set -euo pipefail
+    name=$1
+    start=$(tick)
+    "$repo/focused/tools/worker.sh" "$image" "$name" "$2"
+    cd "$name"
+    sed -i 's/user,id=net,hostfwd=/user,id=net,restrict=on,hostfwd=/' start
+    grep -q restrict=on start
+    cat > network-config <<'NET'
+version: 2
+ethernets:
+  local:
+    match: {name: "e*"}
+    addresses: [10.0.2.15/24]
+    optional: true
+NET
+    genisoimage -quiet -output seed.iso -volid cidata -joliet -rock user-data meta-data network-config
+    run() { ssh -F ssh.conf -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=4 worker "$@"; }
+    "${as_worker[@]}" ./start &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
+    limit=$((SECONDS+150))
+    until run true 2>/dev/null; do
+        kill -0 "$pid"
+        if (( SECONDS > limit )); then tail -20 boot.log; exit 1; fi
+        sleep 1
+    done
+    timeout 120 ssh -F ssh.conf worker 'cloud-init status --wait'
+    run 'bash -seu' <<'SH'
+test ! -e .codex/auth.json
+test -L .codex/AGENTS.md
+cmp .codex/AGENTS.md /usr/local/share/owndesk/shell.md
+codex --version | grep -Fx "codex-cli 0.180.0"
+test -d /work && test -w /work
+test ! -w /opt/codex/bin/codex
+test -z "$(ip route show default)"
+SH
+    ready=$(tick)
+    run 'cat /etc/machine-id /etc/ssh/ssh_host_ed25519_key.pub .ssh/authorized_keys' > ids
+    test "$(wc -l < ids)" == 3
+    grep -Fxq "$(cat key.pub)" ids
+    tar -C "$repo" -cf - runner source | run 'tar xf - && mv source /work/source'
+    run "bash -seu -- $name" <<'SH'
+cd /work/source
+./configure > build.log
+make -sj2 all >> build.log
+python3 -B "$HOME/runner/worker_client.py" "$1"
+agent-check --files zutil.c -- -j1 'git diff --cached --check' './configure > build.log && make -sj2 test test64 >> build.log && test "$(grep -c "test OK" build.log)" = 3' > /work/change
+git diff --binary -- zutil.c | cmp /work/change -
+test ! -e "$HOME/.codex/auth.json"
+sync
+SH
+    finish=$(tick)
+    run 'cat /work/change' > received
+    git -C "$repo/source" apply --check "$PWD/received"
+    grep -Fq "diagnostic $name" received
+    printf '{"worker":"%s","ready_ms":%d,"finish_ms":%d,"system_bytes":%s,"calls":8}\n' \
+       "$name" "$((ready-start))" "$((finish-start))" "$(du -B1 system.qcow2 | cut -f1)" \
+       | tee -a "$repo/reports/prepared.jsonl"
+)
+check_worker first 22351
+check_worker second 22352
+for n in 1 2 3; do test "$(sed -n "${n}p" first/ids)" != "$(sed -n "${n}p" second/ids)"; done
+sha256sum -c original

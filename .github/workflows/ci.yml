@@ -4,7 +4,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots, project, workersvm, packed, factory, branches, offline, handoff, duel, links, sshvm, stages, team, linger, selection, extract, paths, portable, frompatch, direct, identity]
+        options: [server, node, monitor, shared, checkouts, groups, dependencies, vue, storage, python, workers, boot, compilers, pressure, quota, core, automatic, fixed, compact, search, clients, logout, ready, memory, named, coverage, concurrent, discovery, provision, release, limits, integrated, confirm, scoped, native, reuse, crossover, sizing, waiting, stagger, paired, roots, metadata, diverse, packages, nested, narrow, layouts, blas, resident, accuracy, overlay, idle, views, catalog, image, copies, bursts, foreground, policy, turns, tail, services, pool, layer, warm, repairs, period, metazst, registration, runtime, mask, reserve, template, probe, mixed, slices, ordinary, sparsevm, fullapt, slots, project, workersvm, packed, factory, branches, offline, handoff, duel, links, sshvm, stages, team, linger, selection, extract, paths, portable, frompatch, direct, identity, prebuilt]
         default: server
         required: true
       samples:
@@ -1644,5 +1644,40 @@ jobs:
         if: always()
         with:
           name: identity-${{ matrix.version }}
+          path: reports
+          retention-days: 14
+  prebuilt:
+    if: inputs.suite == 'prebuilt'
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['24.04', '26.04']
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 06cfbc6d043361b35fce549a558cebc87a587e1e
+          persist-credentials: false
+          path: focused
+      - uses: actions/checkout@v6
+        with:
+          repository: madler/zlib
+          ref: 51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf
+          persist-credentials: false
+          path: source
+      - uses: actions/checkout@v6
+        with:
+          ref: daa11be46defb37e1e6efe988a764428a386d84a
+          persist-credentials: false
+          path: benchmark
+      - run: bash boot/prebuilt.sh ${{ matrix.version }}
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: prebuilt-${{ matrix.version }}
           path: reports
           retention-days: 14
