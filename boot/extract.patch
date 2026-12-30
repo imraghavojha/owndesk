@@ -1,0 +1,30 @@
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -73,7 +73,15 @@
+     if (( ${#inputs[@]} )); then
+         # Assemble selected files or patches in the clone. The source can be read-only.
+         repo=$work/review
+-        git -C "$repo" read-tree "$base"
++        if [[ $mode == --files ]] && (( ${#scope[@]} )); then
++            # The selection index needs only the directories of the named files.
++            realpath -msz --relative-to="$root" -- "${inputs[@]}" > "$work/paths"
++            mapfile -d '' -t paths < "$work/paths"
++            git -C "$repo" sparse-checkout set --cone --sparse-index --skip-checks -- "${paths[@]}" >&2
++            git -C "$repo" read-tree -m "$base"
++        else
++            git -C "$repo" read-tree "$base"
++        fi
+         if [[ $mode == --files ]]; then
+             git --git-dir="$repo/.git" --work-tree="$root" --literal-pathspecs add -A -- "${inputs[@]}" >&2
+         elif ! git -C "$repo" apply --cached --3way -- "${inputs[@]}" >"$work/apply" 2>&1; then
+@@ -91,8 +99,8 @@
+     (
+         cd "$work/review"
+         if (( ${#scope[@]} )); then
+-            git read-tree --empty
+-            git sparse-checkout set --cone -- "${scope[@]}"
++            rm -f .git/index
++            git -c advice.sparseIndexExpanded=false sparse-checkout set --cone --no-sparse-index -- "${scope[@]}"
+         fi
+         git checkout -qf --detach "$base"
+         git apply --index ../change

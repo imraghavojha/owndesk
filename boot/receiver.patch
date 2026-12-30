@@ -1,0 +1,15 @@
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -101,8 +101,11 @@
+         if (( ${#scope[@]} )); then
+             rm -f .git/index
+             git -c advice.sparseIndexExpanded=false sparse-checkout set --cone --no-sparse-index -- "${scope[@]}"
++            git update-ref --no-deref HEAD "$base"
++            git read-tree -mu "$base"
++        else
++            git checkout -qf --detach "$base"
+         fi
+-        git checkout -qf --detach "$base"
+         git apply --index ../change
+         rm ../change
+         [[ $(git write-tree) == "$tree" ]] || { echo "Applied tree differs from the staged tree."; exit 1; }

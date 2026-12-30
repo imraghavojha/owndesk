@@ -13,7 +13,8 @@ source = Path.home() / "code"
 module = ".github/scripts/stage-preview-bundle.py"
 suite = ".github/scripts/stage-preview-bundle.test.py"
 scope = ".github/scripts"
-selection = "selection" in sys.argv[1:]
+extract = "extract" in sys.argv[1:]
+selection = extract or "selection" in sys.argv[1:]
 stages = selection or "stages" in sys.argv[1:]
 verify_export = stages or "handoff" in sys.argv[1:] or "duel" in sys.argv[1:]
 
@@ -175,6 +176,8 @@ def main():
         root.mkdir()
         modes = (["gitcone", "current", "dense", "selected"] if selection else
                  ["gitcone", "current", "context", "editor", "review", "both"])
+        if extract:
+            modes = ["gitcone", "current", "narrow", "reset"]
         path = os.environ["PATH"]
         for trial in range(4):
             for n in ([1, 4] if trial % 2 == 0 else [4, 1]):

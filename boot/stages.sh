@@ -17,7 +17,7 @@ until run true 2>/dev/null; do
 done
 run 'cloud-init status --wait && test -w /work && mountpoint -q /work'
 run 'test -x /usr/local/bin/owndesk && python3 --version && git --version && ssh -V'
-tar -C "$repo" -cf - runner/install.sh boot/branches.py "boot/$EXPERIMENT.patch" code/.git focused/tests/agent-check.sh |
+tar -C "$repo" -cf - runner/install.sh boot/branches.py "boot/$EXPERIMENT.patch" boot/receiver.patch code/.git focused/tests/agent-check.sh |
     run 'tar xf -'
 run "bash -seu -- $EXPERIMENT" <<'GUEST'
 set -o pipefail
@@ -29,7 +29,12 @@ git -C code config extensions.worktreeConfig true
 mkdir -p focused/bin
 cp /usr/local/bin/{agent-capacity,agent-check} focused/bin/
 (cd focused && patch -p1 < "../boot/$1.patch" && tests/agent-check.sh)
-if [[ $1 == selection ]]; then
+if [[ $1 == extract ]]; then
+    mkdir -p choices/{narrow,reset}
+    cp focused/bin/{agent-check,agent-capacity} choices/narrow/
+    (cd focused && patch -p1 < ../boot/receiver.patch && tests/agent-check.sh)
+    cp focused/bin/{agent-check,agent-capacity} choices/reset/
+elif [[ $1 == selection ]]; then
     mkdir -p choices/{dense,selected}
     cp focused/bin/{agent-check,agent-capacity} choices/selected/
     sed -i 's/set --cone --sparse-index --/set --cone --/' focused/bin/agent-check
@@ -48,7 +53,7 @@ fi
 GUEST
 run "PATH=\"\$HOME/.local/bin:\$PATH\" python3 -Bu boot/branches.py $EXPERIMENT" | tee "$reports/branches.jsonl"
 rows=48
-if [[ $EXPERIMENT == selection ]]; then rows=32; fi
+if [[ $EXPERIMENT != stages ]]; then rows=32; fi
 jq -se --argjson n "$rows" 'length == $n and (map(.n)|add) == ($n * 2.5) and all(group_by(.n)[]; ([.[].trees] | unique | length)==1)' "$reports/branches.jsonl"
 stop_guest
 trap - EXIT
