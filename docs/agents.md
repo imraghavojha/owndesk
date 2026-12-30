@@ -167,6 +167,18 @@ python -m venv .venv
 .venv/bin/pip install -e . pytest
 ```
 
+Optionally install the [Codex CLI](https://developers.openai.com/codex/cli) on the project disk before starting agents. Run this in the seed VM from a trusted directory. The digest pins the installer used in the [two-worker trial](https://github.com/imraghavojha/owndesk/actions/runs/52645752948). If it changes, inspect the new installer before using it.
+
+```sh
+cd "$HOME"
+curl -fsSL https://chatgpt.com/codex/install.sh -o install.sh &&
+  echo 'a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d  install.sh' | sha256sum -c - &&
+  CODEX_INSTALL_DIR=/work/bin CODEX_HOME=/work/tools CODEX_NON_INTERACTIVE=1 \
+    CODEX_RELEASE=0.180.0 sh install.sh </dev/null
+```
+
+Set `CODEX_HOME` only on the installer command. Never sign in on the seed.
+
 Stop the seed VM cleanly after setup. With QEMU stopped, make the project disk read-only. From the OwnDesk checkout on the host, use a different directory and port for each worker.
 
 ```bash
@@ -176,7 +188,14 @@ tools/worker.sh "$ubuntu" ../review 2224 ../seed/project.qcow2
 ../fix/start
 ```
 
-Run `../review/start` separately. Connect from each worker's directory as above. The project is still at `/work/flask`. Install and authenticate the client in each worker's home. Use the same Ubuntu release and system dependencies as the seed. New workers inherit only the project disk.
+Run `../review/start` separately. Connect from each worker's directory as above. The project is still at `/work/flask`. Use the same Ubuntu release and system dependencies as the seed. New workers inherit only the project disk.
+
+If you prepared Codex above, start it from the project in each new VM. Sign in as the worker, leaving its state in the worker's private home. Otherwise install your preferred client in each worker.
+
+```sh
+cd /work/flask
+/work/bin/codex
+```
 
 Restart the same worker with its `start` script to keep its edits. Each defaults to two virtual CPUs, 3 GiB RAM and two sparse 16 GiB disks. Set `CPUS` and `MEMORY` on `start` to change the first two. Keep the generated directories private. Never modify, move or delete either backing image while any worker depends on it. Keep the seed stopped.
 
