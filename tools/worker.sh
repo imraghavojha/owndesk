@@ -16,7 +16,7 @@ if [[ $# == 4 ]]; then
     fi
 fi
 mkdir -- "$2"
-cd -- "$2"
+cd -- "$(realpath -e -- "$2")"
 qemu-img create -q -f qcow2 -F qcow2 -b "$base" system.qcow2 16G
 if [[ $# == 4 ]]; then
     qemu-img create -q -f qcow2 -F qcow2 -b "$project" project.qcow2
@@ -50,7 +50,7 @@ EOF
 cat > start <<SH
 #!/usr/bin/env bash
 set -eu
-cd -- "\$(dirname -- "\$0")"
+cd -- "\$(dirname -- "\$(realpath -- "\$0")")"
 exec qemu-system-x86_64 -nodefaults -machine q35,accel=kvm -cpu host \\
     -smp "\${CPUS:-2}" -m "\${MEMORY:-3G}" -display none -serial file:boot.log \\
     -drive file=system.qcow2,format=qcow2,if=virtio,discard=unmap \\
