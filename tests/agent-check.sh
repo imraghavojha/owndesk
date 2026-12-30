@@ -64,3 +64,29 @@ tree=$(git write-tree)
 git -C ../receiver apply --index ../change
 [[ $(git -C ../receiver write-tree) == "$tree" ]]
 echo "PASS checked patches include staged and committed files and exclude unstaged edits"
+
+# Gather separate edits without including the receiver's work in progress.
+cd ../receiver
+git -c user.name=test -c user.email=test@localhost commit -qm received
+mkdir sub
+git config diff.relative true
+echo 'echo alpha' > build
+git diff --binary > ../one.patch
+echo 'echo conflict' > build
+git diff --binary > ../other.patch
+echo 'echo beta' > helper
+git diff --binary -- helper > ../two.patch
+git add build
+before=$(git write-tree)
+echo local > helper
+(cd sub && "$check" --combine ../../one.patch ../../two.patch -- 'bash build | grep -qx alpha && bash helper | grep -qx beta') > ../combined
+[[ $(git write-tree) == "$before" && $(cat helper) == local && $(cat build) == 'echo conflict' ]]
+if "$check" --combine ../one.patch ../other.patch -- true > ../failed 2>../error; then exit 1; fi
+[[ ! -s ../failed ]]
+grep -q build ../error
+if "$check" --combine ../one.patch ../two.patch -- 'cmp build helper' > ../failed 2>../error; then exit 1; fi
+[[ ! -s ../failed ]]
+git clone -q . ../final
+git -C ../final apply --index ../combined
+[[ $(bash ../final/build) == alpha && $(bash ../final/helper) == beta ]]
+echo "PASS combined checks exclude local edits and withhold conflicting or failing patches"
