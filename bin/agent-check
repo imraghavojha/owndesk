@@ -36,20 +36,24 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
         while (( $# )) && [[ $1 != -- ]]; do
             file=$1
             if [[ $mode == --combine ]]; then
-                file=$(realpath -e -- "$file")
-            else
-                # A deleted directory is still a directory in HEAD. Don't stage its whole subtree.
-                path=$(realpath -ms --relative-to="$root" -- "$file")
-                if [[ ( -d $file && ! -L $file ) || $(git cat-file -t "$base:$path" 2>/dev/null) == tree ]]; then
-                    echo "Name individual files instead of a directory: $file" >&2
-                    exit 2
-                fi
+                [[ $file == /* ]] || file=$PWD/$file
+            elif [[ -d $file && ! -L $file ]]; then
+                echo "Name individual files instead of a directory: $file" >&2
+                exit 2
             fi
             inputs+=("$file")
             shift
         done
         (( ${#inputs[@]} && $# >= 2 )) || { usage >&2; exit 2; }
         shift
+        if [[ $mode == --files ]]; then
+            # A trailing slash selects children of deleted or replaced directories in HEAD.
+            git --literal-pathspecs ls-tree --name-only "$base" -- "${inputs[@]/%//}" > "$work/dirs"
+            if IFS= read -r child < "$work/dirs"; then
+                echo "Name individual files. A selected directory contains $child in HEAD." >&2
+                exit 2
+            fi
+        fi
     fi
     [[ $1 != --help ]] || { usage >&2; exit 2; }
 
