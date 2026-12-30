@@ -78,6 +78,11 @@ done
 [[ -e remove && ! -e new && $(cat colour) == blue && $(cat cache/deps) == prepared ]]
 [[ $(git diff --name-only HEAD) == generated && $(cat generated) == built ]]
 if "${desk[@]}" ../red bash -c 'exit 7'; then exit 1; else [[ $? == 7 ]]; fi
+if [[ ${1:-} == --copy ]]; then
+    # A detached helper can briefly inherit the lock.
+    "${desk[@]}" ../red bash -c 'sleep .2 </dev/null >/dev/null 2>&1 &'
+    "${desk[@]}" ../red true
+fi
 if flock ../red "${desk[@]}" ../red true; then exit 1; fi
 if "${desk[@]}" unsafe true || "${desk[@]}" .. true; then exit 1; fi
 # A user service launched inside the view would run outside it.
