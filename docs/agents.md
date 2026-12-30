@@ -70,6 +70,46 @@ agent-check --combine ../api.patch ../client.patch -- \
 
 OwnDesk uses `git apply --3way` in a private clone, in the supplied order. Review overlapping edits and deletions because Git can resolve them differently from a branch merge. A conflict or failed check stops the handoff and leaves the output empty. Resolve conflicts in the workers and try again. Local staged and unstaged edits in the receiving checkout are excluded. Review the result before applying it to a clean checkout with `git apply --index ../combined.patch`.
 
+## Test a patch against a prepared build
+
+For repeated checks, start each run from the same prepared commit. Keep the agent and its credentials outside the build. Run these examples on the host for trusted projects. Use a clean build after changing dependencies or build configuration, or if the build system can miss stale outputs.
+
+**With a local build**, use a dedicated clone with the build already in place. Start at the clone root. Choose a fresh directory for each patch.
+
+```sh
+owndesk --copy ../check-1 bash -ec \
+  'git diff --exit-code HEAD && git apply && agent-check "make -C build test"' < change.patch
+```
+
+The command rejects edits to tracked files. The copy includes ignored and untracked files, including dependencies and build products. Omit `--copy` for a [writable view](#work-from-a-prepared-clone) at the original path.
+
+**With Docker**, each test can start from a fresh image layer and use the original build path. From the OwnDesk checkout, build a base with Git, C/C++, Python, SQLite, ripgrep and the shell tools. It runs as the unprivileged `ubuntu` user in `/work`. It has no desktop, SSH or systemd. Use `owndesk --copy` or `--worktree` for checkouts inside it.
+
+```sh
+git archive HEAD tools/Containerfile LICENSE bin | docker build -t owndesk -f tools/Containerfile -
+```
+
+In the project, prepare a build once. Adapt the last line to your build system. This example adds a local, untracked `Containerfile.check` to an archive of the current commit.
+
+```sh
+cat > Containerfile.check <<'EOF'
+FROM owndesk
+COPY --chown=ubuntu:ubuntu . .
+RUN mkdir build && cd build && ../configure && make -j2
+EOF
+base=$(git rev-parse HEAD)
+git archive --add-file=Containerfile.check "$base" | docker build -t "checks:$base" -f Containerfile.check -
+```
+
+Send the edit over stdin. No host mounts, socket or credentials are needed inside the container.
+
+```sh
+docker run --rm -i --network none "checks:$base" bash -ec \
+  'git apply && agent-check "make -C build test"' < change.patch
+```
+
+Use a patch for that base. For example, run `git diff --binary "$base" -- src > change.patch` after editing tracked files in `src`. Stage new files to include them. The archive omits the Git directory, submodule contents and other untracked files. Omit `--rm` if you need to copy logs out after a failure. Containers share the host kernel. Use [a VM](#give-each-agent-a-linux-vm) for a separate kernel.
+
 ## Parallel worktrees
 
 Keep worktrees and package caches on the same filesystem so package managers can link files. Give each agent its own writable checkout. Leave Git's worker count unset unless you measure a benefit for your workload. In [756 verified checkouts](https://github.com/imraghavojha/owndesk/tree/efb49f2bb55ce65401e315f23ca45f15d58d45fe/checkout), automatic workers helped a single checkout and slowed four simultaneous checkouts on both four-CPU hosts.

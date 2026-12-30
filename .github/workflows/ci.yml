@@ -79,6 +79,14 @@ jobs:
           qemu-img compare seed/project.qcow2 worker/project.qcow2
           test -s worker/seed.iso
           if cmp -s seed/key.pub worker/key.pub; then exit 1; fi
+      - name: Check the Linux build container
+        run: |
+          git archive HEAD tools/Containerfile LICENSE bin | docker build -t owndesk -f tools/Containerfile -
+          docker run --rm --network none --cpus=1 owndesk bash -ec '
+            test "$(id -u)" -ne 0
+            test "$(agent-capacity jobs)" = 1
+            agent-check "python -m venv env" "git --version" "cc --version"
+          '
   installed:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     strategy:

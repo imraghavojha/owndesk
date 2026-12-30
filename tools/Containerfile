@@ -1,0 +1,9 @@
+FROM ubuntu:24.04
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        build-essential ca-certificates curl file git jq python-is-python3 python3-venv ripgrep sqlite3 unzip \
+    && rm -rf /var/lib/apt/lists/* && install -d -o ubuntu -g ubuntu /work
+COPY bin/agent-capacity bin/agent-check bin/owndesk /usr/local/bin/
+COPY LICENSE /usr/local/share/owndesk/
+USER ubuntu
+WORKDIR /work
+CMD ["/bin/bash"]
