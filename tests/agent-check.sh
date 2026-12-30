@@ -63,7 +63,8 @@ tree=$(git write-tree)
 [[ $(cat helper) == 'exit 7' ]]
 git -C ../receiver apply --index ../change
 [[ $(git -C ../receiver write-tree) == "$tree" ]]
-(cd ../receiver && "$check" --patch HEAD 'bash build | grep -qx new') > ../shallow
+(cd ../receiver && "$check" --patch HEAD 'bash build | grep -qx new' \
+    'test -s .git/objects/info/alternates && git rev-parse --is-shallow-repository | grep -qx true') > ../shallow
 cmp ../change ../shallow
 echo "PASS checked patches include staged and committed files and exclude unstaged edits"
 
