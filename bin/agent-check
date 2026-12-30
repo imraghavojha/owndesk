@@ -6,11 +6,18 @@ usage() {
     echo "       agent-check --patch BASE [-j jobs] 'check one' ... > change.patch"
     echo "       agent-check --files file ... -- [-j jobs] 'check one' ... > change.patch"
     echo "       agent-check --combine one.patch two.patch ... -- [-j jobs] 'check one' ... > combined.patch"
+    echo "Use --scope DIR before a patch option for a sparse checkout. Repeat for additional directories."
     echo "Test staged and committed changes from BASE, or selected files or patches against HEAD."
     echo "Print the resulting patch only on success."
     echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
 if [[ ${1:-} == --help ]]; then usage; exit; fi
+scope=()
+while [[ ${1:-} == --scope ]]; do
+    (( $# >= 3 )) || { usage >&2; exit 2; }
+    scope+=("$2")
+    shift 2
+done
 if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     mode=$1
     runner=$(realpath -- "$0")
@@ -79,6 +86,10 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     exec 3< "$work/change"
     (
         cd "$work/review"
+        if (( ${#scope[@]} )); then
+            git read-tree --empty
+            git sparse-checkout set --cone -- "${scope[@]}"
+        fi
         git checkout -qf --detach "$base"
         git apply --index ../change
         rm ../change
@@ -88,6 +99,7 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     cat <&3
     exit
 fi
+(( ${#scope[@]} == 0 )) || { usage >&2; exit 2; }
 if [[ ${1:-} == -j ]]; then
     [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
     jobs=$2

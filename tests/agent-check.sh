@@ -110,6 +110,20 @@ echo "PASS selected working files include additions and deletions without stagin
 
 cd ../selected-receiver
 git -c user.name=test -c user.email=test@localhost commit -qm selected
+mkdir include other
+echo required > include/lib
+echo elsewhere > other/data
+git add include other
+git -c user.name=test -c user.email=test@localhost commit -qm dependencies
+echo changed > 'sub/new data'
+mkdir docs
+echo extra > docs/report
+"$check" --scope sub --scope include --files 'sub/new data' docs/report -- \
+    'test ! -e other && grep -qx required include/lib && grep -qx changed "sub/new data"' > ../scoped
+"$check" --files 'sub/new data' docs/report -- 'grep -qx elsewhere other/data' > ../full
+cmp ../scoped ../full
+echo "PASS scoped and full checks return the same patch"
+
 rm -r sub
 if "$check" --files sub -- true > ../failed 2>../error; then exit 1; fi
 [[ ! -s ../failed ]]

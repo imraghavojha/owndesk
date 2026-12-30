@@ -77,11 +77,24 @@ If you know which directories a job needs, [a sparse worktree](https://github.co
 ```sh
 git worktree add --no-checkout --detach ../job HEAD &&
   cd ../job &&
-  git sparse-checkout set --cone --sparse-index -- packages scripts &&
+  git sparse-checkout set --cone --no-sparse-index -- packages scripts &&
   git read-tree -mu HEAD
 ```
 
-This starts at the current commit. Local edits stay in the original checkout. Use `git grep -nF needle HEAD --` to search the whole commit. Add a missing directory with `git sparse-checkout add docs` or restore the full tree with `git sparse-checkout disable`. Start with a full checkout if the work needs most of the repository.
+This starts at the current commit. Local edits stay in the original checkout. A normal index lets Git read status inside sandboxes that protect the index from writes. Use `git grep -nF needle HEAD --` to search the whole commit. Add a missing directory with `git sparse-checkout add docs` or restore the full tree with `git sparse-checkout disable`. Start with a full checkout if the work needs most of the repository.
+
+### Check a small part of a large repository
+
+When the test only needs specific directories, use `--scope` before `--files`, `--patch` or `--combine`. Repeat it for each directory, relative to the repository root. This example uses an explicit test so missing tests cause an error.
+
+```sh
+agent-check --scope src --scope tests --files src/api.py tests/test_api.py -- \
+  'python -m pytest -q tests/test_api.py' > ../api.patch
+```
+
+The test checkout uses Git's cone mode, which also includes files in parent directories. Scope limits the files unpacked for tests. The patch still includes the entire selected change and OwnDesk verifies the full Git tree. Run without `--scope` for repository-wide checks. Automatic test discovery can skip tests in absent directories.
+
+### Share dependencies between worktrees
 
 For repeated installs in mutually trusted pnpm 12 worktrees, try the [experimental global virtual store](https://pnpm.io/global-virtual-store) on a fresh checkout. This example assumes the packages are cached and the project can skip install scripts.
 
