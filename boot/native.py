@@ -5,7 +5,10 @@ from types import SimpleNamespace
 import trial
 
 hook=Path("/usr/local/lib/t3os/agent-shell.sh")
-assert trial.replay.hashlib.sha256(hook.read_bytes()).hexdigest()==trial.replay.HOOK_SHA256
+if "--own" in sys.argv:
+    assert not hook.exists()
+else:
+    assert trial.replay.hashlib.sha256(hook.read_bytes()).hexdigest()==trial.replay.HOOK_SHA256
 for r in range(4):
     for task in (["coding","analysis"] if r%2==0 else ["analysis","coding"]):
         for n in ([1,4] if r%2==0 else [4,1]):

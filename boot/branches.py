@@ -13,7 +13,7 @@ source = Path.home() / "code"
 module = ".github/scripts/stage-preview-bundle.py"
 suite = ".github/scripts/stage-preview-bundle.test.py"
 scope = ".github/scripts"
-verify_export = "handoff" in sys.argv[1:]
+verify_export = "handoff" in sys.argv[1:] or "duel" in sys.argv[1:]
 
 # An error message should identify which required files are missing. Exercise the
 # real upstream unit suite plus a new assertion, with a different label per worker.
@@ -30,6 +30,24 @@ rm .result
 sed -i "s@\"Preview bundle is missing required entry points\"@\"$3 missing \" + \", \".join(sorted(REQUIRED_FILES - files))@" "$1"
 if [[ $4 == local ]]; then
     agent-check 'git --no-optional-locks diff --check' "python3 -B $2"
+elif [[ $4 == gitfull || $4 == gitcone ]]; then
+    # Same clean validation using ordinary Git in both guests. These two
+    # edits touch only known tracked files and need no untracked input.
+    d=$(mktemp -d)
+    trap 'rm -rf -- "$d"' EXIT
+    git --no-optional-locks diff --binary -- "$1" "$2" > "$d/change"
+    git clone -q --no-checkout --shared . "$d/review"
+    (
+        cd "$d/review"
+        if [[ $4 == gitcone ]]; then git sparse-checkout set --cone -- "$5"; fi
+        git checkout -qf --detach HEAD
+        git apply --index ../change
+        git diff --cached --check
+        git diff --cached --binary | cmp - ../change
+        python3 -B "$2"
+    )
+    cat "$d/change" > result.patch
+    git --no-optional-locks diff --cached --quiet
 else
     args=()
     if [[ $4 == targeted ]]; then args=(--scope "$5"); fi
@@ -51,9 +69,9 @@ def batch(root, seed, mode, count, trial):
         tree = state / "repo"
         state.mkdir(mode=0o700)
         begin = clock()
-        if mode in ("worktree", "full"):
+        if mode in ("worktree", "full", "gitfull"):
             git(seed, "worktree", "add", "--quiet", "--detach", tree, "HEAD")
-        elif mode in ("targeted", "limited"):
+        elif mode in ("targeted", "limited", "gitcone"):
             git(seed, "worktree", "add", "--quiet", "--no-checkout", "--detach", tree, "HEAD")
             git(tree, "sparse-checkout", "set", "--cone", "--no-sparse-index", "--", scope)
             git(tree, "read-tree", "-mu", "HEAD")
@@ -108,7 +126,7 @@ def batch(root, seed, mode, count, trial):
 
     def clean(result):
         tree = result[0]
-        if mode in ("worktree", "full", "limited", "targeted"):
+        if mode in ("worktree", "full", "limited", "targeted", "gitfull", "gitcone"):
             git(seed, "worktree", "remove", "--force", tree)
         if mode == "snapshot":
             run(seed, "btrfs", "subvolume", "delete", tree)
@@ -141,6 +159,21 @@ def batch(root, seed, mode, count, trial):
                               trees=[r[1] for r in group])), flush=True)
 
 def main():
+    if "duel" in sys.argv[1:]:
+        import tempfile
+        assert len(git(source, "ls-files").splitlines()) == 41725
+        modes = ["gitfull", "gitcone"]
+        if "own" in sys.argv[1:]:
+            modes.append("targeted")
+        with tempfile.TemporaryDirectory(dir=Path.home()) as d:
+            root = Path(d) / "checkout"
+            root.mkdir()
+            for trial in range(2):
+                for n in ([1, 4] if trial == 0 else [4, 1]):
+                    for mode in (modes if trial == 0 else reversed(modes)):
+                        print(n, mode, trial, file=sys.stderr, flush=True)
+                        batch(root, source, mode, n, trial)
+        return
     volumes = ["ext4", "xfs", "btrfs"]
     for fs in volumes:
         root = Path("/mnt") / fs
