@@ -74,7 +74,7 @@ if [[ ${EXPERIMENT:-} == team ]]; then
     source "$repo/boot/team.sh"
     exit
 fi
-if [[ ${EXPERIMENT:-} == stages ]]; then
+if [[ ${EXPERIMENT:-} == stages || ${EXPERIMENT:-} == selection ]]; then
     source "$repo/boot/stages.sh"
     exit
 fi

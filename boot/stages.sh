@@ -17,27 +17,38 @@ until run true 2>/dev/null; do
 done
 run 'cloud-init status --wait && test -w /work && mountpoint -q /work'
 run 'test -x /usr/local/bin/owndesk && python3 --version && git --version && ssh -V'
-tar -C "$repo" -cf - runner/install.sh boot/branches.py boot/stages.patch code/.git focused/tests/agent-check.sh |
+tar -C "$repo" -cf - runner/install.sh boot/branches.py "boot/$EXPERIMENT.patch" code/.git focused/tests/agent-check.sh |
     run 'tar xf -'
-run 'bash -seu' <<'GUEST'
+run "bash -seu -- $EXPERIMENT" <<'GUEST'
 set -o pipefail
 CODEX_NON_INTERACTIVE=1 CODEX_RELEASE=0.180.0 sh runner/install.sh </dev/null
 "$HOME/.local/bin/codex" --version | grep -qx 'codex-cli 0.180.0'
 git -C code rev-parse HEAD | grep -qx 5a750d1a8cbf7911424c0d3515eadaba4a784d44
 git -C code checkout -qf --detach HEAD
 git -C code config extensions.worktreeConfig true
-mkdir -p choices/{editor,review,both} focused/bin
+mkdir -p focused/bin
 cp /usr/local/bin/{agent-capacity,agent-check} focused/bin/
-(cd focused && patch -p1 < ../boot/stages.patch && tests/agent-check.sh)
-for mode in editor both; do
-    sed 's/--no-sparse-index/--sparse-index/' /usr/local/bin/owndesk > "choices/$mode/owndesk"
-    chmod +x "choices/$mode/owndesk"
-done
-for mode in review both; do
-    cp focused/bin/{agent-check,agent-capacity} "choices/$mode/"
-done
+(cd focused && patch -p1 < "../boot/$1.patch" && tests/agent-check.sh)
+if [[ $1 == selection ]]; then
+    mkdir -p choices/{dense,selected}
+    cp focused/bin/{agent-check,agent-capacity} choices/selected/
+    sed -i 's/set --cone --sparse-index --/set --cone --/' focused/bin/agent-check
+    (cd focused && tests/agent-check.sh)
+    cp focused/bin/{agent-check,agent-capacity} choices/dense/
+else
+    mkdir -p choices/{editor,review,both}
+    for mode in editor both; do
+        sed 's/--no-sparse-index/--sparse-index/' /usr/local/bin/owndesk > "choices/$mode/owndesk"
+        chmod +x "choices/$mode/owndesk"
+    done
+    for mode in review both; do
+        cp focused/bin/{agent-check,agent-capacity} "choices/$mode/"
+    done
+fi
 GUEST
-run 'PATH="$HOME/.local/bin:$PATH" python3 -Bu boot/branches.py stages' | tee "$reports/branches.jsonl"
-jq -se 'length == 48 and (map(.n)|add) == 120 and all(group_by(.n)[]; ([.[].trees] | unique | length)==1)' "$reports/branches.jsonl"
+run "PATH=\"\$HOME/.local/bin:\$PATH\" python3 -Bu boot/branches.py $EXPERIMENT" | tee "$reports/branches.jsonl"
+rows=48
+if [[ $EXPERIMENT == selection ]]; then rows=32; fi
+jq -se --argjson n "$rows" 'length == $n and (map(.n)|add) == ($n * 2.5) and all(group_by(.n)[]; ([.[].trees] | unique | length)==1)' "$reports/branches.jsonl"
 stop_guest
 trap - EXIT

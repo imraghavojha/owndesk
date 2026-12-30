@@ -1,0 +1,76 @@
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -25,6 +25,7 @@
+     work=$(mktemp -d)
+     trap 'rm -rf -- "$work"' EXIT
+     inputs=()
++    removed=()
+     if [[ $mode == --patch ]]; then
+         (( $# >= 3 )) || { usage >&2; exit 2; }
+         base=$(git rev-parse --verify --end-of-options "$2^{commit}")
+@@ -41,14 +42,18 @@
+                 echo "Name individual files instead of a directory: $file" >&2
+                 exit 2
+             fi
+-            inputs+=("$file")
++            if [[ $mode == --files && ! -e $file && ! -L $file ]]; then
++                removed+=("$file")
++            else
++                inputs+=("$file")
++            fi
+             shift
+         done
+-        (( ${#inputs[@]} && $# >= 2 )) || { usage >&2; exit 2; }
++        (( (${#inputs[@]} + ${#removed[@]}) && $# >= 2 )) || { usage >&2; exit 2; }
+         shift
+         if [[ $mode == --files ]]; then
+             # A trailing slash selects children of deleted or replaced directories in HEAD.
+-            git --literal-pathspecs ls-tree --name-only "$base" -- "${inputs[@]/%//}" > "$work/dirs"
++            git --literal-pathspecs ls-tree --name-only "$base" -- "${inputs[@]/%//}" "${removed[@]/%//}" > "$work/dirs"
+             if IFS= read -r child < "$work/dirs"; then
+                 echo "Name individual files. A selected directory contains $child in HEAD." >&2
+                 exit 2
+@@ -69,18 +74,28 @@
+         template=(--template="$work/template")
+     fi
+     git clone -q --shared --no-checkout "${template[@]}" "$root" "$work/review" >&2
++    if (( ${#scope[@]} )); then
++        git -C "$work/review" sparse-checkout set --cone --sparse-index -- "${scope[@]}"
++    fi
++    git -C "$work/review" checkout -qf --detach "$base" >&2
+     repo=$root
+-    if (( ${#inputs[@]} )); then
++    if [[ $mode != --patch ]]; then
+         # Assemble selected files or patches in the clone. The source can be read-only.
+         repo=$work/review
+-        git -C "$repo" read-tree "$base"
++        # Reuse the checkout's index while keeping the receiver clean.
++        export GIT_INDEX_FILE="$work/selection"
++        cp "$repo/.git/index" "$GIT_INDEX_FILE"
+         if [[ $mode == --files ]]; then
+-            git --git-dir="$repo/.git" --work-tree="$root" --literal-pathspecs add -A -- "${inputs[@]}" >&2
++            source_git=(git --git-dir="$repo/.git" --work-tree="$root" --literal-pathspecs)
++            # Git add skips deletions outside the sparse checkout.
++            if (( ${#removed[@]} )); then "${source_git[@]}" rm -q --cached --sparse -- "${removed[@]}" >&2; fi
++            if (( ${#inputs[@]} )); then "${source_git[@]}" add --sparse -- "${inputs[@]}" >&2; fi
+         elif ! git -C "$repo" apply --cached --3way -- "${inputs[@]}" >"$work/apply" 2>&1; then
+             cat "$work/apply" >&2
+             exit 1
+         fi
+         tree=$(git -C "$repo" write-tree)
++        unset GIT_INDEX_FILE
+     fi
+     # For --patch the source can fetch missing blobs from its promisor remote.
+     git -C "$repo" diff --binary --no-ext-diff --no-textconv --ignore-submodules=none --submodule=short \
+@@ -90,11 +105,6 @@
+     exec 3< "$work/change"
+     (
+         cd "$work/review"
+-        if (( ${#scope[@]} )); then
+-            git read-tree --empty
+-            git sparse-checkout set --cone -- "${scope[@]}"
+-        fi
+-        git checkout -qf --detach "$base"
+         git apply --index ../change
+         rm ../change
+         [[ $(git write-tree) == "$tree" ]] || { echo "Applied tree differs from the staged tree."; exit 1; }

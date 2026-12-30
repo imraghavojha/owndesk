@@ -13,7 +13,8 @@ source = Path.home() / "code"
 module = ".github/scripts/stage-preview-bundle.py"
 suite = ".github/scripts/stage-preview-bundle.test.py"
 scope = ".github/scripts"
-stages = "stages" in sys.argv[1:]
+selection = "selection" in sys.argv[1:]
+stages = selection or "stages" in sys.argv[1:]
 verify_export = stages or "handoff" in sys.argv[1:] or "duel" in sys.argv[1:]
 
 # An error message should identify which required files are missing. Exercise the
@@ -71,7 +72,7 @@ def batch(root, seed, mode, count, trial):
         state.mkdir(mode=0o700)
         begin = clock()
         if stages and mode != "gitcone":
-            dirs = [scope] if mode in ("current", "review") else [scope, ".agents", ".codex"]
+            dirs = [scope] if selection or mode in ("current", "review") else [scope, ".agents", ".codex"]
             run(seed, "owndesk", "--worktree", tree, *dirs)
         elif mode in ("worktree", "full", "gitfull"):
             git(seed, "worktree", "add", "--quiet", "--detach", tree, "HEAD")
@@ -172,7 +173,8 @@ def main():
         assert len(git(source, "ls-files").splitlines()) == 41725
         root = source.parent / "checkouts"
         root.mkdir()
-        modes = ["gitcone", "current", "context", "editor", "review", "both"]
+        modes = (["gitcone", "current", "dense", "selected"] if selection else
+                 ["gitcone", "current", "context", "editor", "review", "both"])
         path = os.environ["PATH"]
         for trial in range(4):
             for n in ([1, 4] if trial % 2 == 0 else [4, 1]):
