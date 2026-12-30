@@ -62,6 +62,10 @@ if [[ ${EXPERIMENT:-} == workersvm || ${EXPERIMENT:-} == packed ]]; then
     source "$repo/boot/workers.sh"
     exit
 fi
+if [[ ${EXPERIMENT:-} == branches ]]; then
+    source "$repo/boot/branches.sh"
+    exit
+fi
 profiles=(base own t3base)
 key=$dir/client
 template=false

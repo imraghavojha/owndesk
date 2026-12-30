@@ -1,0 +1,3 @@
+{"name":"seed","create_ms":80,"ready_ms":12935,"setup_ms":8859,"tests_ms":850,"system_bytes":164503552,"project_bytes":554573824}
+{"name":"warm1","create_ms":40,"ready_ms":13087,"setup_ms":879,"tests_ms":4905,"system_bytes":161947648,"project_bytes":2760704}
+{"name":"warm2","create_ms":39,"ready_ms":14082,"setup_ms":868,"tests_ms":4775,"system_bytes":167714816,"project_bytes":2760704}
