@@ -33,14 +33,16 @@ From the working checkout, name the files you want to send and the checks to run
 
 ```sh
 agent-check --files src/api.py tests/test_api.py -- \
-  'git diff --cached --check' 'python -m pytest -q tests/test_api.py' > api.patch
+  'git diff --cached --check' 'PYTHONPATH=src python -m pytest -q tests/test_api.py' > api.patch
 ```
+
+Run the checks against the temporary checkout. A Python editable install or an absolute `PYTHONPATH` can load the original working copy and pass a test with a broken patch. These examples use `PYTHONPATH=src` for a project with packages under `src/`. Use `PYTHONPATH=.` for packages at the repository root. For compiled packages, build the changed code in the check.
 
 For staged changes or a series of commits, use `--patch` instead. Review `git status` and stage your files. Run this from the prepared clone, replacing the example tests with the project's own. For a writable view, omit `--copy`.
 
 ```sh
 owndesk --copy ../fix agent-check --patch "$(git rev-parse HEAD)" \
-  'git diff --cached --check' 'python -m pytest -q' > ../fix.patch
+  'git diff --cached --check' 'PYTHONPATH=src python -m pytest -q' > ../fix.patch
 ```
 
 Both commands apply the proposed patch to a temporary local clone and compare its Git tree to the intended result before testing it. With `--patch`, only committed and staged changes since the given base count. Include any required setup in the check that needs it. Only trusted checks should run here. The clone borrows Git objects and uses the same account and environment.
@@ -63,7 +65,7 @@ Review the inputs, then run the expensive suite once on the combination. In the 
 
 ```sh
 agent-check --combine ../api.patch ../client.patch -- \
-  'git diff --cached --check' 'python -m pytest -q' > ../combined.patch
+  'git diff --cached --check' 'PYTHONPATH=src python -m pytest -q' > ../combined.patch
 ```
 
 OwnDesk uses `git apply --3way` in a private clone, in the supplied order. Review overlapping edits and deletions because Git can resolve them differently from a branch merge. A conflict or failed check stops the handoff and leaves the output empty. Resolve conflicts in the workers and try again. Local staged and unstaged edits in the receiving checkout are excluded. Review the result before applying it to a clean checkout with `git apply --index ../combined.patch`.
@@ -90,7 +92,7 @@ When the test only needs specific directories, use `--scope` before `--files`, `
 
 ```sh
 agent-check --scope src --scope tests --files src/api.py tests/test_api.py -- \
-  'python -m pytest -q tests/test_api.py' > ../api.patch
+  'PYTHONPATH=src python -m pytest -q tests/test_api.py' > ../api.patch
 ```
 
 The test checkout uses Git's cone mode, which also includes files in parent directories. Scope limits the files unpacked for tests. The patch still includes the entire selected change and OwnDesk verifies the full Git tree. Run without `--scope` for repository-wide checks. Automatic test discovery can skip tests in absent directories.
