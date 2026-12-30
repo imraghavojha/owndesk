@@ -73,10 +73,16 @@ tree=$(git write-tree)
 grep -Fxq verified ../summary
 if grep -aFq verified ../change; then exit 1; fi
 [[ $(cat helper) == 'exit 7' ]]
+# A depth-one CI checkout can have a detached HEAD and no named refs.
+branch=$(git -C ../receiver branch --show-current)
+git -C ../receiver checkout -q --detach
+git -C ../receiver branch -qD "$branch"
+git -C ../receiver remote remove origin
 git -C ../receiver apply --index ../change
 [[ $(git -C ../receiver write-tree) == "$tree" ]]
 (cd ../receiver && "$check" --patch HEAD 'bash build | grep -qx new' \
-    'test -s .git/objects/info/alternates && git rev-parse --is-shallow-repository | grep -qx true') > ../shallow
+    'test -s .git/objects/info/alternates && git rev-parse --is-shallow-repository | grep -qx true' \
+    'git for-each-ref | cmp - /dev/null && git count-objects -v | grep -qx "in-pack: 0"') > ../shallow
 cmp ../change ../shallow
 echo "PASS checked patches include staged and committed files and exclude unstaged edits"
 

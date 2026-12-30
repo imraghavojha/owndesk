@@ -76,13 +76,18 @@ if [[ ${1:-} == --patch || ${1:-} == --combine || ${1:-} == --files ]]; then
     if [[ -s $shallow ]]; then
         # Git ignores --shared on shallow clones. Seed the same object store
         # and history boundary before clone negotiates a full local transfer.
-        mkdir -p "$work/template/objects/info"
+        mkdir -p "$work/template/objects/info" "$work/template/refs/owndesk"
         git rev-parse --path-format=absolute --git-path objects > "$work/template/objects/info/alternates"
         cp -- "$shallow" "$work/template/shallow"
+        # A detached CI checkout may have no refs for Git to advertise as local.
+        printf '%s\n' "$base" > "$work/template/refs/owndesk/base"
         template=(--template="$work/template")
     fi
     # A temporary clone needs no reflog. Looking up an identity can wait on DNS.
     git -c core.logAllRefUpdates=false clone -q --shared --no-checkout "${template[@]}" "$root" "$work/review" >&2
+    if [[ -s $shallow ]]; then
+        git -C "$work/review" update-ref -d refs/owndesk/base
+    fi
     repo=$root
     if (( ${#inputs[@]} )); then
         # Assemble selected files or patches in the clone. The source can be read-only.
