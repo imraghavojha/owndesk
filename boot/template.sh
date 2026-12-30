@@ -8,7 +8,9 @@ size() { du -B1 "$1" | cut -f1; }
 # Stage just the large package transaction. Every worker still runs the entire
 # original cloud-init profile, including refreshing the indexes on first use.
 "$repo/focused/tools/cloud-init.sh" --preinstall > prepare
-echo '45d7f593f9e8788eeb7ec133fdb6be2d6ae8f122f48e670ebd4a5e530327d4f9  prepare' | sha256sum -c -
+digest=45d7f593f9e8788eeb7ec133fdb6be2d6ae8f122f48e670ebd4a5e530327d4f9
+if [[ ${offline:-false} == true ]]; then digest=d4a7bd2e1698de077b343a4cd57b8cdd824f65c07966fad86f64e40e8b4fcb88; fi
+echo "$digest  prepare" | sha256sum -c -
 sh -n prepare
 cat > audit <<'SH'
 #!/bin/sh

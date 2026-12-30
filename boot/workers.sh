@@ -22,8 +22,14 @@ worker() (
         extra=(seed/project.qcow2)
     fi
     start=$(tick)
-    "$repo/focused/tools/worker.sh" "$image" "$name" "$port" "${extra[@]}"
+    launcher=worker.sh
+    if [[ $name == old* ]]; then launcher=old-worker.sh; fi
+    "$repo/focused/tools/$launcher" "$image" "$name" "$port" "${extra[@]}"
     cd "$name"
+    if [[ $name == isolated* ]]; then
+        sed -i 's/user,id=net,hostfwd=/user,id=net,restrict=on,hostfwd=/' start
+        grep -q restrict=on start
+    fi
     born=$(tick)
     stat -c '%a' . | grep -qx 700
     stat -c '%a' key | grep -qx 600
@@ -113,6 +119,17 @@ SH
         grep -q "^+.*diagnostic $name" change
         git -C "$repo/source" apply --check "$PWD/change"
     fi
+    if [[ ${offline:-false} == true ]]; then
+        run 'set -eu; sudo apt-get check -qq >&2; test -z "$(dpkg --audit)"; dpkg-query -W | sha256sum' > packages
+        if [[ $name == cold* || $name == old* ]]; then
+            run 'sudo grep -Eq "^(Hit|Get):[0-9]+" /var/log/cloud-init-output.log'
+        else
+            run '! sudo grep -Eq "^(Hit|Get):[0-9]+" /var/log/cloud-init-output.log'
+        fi
+        if [[ $name == isolated* ]]; then
+            run '! curl -sI --max-time 3 https://archive.ubuntu.com/'
+        fi
+    fi
     run 'sync && sudo umount /work'
     stop_guest
     trap - EXIT
@@ -137,7 +154,16 @@ pair() {
     if cmp -s "$1/change" "$2/change"; then exit 1; fi
     names+=("$1" "$2")
 }
-if [[ $EXPERIMENT == packed ]]; then
+if [[ ${offline:-false} == true ]]; then
+    pair warm1 warm2
+    pair old1 old2
+    pair old3 old4
+    pair warm3 warm4
+    pair isolated1 isolated2
+    pair cold1 cold2
+    cat "${names[@]/%//packages}" | tee "$reports/packages.txt"
+    [[ $(sort -u "$reports/packages.txt" | wc -l) == 1 ]]
+elif [[ $EXPERIMENT == packed ]]; then
     pair warm1 warm2
     if [[ ${prepared_only:-false} != true ]]; then
         pair cold1 cold2

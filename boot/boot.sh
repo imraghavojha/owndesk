@@ -50,6 +50,10 @@ stop_guest() {
     fi
 }
 trap stop_guest EXIT
+if [[ ${EXPERIMENT:-} == offline ]]; then
+    offline=true
+    EXPERIMENT=packed
+fi
 if [[ ${EXPERIMENT:-} == packed || ${EXPERIMENT:-} == factory ]]; then
     source "$repo/boot/template.sh"
     if [[ $EXPERIMENT == factory ]]; then
