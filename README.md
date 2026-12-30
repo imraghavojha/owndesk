@@ -48,6 +48,8 @@ The diff shows staged and committed work together. To [verify the patch](docs/ag
 
 Copies use filesystem reflinks where available. Otherwise budget space for the entire clone per worker. For builds that need the original path, use a [writable view](docs/agents.md#work-from-a-prepared-clone). Use either workflow only for trusted code. Keep the source unchanged and the client's sandbox enabled.
 
+For repeated verification, [apply each patch to a fresh copy of a prepared build](docs/agents.md#test-a-patch-against-a-prepared-build). You can use the same approach in a [Linux container](tools/Containerfile) without installing the build tools on the host.
+
 ## Run independent checks
 
 Use the regular shell for coding and data work. Group related reads and searches into one call. For independent checks, run this from the checkout on Linux with Bash 5.1+, awk and coreutils. No installation or service is required.
