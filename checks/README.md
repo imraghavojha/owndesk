@@ -84,3 +84,30 @@ bash "$checks/imports.sh" /path/to/owndesk/bin/agent-check "$checks/comparisons"
 In the first case an absolute `PYTHONPATH` pointed to the agent's unstaged correction while it tested a broken staged version. In the second, another checkout of the original package was on that path. The test passed against the wrong code both times, and the tool exported both broken patches. The Git trees were correct. Importing from the test checkout with `PYTHONPATH=src python -m pytest` inside the check rejected both changes and withheld both patches. A corrected patch passed again after applying it to another clone.
 
 This is a choice of test command for a Python source layout. OwnDesk does not change search paths globally.
+
+## Send a patch to another machine
+
+[OwnDesk d52f214](https://github.com/imraghavojha/owndesk/tree/d52f21425301be4bb507e6880d2a121da0bba80b) accepts a patch on standard input with `agent-check --combine - -- 'check'`. The receiving end needs a clean base commit. Its index and working directory can be dirty. This removes an upload path and its cleanup from a remote check.
+
+[This test](stream.sh) ran OpenSSH in inetd mode over a private pipe with connection reuse on a Linux laptop. It opens no network port. The receiving clone had unrelated staged and unstaged work. We compared uploading a file with SCP and removing it on exit, reading stdin directly, and reopening a pipe as `/dev/stdin`. Every order ran once with the [Vite+ regression fix](https://github.com/pingdotgg/t3os/commit/ef47bd50154a4e56a5189a71fbbe90059a343e8f) and once with just its failing test. Run as a normal user with OpenSSH server installed, a local T3 OS clone containing that commit, and OwnDesk's bin directory.
+
+```sh
+bash checks/stream.sh /path/to/owndesk/bin /path/to/t3os
+```
+
+[All 18 valid patches](stream.jsonl) returned the identical 3,172 bytes. All 18 incomplete patches returned status 1 and zero patch bytes. The receiving edits survived every test. Medians were 281 ms with a copy, 269 ms with stdin, and 265 ms reopening the pipe. These are local measurements. Network delay was absent. Opening `/dev/stdin` as a path can fail on connected sockets, while `-` lets Git read the existing descriptor directly.
+
+## Check a patch on an offline worker
+
+Git can use the local hostname to infer an email address when writing a reflog. A short hostname missing from the hosts file can then block on DNS. [OwnDesk 06cfbc6](https://github.com/imraghavojha/owndesk/commit/06cfbc6d043361b35fce549a558cebc87a587e1e) skips those logs only for the initial clone and checkout that it will discard. It supplies no identity and leaves commands inside the check free to use their normal settings. The initial clone and checkout have no reflog entries in the temporary repo.
+
+[Run 52678258452](https://github.com/imraghavojha/owndesk/actions/runs/52678258452) built [two Ubuntu containers](../boot/identity.sh) with networking off. An unprivileged local UDP socket counted DNS requests without replying. The resolver used one attempt with a one-second timeout. We simulated a missing hostname and repeated the same checks with an email configured. Each median covers three rounds of each of `--patch`, `--files` and streamed `--combine`. The [driver](../boot/identity.py) runs the Vite+ regression test and compares every byte of the resulting patch with Git's original diff.
+
+| Userland and Git | Email configured | Median before | Median after | DNS packets per check |
+| --- | --- | ---: | ---: | ---: |
+| [Ubuntu 24.04, Git 2.43](../52678258452/24.04/identity.jsonl) | No | 2.212 s | 0.214 s | 4 → 0 |
+| Ubuntu 24.04, Git 2.43 | Yes | 0.215 s | 0.212 s | 0 → 0 |
+| [Ubuntu 26.04, Git 2.53](../52678258452/26.04/identity.jsonl) | No | 2.231 s | 0.227 s | 4 → 0 |
+| Ubuntu 26.04, Git 2.53 | Yes | 0.228 s | 0.228 s | 0 → 0 |
+
+All 72 checks produced the same SHA-256. The time saving depends on the resolver. Expect little or no effect when the hostname resolves promptly or the worker already has a Git identity.

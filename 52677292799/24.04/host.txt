@@ -1,0 +1,15 @@
+build_seconds 10
+Linux 7.0.0-1020-azure x86_64
+overlay2
+484751660
+QEMU emulator version 8.2.2 (Debian 1:8.2.2+ds-0ubuntu1.20)
+linux-image-6.8.0-163-generic
+fd1bce36d1f445baf7e5c93bf05c0eb33ae48889dddc099401f7c7f3a90ceb65  linux
+15147008	linux
+564330496	root.raw
+uid=1000(ubuntu) gid=1000(ubuntu) groups=1000(ubuntu)
+Linux 6.8.0-163-generic
+nproc 2
+Host available 172 MiB, disk here 2312 MiB free
+Host stalls (10s) cpu 0.00% memory 0.00% io 0.00%
+git version 2.43.0
