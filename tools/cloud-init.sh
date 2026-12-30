@@ -5,15 +5,20 @@ cd -- "$(dirname -- "$0")/.."
 
 install_packages() {
     cat <<'SH'
-export DEBIAN_FRONTEND=noninteractive
-apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends \
-  bubblewrap build-essential curl file git jq python-is-python3 \
+set -- bubblewrap build-essential curl file git jq python-is-python3 \
   python3-bs4 python3-pil python3-requests python3-venv ripgrep sqlite3 time tmux unzip
+# Some Ubuntu images ship the Bubblewrap profile separately.
+profile=/etc/apparmor.d/bwrap-userns-restrict
+if [ ! -e "$profile" ]; then set -- "$@" apparmor-profiles; fi
+if [ "$(dpkg-query -W -f='${db:Status-Status}\n' "$@" 2>/dev/null | grep -cx installed)" -ne "$#" ]; then
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -o APT::Update::Error-Mode=any -o Acquire::IndexTargets::deb::Packages::KeepCompressed=true update
+    apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends "$@"
+fi
 SH
 }
 
-# Optional build step for a reusable VM image. Each clone still gets the
-# normal cloud-init profile and checks for updated packages on first boot.
+# The builder and first boot use the same package list.
 if [[ ${1:-} == --preinstall ]]; then
     cat <<'SH'
 #!/bin/sh
@@ -23,7 +28,6 @@ if [ -e /var/lib/cloud/instance ] || [ -s /var/lib/systemd/random-seed ] ||
     echo "Use a fresh, never booted Ubuntu cloud image." >&2
     exit 1
 fi
-apt-get -o APT::Update::Error-Mode=any -o Acquire::IndexTargets::deb::Packages::KeepCompressed=true update
 SH
     install_packages
     exit
@@ -31,7 +35,6 @@ fi
 
 cat <<'YAML'
 #cloud-config
-package_update: true
 runcmd:
   - |
     set -eu
@@ -39,10 +42,7 @@ runcmd:
 YAML
 install_packages | sed 's/^/    /'
 cat <<'YAML'
-    # Ubuntu 24.04 ships Bubblewrap's AppArmor profile separately.
-    profile=/etc/apparmor.d/bwrap-userns-restrict
     if [ ! -e "$profile" ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
-        apt-get -o APT::Keep-Downloaded-Packages=false install -y --no-install-recommends apparmor-profiles
         install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
         apparmor_parser -r "$profile"
     fi

@@ -161,7 +161,7 @@ The logs command prints the last 4 KiB. Start prints the full log path. When fin
 
 Use this when a sandboxed client needs a project at a fixed path or its own OS. Projects live on a separate disk at `/work`. A new VM can start with the same Python virtualenv, compiled files and Git checkout. Its system disk, user home and SSH keys are fresh.
 
-Use an x86-64 Linux host with KVM access, QEMU, `qemu-img`, `genisoimage`, OpenSSH and `mkfs.ext4`. On Ubuntu the packages include `qemu-system-x86 qemu-utils genisoimage openssh-client e2fsprogs curl gpgv ubuntu-keyring`. Run as your normal user. Both host and guest need access to Ubuntu mirrors.
+Use an x86-64 Linux host with KVM access, QEMU, `qemu-img`, `genisoimage`, OpenSSH and `mkfs.ext4`. On Ubuntu the packages include `qemu-system-x86 qemu-utils genisoimage openssh-client e2fsprogs curl gpgv ubuntu-keyring`. Run as your normal user. The host needs access to Ubuntu mirrors. The guest needs them to install any missing packages.
 
 From the OwnDesk checkout, download [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) 24.04 or 26.04 amd64. The first command checks the Ubuntu signature and image digest. Run it once. You can substitute a verified, never-booted qcow2 image or [prepare the packages once](#prepare-a-base-for-repeated-vm-launches). Keep the image read-only at a fixed path.
 
@@ -235,7 +235,7 @@ tools/worker.sh ../prepared/base.qcow2 ../agent 2222
 ../agent/start
 ```
 
-The builder installs packages in an unbooted overlay. It resets the machine ID, sparsifies the filesystem, compresses the disk, then compares it with the uncompressed overlay. Each VM still checks for package updates on first boot. A prepared image takes longer to build and has a larger shared base. The [worker disks are smaller](https://github.com/imraghavojha/owndesk/blob/4ad185d48831accdb8df2d5897ef0f5ff1c989e6/boot/templates.md). When updating the base, use a new directory and leave the old base in place until all its workers are retired.
+The builder installs packages in an unbooted overlay. It resets the machine ID, sparsifies the filesystem, compresses the disk, then compares it with the uncompressed overlay. If all required packages are installed, new workers skip APT on first boot. Rebuild the base regularly to pick up updates. A prepared image takes longer to build and has a larger shared base. The [worker disks are smaller](https://github.com/imraghavojha/owndesk/blob/4ad185d48831accdb8df2d5897ef0f5ff1c989e6/boot/templates.md). When updating the base, use a new directory and leave the old base in place until all its workers are retired.
 
 ## Build on the full T3 OS installer
 
