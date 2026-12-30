@@ -178,7 +178,9 @@ owndesk-job status project-test --wait 60
 owndesk-job logs project-test
 ```
 
-Only status 0 confirms success. A running job returns 124 when the wait ends. A missing or failed job returns 1. Omit `--wait 60` to check immediately. The result includes the command's exit status. A terminated job may show `Result=success` and a signal number, so the helper also checks `ExecMainStatus`.
+To collect multiple jobs in one call, run `owndesk-job status project-test lint docs --wait 60`. The timeout applies to the entire group. Each result includes the service name and command exit status. Omit `--wait 60` to check immediately.
+
+Status 0 means every job succeeded. If any job is still running when the wait ends, the command returns 124. Otherwise a missing or failed job returns 1. A terminated job may show `Result=success` and a signal number, so the helper also checks `ExecMainStatus`.
 
 The logs command prints the last 4 KiB. Start prints the full log path. When finished, run `owndesk-job clean project-test` to remove the job and its log. Cleaning a running job stops it. To turn off lingering later, use `sudo loginctl disable-linger "$USER"`.
 
