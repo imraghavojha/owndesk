@@ -72,3 +72,15 @@ Each pair ran the same commands with two slots. Every suite failed once in each 
 | All pass | 16 | 64 / 64 | 81.20 / 88.46 | 144.72 / 151.42 |
 
 Totals include command startup and exclude the agent client. CPU comes from the driver's child resource usage. This was a shared two-core laptop. The changed timings on all-pass controls with identical work illustrate the noise. The reliable saving here is skipping queued processes when a likely failure runs first. The default is useful for collecting every failure in one pass.
+
+## Confirm that the tests import the change
+
+[One Flask case](imports.sh) exercises a package stored under `src/` with a regression that reverses the order of messages. It uses Flask commit `7ee9ceb71e868944a46e1ff00b506772a53a4f1d`, its existing `test_flashes` and the fixtures from the setup above. Run against [these tools](https://github.com/imraghavojha/owndesk/tree/37e322d9dc0ca0d213672853370e6f24d93e1155).
+
+```sh
+bash "$checks/imports.sh" /path/to/owndesk/bin/agent-check "$checks/comparisons"
+```
+
+In the first case an absolute `PYTHONPATH` pointed to the agent's unstaged correction while it tested a broken staged version. In the second, another checkout of the original package was on that path. The test passed against the wrong code both times, and the tool exported both broken patches. The Git trees were correct. Importing from the test checkout with `PYTHONPATH=src python -m pytest` inside the check rejected both changes and withheld both patches. A corrected patch passed again after applying it to another clone.
+
+This is a choice of test command for a Python source layout. OwnDesk does not change search paths globally.

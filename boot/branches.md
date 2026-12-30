@@ -72,3 +72,16 @@ Two follow-ups used the same scoped repair on Ubuntu Minimal VMs. Rows report me
 | | Also change the checkout step | 1.256 / 1.992 | 1.929 / 2.842 |
 
 [Copying the full index](selection.patch) brought a small saving at the cost of separate handling for deleted files outside the sparse checkout. [Limiting the selection index](extract.patch) made this workload slower even with [a different checkout](receiver.patch). The latter would also skip the post-checkout hook. None shipped. Reproduce the two experiments with the [workflow](https://github.com/imraghavojha/owndesk/blob/4f97a0d8855b5e475e7521f318dca897f7ce9fb9/.github/workflows/ci.yml) using `selection` or `extract`. The raw observations are under the run numbers above, in each release's `minimal/branches.jsonl`.
+
+### A partial index for named files
+
+[Run 52673318651](https://github.com/imraghavojha/owndesk/actions/runs/52673318651) used [this version of the helper](https://github.com/imraghavojha/owndesk/tree/7de06a7c363dd683772002809a399daf26cdb28c) and the same repair protocol. [The candidate](paths.patch) staged only the named paths and compared changed paths, modes and object IDs with those in a clean receiving checkout. The two hosts produced 160 matching trees. The numbers are medians in seconds.
+
+| Method | [Ubuntu 24.04](../52673318651/24.04/minimal/branches.jsonl), one / four | [Ubuntu 26.04](../52673318651/26.04/minimal/branches.jsonl), one / four |
+| --- | ---: | ---: |
+| Plain Git for existing tracked files | 1.025 / 1.592 | 0.889 / 1.390 |
+| Shipped helper | 1.335 / 2.108 | 1.167 / 1.774 |
+| Partial with tracked attributes | 1.154 / 1.772 | 1.006 / 1.577 |
+| Partial without attributes | 1.094 / 1.700 | 0.941 / 1.472 |
+
+Two local checks changed the decision. When a tracked `.gitattributes` was missing in the source checkout, [dropping the attribute lookup](partial.patch) lost Git's line-ending conversion. Both candidates also missed a required deletion when replacing a file `foo` with `foo/qux` and selecting the new path. The shipped helper returned a working patch for that refactor. Keep the whole-tree comparison. Reproduce with `paths` in the [workflow](https://github.com/imraghavojha/owndesk/blob/4f84ca608978bd8bf817521999d50dfe00200373/.github/workflows/ci.yml).
