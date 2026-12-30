@@ -277,19 +277,7 @@ python -m venv .venv
 .venv/bin/pip install -e . pytest
 ```
 
-Optionally install the [Codex CLI](https://developers.openai.com/codex/cli) on the project disk before starting agents. Run this in the seed VM from a trusted directory. The digest pins the installer used in the [two-worker trial](https://github.com/imraghavojha/owndesk/actions/runs/52645752948). If it changes, inspect the new installer before using it.
-
-```sh
-cd "$HOME"
-curl -fsSL https://chatgpt.com/codex/install.sh -o install.sh &&
-  echo 'a1b306ce2341477eb7d1394055936020e2e1e2889ef02381b2265b57b37b991d  install.sh' | sha256sum -c - &&
-  CODEX_INSTALL_DIR=/work/bin CODEX_HOME=/work/tools CODEX_NON_INTERACTIVE=1 \
-    CODEX_RELEASE=0.180.0 sh install.sh </dev/null
-```
-
-Set `CODEX_HOME` only on the installer command. Never sign in on the seed.
-
-Stop the seed VM cleanly after setup. With QEMU stopped, make the project disk read-only. From the OwnDesk checkout on the host, use a different directory and port for each worker.
+Never sign in on the seed. Stop the seed VM cleanly after setup. With QEMU stopped, make the project disk read-only. From the OwnDesk checkout on the host, use a different directory and port for each worker.
 
 ```bash
 chmod 400 ../seed/project.qcow2
@@ -300,11 +288,11 @@ tools/worker.sh "$ubuntu" ../review 2224 ../seed/project.qcow2
 
 Run `../review/start` separately. Connect from each worker's directory as above. The project is still at `/work/flask`. Use the same Ubuntu release and system dependencies as the seed. New workers inherit only the project disk.
 
-If you prepared Codex above, start it from the project in each new VM. Sign in as the worker, leaving its state in the worker's private home. Otherwise install your preferred client in each worker.
+If you [included Codex in the base](#prepare-a-base-for-repeated-vm-launches), start it in each worker and sign in there. Each home directory is private to that worker. Otherwise install your preferred client in the worker.
 
 ```sh
 cd /work/flask
-/work/bin/codex
+codex
 ```
 
 Restart the same worker with its `start` script to keep its edits. Each defaults to two virtual CPUs, 3 GiB RAM and two sparse 16 GiB disks. Set `CPUS` and `MEMORY` on `start` to change the first two. Keep the generated directories private. Never modify, move or delete either backing image while any worker depends on it. Keep the seed stopped.
@@ -318,6 +306,14 @@ tools/ubuntu.sh --prepare 26.04 ../prepared
 tools/worker.sh ../prepared/base.qcow2 ../agent 2222
 ../agent/start
 ```
+
+To include an agent client, use this command in place of the first line above. The optional final argument names a setup script. [`virt-customize`](https://libguestfs.org/virt-customize.1.html) runs it once as root inside the unbooted guest after installing the packages.
+
+```sh
+tools/ubuntu.sh --prepare 26.04 ../prepared tools/codex.sh
+```
+
+[This example](../tools/codex.sh) verifies and unpacks [Codex 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) into `/opt/codex`. The `codex` command and [shell instructions](../AGENTS.md#shell-and-code) are ready on first login. It needs network access during the build. Sign-in and hosted inference need network access afterward. Leave credentials and project files out of the shared OS image. To use another client or language runtime, pass your own trusted setup script.
 
 The builder installs packages in an unbooted overlay. It resets the machine ID, sparsifies the filesystem, compresses the disk, then compares it with the uncompressed overlay. If all required packages are installed, new workers skip APT on first boot. Rebuild the base regularly to pick up updates. A prepared image takes longer to build and has a larger shared base. The [worker disks are smaller](https://github.com/imraghavojha/owndesk/blob/4ad185d48831accdb8df2d5897ef0f5ff1c989e6/boot/templates.md). When updating the base, use a new directory and leave the old base in place until all its workers are retired.
 
