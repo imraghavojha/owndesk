@@ -91,6 +91,8 @@ The archive contains `agent-capacity`, `agent-check`, `owndesk`, `owndesk-job`, 
 
 Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
 
+On a provider with a user data limit such as [EC2’s 16 KiB](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/user-data.html), use the artifact’s `owndesk-headless.yaml.gz` or run `gzip -9n -c owndesk.yaml > owndesk.yaml.gz`. Upload the compressed file through an interface that accepts binary data. [Cloud-init unpacks it](https://docs.cloud-init.io/en/latest/explanation/format/gzip.html) before reading the configuration.
+
 On Linux with KVM, [check the host requirements](docs/agents.md#give-each-agent-a-linux-vm), then run
 
 ```sh
