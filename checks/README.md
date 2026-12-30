@@ -54,3 +54,21 @@ git clone https://github.com/rxi/json.lua
 git -C json.lua checkout --detach dbf4b2dd2eb7c23be2773c89eb059dadd6436f94
 bash checks/interaction.sh /path/to/owndesk/bin json.lua
 ```
+
+## Stop queued checks during iteration
+
+[This run](stop.jsonl) used the [shipped agent-check](https://github.com/imraghavojha/owndesk/blob/7de06a7c363dd683772002809a399daf26cdb28c/bin/agent-check) on the same four suites. Run [stop.py](stop.py) after the setup above with the directory of generated commands and the path to that executable.
+
+```sh
+python3 -B "$checks/stop.py" "$checks/comparisons" /path/to/owndesk/bin/agent-check
+```
+
+Each pair ran the same commands with two slots. Every suite failed once in each queue position. The driver also ran an all-pass control with each order. It rotated method order, checked the status and name of each intended failure, and required results for every started suite. All 64 groups met those checks. Neither method stopped a running suite.
+
+| Failing position | Pairs | Suites launched, default / -x | Elapsed seconds, default / -x | CPU seconds, default / -x |
+| --- | ---: | ---: | ---: | ---: |
+| First or second | 8 | 32 / 20 | 42.22 / 29.11 | 73.71 / 47.42 |
+| Third or fourth | 8 | 32 / 32 | 41.71 / 42.17 | 73.61 / 76.82 |
+| All pass | 16 | 64 / 64 | 81.20 / 88.46 | 144.72 / 151.42 |
+
+Totals include command startup and exclude the agent client. CPU comes from the driver's child resource usage. This was a shared two-core laptop. The changed timings on all-pass controls with identical work illustrate the noise. The reliable saving here is skipping queued processes when a likely failure runs first. The default is useful for collecting every failure in one pass.

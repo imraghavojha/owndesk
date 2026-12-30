@@ -1,0 +1,88 @@
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -25,12 +25,19 @@
+     root=$(git rev-parse --show-toplevel)
+     work=$(mktemp -d)
+     trap 'rm -rf -- "$work"' EXIT
++    changes() {
++        git diff --cached --no-relative --no-ext-diff --no-textconv --ignore-submodules=none "$@"
++    }
++    # Record the ID and mode of every changed file, even outside the test scope.
++    record_changes() {
++        changes --binary --submodule=short --src-prefix=a/ --dst-prefix=b/ "$base" -- "$@" > "$work/change"
++        changes --raw -z --no-abbrev --no-renames -O/dev/null "$base" -- "$@" > "$work/expected"
++    }
+     inputs=()
+     missing=()
+     if [[ $mode == --patch ]]; then
+         (( $# >= 3 )) || { usage >&2; exit 2; }
+         base=$(git rev-parse --verify --end-of-options "$2^{commit}")
+-        tree=$(git write-tree)
+         shift 2
+     else
+         base=$(git rev-parse --verify HEAD)
+@@ -69,6 +76,7 @@
+     fi
+     [[ $1 != --help ]] || { usage >&2; exit 2; }
+ 
++    if [[ $mode == --patch ]]; then record_changes; fi
+     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+     template=()
+     shallow=$(git rev-parse --git-path shallow)
+@@ -81,35 +89,40 @@
+         template=(--template="$work/template")
+     fi
+     git clone -q --shared --no-checkout "${template[@]}" "$root" "$work/review" >&2
+-    repo=$root
+-    if (( ${#inputs[@]} )); then
+-        # Assemble selected files or patches in the clone. The source can be read-only.
+-        repo=$work/review
+-        git -C "$repo" read-tree "$base"
++    (
++        export GIT_INDEX_FILE="$work/selection"
+         if [[ $mode == --files ]]; then
+-            git --git-dir="$repo/.git" --work-tree="$root" --literal-pathspecs add -A -- "${inputs[@]}" >&2
+-        elif ! git -C "$repo" apply --cached --3way -- "${inputs[@]}" >"$work/apply" 2>&1; then
+-            cat "$work/apply" >&2
+-            exit 1
++            # Limit the index to the requested paths. The source may be read-only.
++            export GIT_DIR="$work/review/.git" GIT_WORK_TREE="$root"
++            # Git falls back to the index for attributes missing from the working tree.
++            git reset -q "$base" -- ':(top,glob)**/.gitattributes'
++            export GIT_LITERAL_PATHSPECS=1
++            git reset -q "$base" -- "${inputs[@]}"
++            git add -A -- "${inputs[@]}" >&2
++            record_changes "${inputs[@]}"
++        elif [[ $mode == --combine ]]; then
++            cd "$work/review"
++            git read-tree "$base"
++            if ! git apply --cached --3way -- "${inputs[@]}" > ../apply 2>&1; then
++                cat ../apply >&2
++                exit 1
++            fi
++            record_changes
+         fi
+-        tree=$(git -C "$repo" write-tree)
+-    fi
+-    # For --patch the source can fetch missing blobs from its promisor remote.
+-    git -C "$repo" diff --binary --no-ext-diff --no-textconv --ignore-submodules=none --submodule=short \
+-        --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" -- > "$work/change"
++    )
+     [[ -s $work/change ]] || { echo "No changes from $base." >&2; exit 1; }
+     # Keep the original bytes even if a build writes into its parent directory.
+     exec 3< "$work/change"
+     (
+         cd "$work/review"
+         if (( ${#scope[@]} )); then
+-            git read-tree --empty
+             git sparse-checkout set --cone -- "${scope[@]}"
+         fi
+         git checkout -qf --detach "$base"
+         git apply --index ../change
+         rm ../change
+-        [[ $(git write-tree) == "$tree" ]] || { echo "Applied tree differs from the staged tree."; exit 1; }
++        changes --raw -z --no-abbrev --no-renames -O/dev/null "$base" -- > ../actual
++        cmp ../expected ../actual || { echo "Applied tree differs from the staged tree."; exit 1; }
+         "$runner" "$@" 3<&-
+     ) >&2
+     cat <&3

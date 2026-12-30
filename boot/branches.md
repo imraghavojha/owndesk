@@ -57,3 +57,18 @@ The sparse index cut retained space per worker from about 7.5 MB to 2.3 MB. Chec
 The [verification experiment](stages.patch) applied a patch to an index, then materialized the result. On a separate regression case a changed test outside the chosen scope stayed absent. A check using test discovery could therefore pass while the original verification failed. A checkout with changed line-ending attributes could also differ from the actual receiver. OwnDesk keeps the check that applies the patch to an existing checkout.
 
 For reproduction use the [pinned workflow](https://github.com/imraghavojha/owndesk/blob/d1138b38f2e4c0df73cdf3a473291856a3041929/.github/workflows/ci.yml) with `stages`. The [harness](stages.sh) uses six vCPUs per VM, 10 GiB of RAM, Codex CLI 0.180.0 and the same 41,725-path T3 Code checkout for every trial. Plain Git uses a diff of existing tracked files. The general helper also handles new files and selected changes from an unstaged, sandboxed working copy.
+
+## How much of the index does verification need?
+
+Two follow-ups used the same scoped repair on Ubuntu Minimal VMs. Rows report median seconds over four trials with one and four workers. Compare each candidate with the shipped helper in the **same** run. Each experiment checked 160 resulting trees across both hosts and all modes, including a plain Git control. All matched.
+
+| Experiment | Selection method | Ubuntu 24.04, one / four | Ubuntu 26.04, one / four |
+| --- | --- | ---: | ---: |
+| [Copy the checkout index](https://github.com/imraghavojha/owndesk/actions/runs/52669604506) | Shipped | 0.896 / 1.443 | 0.772 / 1.334 |
+| | Copy the full index | 0.860 / 1.372 | 0.717 / 1.215 |
+| | Copy a sparse index | 2.066 / 2.945 | 1.279 / 2.059 |
+| [Separate indexes](https://github.com/imraghavojha/owndesk/actions/runs/52670494792) | Shipped | 0.760 / 1.283 | 0.752 / 1.161 |
+| | Select with a sparse index | 1.264 / 2.021 | 1.962 / 2.857 |
+| | Also change the checkout step | 1.256 / 1.992 | 1.929 / 2.842 |
+
+[Copying the full index](selection.patch) brought a small saving at the cost of separate handling for deleted files outside the sparse checkout. [Limiting the selection index](extract.patch) made this workload slower even with [a different checkout](receiver.patch). The latter would also skip the post-checkout hook. None shipped. Reproduce the two experiments with the [workflow](https://github.com/imraghavojha/owndesk/blob/4f97a0d8855b5e475e7521f318dca897f7ce9fb9/.github/workflows/ci.yml) using `selection` or `extract`. The raw observations are under the run numbers above, in each release's `minimal/branches.jsonl`.

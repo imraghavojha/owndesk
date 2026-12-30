@@ -17,7 +17,7 @@ until run true 2>/dev/null; do
 done
 run 'cloud-init status --wait && test -w /work && mountpoint -q /work'
 run 'test -x /usr/local/bin/owndesk && python3 --version && git --version && ssh -V'
-tar -C "$repo" -cf - runner/install.sh boot/branches.py "boot/$EXPERIMENT.patch" boot/receiver.patch code/.git focused/tests/agent-check.sh |
+tar -C "$repo" -cf - runner/install.sh boot/branches.py "boot/$EXPERIMENT.patch" boot/receiver.patch boot/partial.patch code/.git focused/tests/agent-check.sh |
     run 'tar xf -'
 run "bash -seu -- $EXPERIMENT" <<'GUEST'
 set -o pipefail
@@ -29,7 +29,12 @@ git -C code config extensions.worktreeConfig true
 mkdir -p focused/bin
 cp /usr/local/bin/{agent-capacity,agent-check} focused/bin/
 (cd focused && patch -p1 < "../boot/$1.patch" && tests/agent-check.sh)
-if [[ $1 == extract ]]; then
+if [[ $1 == paths ]]; then
+    mkdir -p choices/{attributes,slices}
+    cp focused/bin/{agent-check,agent-capacity} choices/attributes/
+    (cd focused && patch -p1 < ../boot/partial.patch && tests/agent-check.sh)
+    cp focused/bin/{agent-check,agent-capacity} choices/slices/
+elif [[ $1 == extract ]]; then
     mkdir -p choices/{narrow,reset}
     cp focused/bin/{agent-check,agent-capacity} choices/narrow/
     (cd focused && patch -p1 < ../boot/receiver.patch && tests/agent-check.sh)

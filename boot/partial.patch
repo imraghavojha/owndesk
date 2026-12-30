@@ -1,0 +1,14 @@
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -93,10 +93,7 @@
+         export GIT_INDEX_FILE="$work/selection"
+         if [[ $mode == --files ]]; then
+             # Limit the index to the requested paths. The source may be read-only.
+-            export GIT_DIR="$work/review/.git" GIT_WORK_TREE="$root"
+-            # Git falls back to the index for attributes missing from the working tree.
+-            git reset -q "$base" -- ':(top,glob)**/.gitattributes'
+-            export GIT_LITERAL_PATHSPECS=1
++            export GIT_DIR="$work/review/.git" GIT_WORK_TREE="$root" GIT_LITERAL_PATHSPECS=1
+             git reset -q "$base" -- "${inputs[@]}"
+             git add -A -- "${inputs[@]}" >&2
+             record_changes "${inputs[@]}"
