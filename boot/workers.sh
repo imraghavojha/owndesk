@@ -2,7 +2,6 @@
 # Two real workers built from one project disk. Sourced by boot.sh on hosted Linux.
 set -euo pipefail
 [[ $RUNNER_ENVIRONMENT == github-hosted && $PWD == "$RUNNER_TEMP"/guests.* ]]
-sudo setfacl -m "u:$USER:rw" /dev/kvm
 install -m 755 "$repo/boot/worker.sh" "$repo/focused/tools/worker.sh"
 chmod 400 "$image"
 sha256sum "$image" > roots
@@ -23,6 +22,7 @@ worker() (
     stat -c '%a' . | grep -qx 700
     stat -c '%a' key | grep -qx 600
     sh -n start
+    sudo setfacl -m "u:$USER:rw" /dev/kvm
     ./start &
     pid=$!
     trap stop_guest EXIT

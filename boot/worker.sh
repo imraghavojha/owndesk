@@ -8,7 +8,13 @@ if [[ $# -lt 3 || $# -gt 4 || ! $3 =~ ^[1-9][0-9]{3,4}$ ]] || (( $3 < 1024 || $3
 fi
 profile=$(realpath -- "$(dirname -- "$0")/cloud-init.sh")
 base=$(realpath -e -- "$1")
-if [[ $# == 4 ]]; then project=$(realpath -e -- "$4"); fi
+if [[ $# == 4 ]]; then
+    project=$(realpath -e -- "$4")
+    if [[ -w $project ]]; then
+        echo "Use a stopped worker's read-only project disk. See docs/agents.md." >&2
+        exit 1
+    fi
+fi
 mkdir -- "$2"
 cd -- "$2"
 qemu-img create -q -f qcow2 -F qcow2 -b "$base" system.qcow2 16G
@@ -54,4 +60,5 @@ exec qemu-system-x86_64 -nodefaults -machine q35,accel=kvm -cpu host \\
     -netdev user,id=net,hostfwd=tcp:127.0.0.1:$3-:22
 SH
 chmod 700 start
-printf 'In %q run ./start, then connect there with ssh -F ssh.conf worker\n' "$PWD"
+printf 'In %q run ./start. From the same directory, wait for setup over SSH.\n' "$PWD"
+echo "ssh -F ssh.conf worker 'cloud-init status --wait && mountpoint -q /work && test -w /work'"
