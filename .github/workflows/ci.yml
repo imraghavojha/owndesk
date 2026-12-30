@@ -845,7 +845,7 @@ jobs:
       - uses: actions/checkout@v6
         if: inputs.suite != 'boot'
         with:
-          ref: ${{ inputs.suite == 'offline' && 'd1fcbf7c579bb614dfd228db5112761c225ececd' || inputs.suite == 'branches' && '22fb1be753fd6ad3b8be61f4e28f12a67597de83' || (inputs.suite == 'packed' || inputs.suite == 'factory') && '9461f18476f9538b5414b6dbee58c14ba0625626' || inputs.suite == 'workersvm' && '66c5699fff730806bc22a2414085fcff22b94582' || inputs.suite == 'project' && '92de663e9f08c1dd3dce69a00bc90792dfd9a326' || (inputs.suite == 'metazst' || inputs.suite == 'template' || inputs.suite == 'sparsevm') && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
+          ref: ${{ inputs.suite == 'offline' && 'e02e2a0a8e18900f9e32fd2ea890e30dc5a6695a' || inputs.suite == 'branches' && '22fb1be753fd6ad3b8be61f4e28f12a67597de83' || (inputs.suite == 'packed' || inputs.suite == 'factory') && '9461f18476f9538b5414b6dbee58c14ba0625626' || inputs.suite == 'workersvm' && '66c5699fff730806bc22a2414085fcff22b94582' || inputs.suite == 'project' && '92de663e9f08c1dd3dce69a00bc90792dfd9a326' || (inputs.suite == 'metazst' || inputs.suite == 'template' || inputs.suite == 'sparsevm') && '9107be0b9fd857adae611377dc990a1a02cd15f6' || (inputs.suite == 'metadata' || inputs.suite == 'packages' || inputs.suite == 'narrow') && '0d9b73307b820a9a020dc5ac7b1634e34e8ab1f2' || inputs.suite == 'confirm' && '0824f50581fa152002276fc5990881d02a27fc0f' || inputs.suite == 'waiting' && '6ea1e7e18d40a7f161b412e570e4f73c1c9144fd' || (inputs.suite == 'named' || inputs.suite == 'coverage' || inputs.suite == 'discovery' || inputs.suite == 'provision' || inputs.suite == 'limits') && '0735d3a172f72aaf316d39c9f473f10f7613d4aa' || (inputs.suite == 'ready' || inputs.suite == 'memory') && '90f95e7104754bb21227f4a27b7170d4eb8173b0' || '4b88d5013e33ddd22c6cd20a9a60ed62de327e29' }}
           path: focused
           persist-credentials: false
       - name: Generate the pinned profile
@@ -869,7 +869,7 @@ jobs:
             sed 's|/cloud-init.sh|/old.sh|' worker.sh > old-worker.sh
             chmod 755 old-worker.sh
             old=$(./old.sh | sha256sum | cut -c1-64)
-            test "$old" = 09fd4dcc737a7afe89f2d4fd17362b0d2953ce6d4780959d4882aa1de4f41584
+            test "$old" = 0f146484b569f8d8c63682b64c886dd236333d7a34dfec3a4d1a0b825803e10d
             cd ../..
             git -C focused apply ../boot/offline.patch
           fi
@@ -901,7 +901,7 @@ jobs:
           if [[ "${{ inputs.suite }}" == workersvm ]]; then expected=51d1fa3fc7a1210370b0a67d885b7583ec81f9f6b5b48bef9240c1e47134bcd4; fi
           if [[ "${{ inputs.suite }}" == packed || "${{ inputs.suite }}" == factory ]]; then expected=48074d344fcf6f151a0ba2256d6a75ffbca1faee2781317632e1c67b69ba3399; fi
           if [[ "${{ inputs.suite }}" == branches ]]; then expected=e20d16a6393d48dee4ff7dc3fba8b4c889b7c47bbdb7a19bcdae5f0ad7468f2e; fi
-          if [[ "${{ inputs.suite }}" == offline ]]; then expected=b334a087b39e008f6ae290672610229a8f517595344dae6fd1517b2535d15c78; fi
+          if [[ "${{ inputs.suite }}" == offline ]]; then expected=e7495ed4bd7172d5306d413cfacc4284d91f06fdaa14930ef8887899fa240b42; fi
           echo "$expected  boot/owndesk.yaml" | sha256sum -c -
           ! grep -q agent-work boot/owndesk.yaml
       - uses: actions/checkout@v6
