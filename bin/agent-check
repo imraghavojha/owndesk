@@ -12,7 +12,7 @@ usage() {
 if [[ ${1:-} == --help ]]; then usage; exit; fi
 if [[ ${1:-} == --patch || ${1:-} == --combine ]]; then
     runner=$(realpath -- "$0")
-    root=$(git rev-parse --show-toplevel)
+    repo=$(git rev-parse --show-toplevel)
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     patches=()
@@ -35,17 +35,20 @@ if [[ ${1:-} == --patch || ${1:-} == --combine ]]; then
     [[ $1 != --help ]] || { usage >&2; exit 2; }
 
     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
-    git clone -q --shared --no-checkout "$root" "$work/review" >&2
+    git clone -q --shared --no-checkout "$repo" "$work/review" >&2
     if (( ${#patches[@]} )); then
         # Build a candidate tree in the clone. The receiver can be dirty or read-only.
-        git -C "$work/review" read-tree "$base"
-        git -C "$work/review" apply --cached --3way -- "${patches[@]}" >"$work/apply" 2>&1 || {
+        repo=$work/review
+        git -C "$repo" read-tree "$base"
+        git -C "$repo" apply --cached --3way -- "${patches[@]}" >"$work/apply" 2>&1 || {
             cat "$work/apply" >&2
             exit 1
         }
-        tree=$(git -C "$work/review" write-tree)
+        tree=$(git -C "$repo" write-tree)
     fi
-    git -C "$work/review" diff --binary --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" -- > "$work/change"
+    # A shallow clone may not share the original repository's staged objects.
+    git -C "$repo" diff --binary --no-ext-diff --no-textconv --ignore-submodules=none --submodule=short \
+        --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" -- > "$work/change"
     [[ -s $work/change ]] || { echo "No changes from $base." >&2; exit 1; }
     # Keep the original bytes even if a build writes into its parent directory.
     exec 3< "$work/change"

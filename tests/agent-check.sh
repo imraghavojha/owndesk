@@ -44,7 +44,7 @@ cd project
 echo 'echo old' > build
 git add build
 git -c user.name=test -c user.email=test@localhost commit -qm base
-git clone -q . ../receiver
+git clone -q --depth 1 "file://$PWD" ../receiver
 base=$(git rev-parse HEAD)
 echo 'bash helper' > build
 git add build
@@ -63,6 +63,8 @@ tree=$(git write-tree)
 [[ $(cat helper) == 'exit 7' ]]
 git -C ../receiver apply --index ../change
 [[ $(git -C ../receiver write-tree) == "$tree" ]]
+(cd ../receiver && "$check" --patch HEAD 'bash build | grep -qx new') > ../shallow
+cmp ../change ../shallow
 echo "PASS checked patches include staged and committed files and exclude unstaged edits"
 
 # Gather separate edits without including the receiver's work in progress.
