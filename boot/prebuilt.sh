@@ -75,7 +75,23 @@ NET
 echo "$1"
 systemd-analyze time | head -1
 systemd-analyze blame | head -8 | grep -E ' [a-z0-9-]+[.](service|target|socket|mount)$' || true
-sudo cloud-init analyze blame | grep -E '^[0-9][0-9.]*s \(' | head -8 || true
+sudo cloud-init analyze blame | head -8 || true
+systemctl show --all '*.service' -p Id,ExecMainStartTimestampMonotonic,ExecMainExitTimestampMonotonic,Result,ActiveEnterTimestampMonotonic,InactiveExitTimestampMonotonic | python3 -c '
+import re,sys
+entries=[]
+for unit in sys.stdin.read().strip().split("\n\n"):
+    row=dict(line.split("=",1) for line in unit.splitlines() if "=" in line)
+    name=row.get("Id","")
+    if not re.fullmatch(r"[A-Za-z0-9_-]+[.]service",name):
+        continue
+    for field,started,stopped in [("exec","ExecMainStart","ExecMainExit"),("setup","InactiveExit","ActiveEnter")]:
+        a,b=(int(row.get(f+"TimestampMonotonic",0)) for f in (started,stopped))
+        if b-a>500000 and a>0:
+            entries.append((round((b-a)/1e6,3),name,field,row.get("Result"),round(a/1e6,3)))
+for entry in sorted(entries,reverse=True)[:12]:
+    print(*entry)
+'
+systemctl list-units --state=failed --plain --no-legend | awk '/^[a-zA-Z0-9_-]+[.]service / {print "failed",$1}'
 for service in cloud-final systemd-networkd-wait-online ssh; do
     printf '%s ' "$service"
     systemctl show -p ActiveEnterTimestampMonotonic --value "$service"
@@ -91,6 +107,7 @@ test ! -w /opt/codex/bin/codex
 if [[ $1 != ordinary ]]; then test -z "$(ip route show default)"; fi
 SH
     ready=$cloud
+    run 'systemctl show -p Result,ExecMainStatus,ExecMainStartTimestampMonotonic,ExecMainExitTimestampMonotonic pollinate.service || true' | tee -a "$repo/reports/host.txt"
     run 'cat /etc/machine-id /etc/ssh/ssh_host_ed25519_key.pub .ssh/authorized_keys' > ids
     test "$(wc -l < ids)" == 3
     grep -Fxq "$(cat key.pub)" ids
