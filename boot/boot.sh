@@ -66,6 +66,10 @@ if [[ ${EXPERIMENT:-} == workersvm || ${EXPERIMENT:-} == packed ]]; then
     source "$repo/boot/workers.sh"
     exit
 fi
+if [[ ${EXPERIMENT:-} == links ]]; then
+    source "$repo/boot/links.sh"
+    exit
+fi
 if [[ ${EXPERIMENT:-} == branches || ${EXPERIMENT:-} == handoff ]]; then
     source "$repo/boot/branches.sh"
     exit

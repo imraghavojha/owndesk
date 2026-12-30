@@ -1,0 +1,1 @@
+{"partitions": {"/": {"used": 5868511232, "device": 64512}, "/boot": {"used": 295362560, "device": 66306}, "/boot/efi": {"used": 6606848, "device": 66305}, "/home": {"used": 4946780160, "device": 64515}, "/var/lib/t3": {"used": 1239068672, "device": 64514}}, "used": 12356329472}

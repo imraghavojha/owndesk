@@ -1,0 +1,6 @@
+codex-cli 0.180.0
+Python 3.14.4
+git version 2.53.0
+6
+Linux 7.0.0-48-generic
+Model name:                              AMD EPYC 9V74 80-Core Processor
