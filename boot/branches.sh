@@ -48,7 +48,7 @@ for disk in ext4 xfs btrfs; do
     if [[ $disk == btrfs ]]; then flags+=,user_subvol_rm_allowed; fi
     sudo mount -o "$flags" "$dev" "/mnt/$disk"
     sudo chown "$(id -u):$(id -g)" "/mnt/$disk"
-    findmnt -T "/mnt/$disk" -on SOURCE,FSTYPE,OPTIONS
+    findmnt -T "/mnt/$disk" -no SOURCE,FSTYPE,OPTIONS
 done
 GUEST
 run 'PATH="$HOME/.local/bin:$PATH" python3 -Bu boot/branches.py' | tee "$reports/branches.jsonl"
