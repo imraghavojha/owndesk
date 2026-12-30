@@ -125,5 +125,6 @@ cmp ../scoped ../full
 echo "PASS scoped and full checks return the same patch"
 
 rm -r sub
-if "$check" --files sub -- true > ../failed 2>../error; then exit 1; fi
+if "$check" --files sub 'sub/new data' -- true > ../failed 2>../error; then exit 1; fi
 [[ ! -s ../failed ]]
+grep -Fq 'sub/new data' ../error
