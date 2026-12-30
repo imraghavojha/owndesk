@@ -3,9 +3,36 @@
 set -eu
 usage() {
     echo "Usage: agent-check [-j jobs] 'check one' 'check two' ..."
+    echo "       agent-check --patch BASE [-j jobs] 'check one' ... > change.patch"
+    echo "Test staged and committed changes from BASE in a clean clone. Print the patch only on success."
     echo "Uses Bash 5.1+ with -e and pipefail. Shows the last 4 KiB of failures and saves longer failures in a private temp directory."
 }
 if [[ ${1:-} == --help ]]; then usage; exit; fi
+if [[ ${1:-} == --patch ]]; then
+    [[ $# -ge 3 && $3 != --help ]] || { usage >&2; exit 2; }
+    runner=$(realpath -- "$0")
+    base=$(git rev-parse --verify --end-of-options "$2^{commit}")
+    tree=$(git write-tree)
+    shift 2
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    git diff --binary --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$base" "$tree" -- > "$work/change"
+    [[ -s $work/change ]] || { echo "No staged or committed changes from $base." >&2; exit 1; }
+    # Keep the original bytes even if a build writes into its parent directory.
+    exec 3< "$work/change"
+    (
+        unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+        git clone -q --shared --no-checkout "$(git rev-parse --show-toplevel)" "$work/review"
+        cd "$work/review"
+        git checkout -q --detach "$base"
+        git apply --index ../change
+        rm ../change
+        [[ $(git write-tree) == "$tree" ]] || { echo "Applied tree differs from the staged tree."; exit 1; }
+        "$runner" "$@" 3<&-
+    ) >&2
+    cat <&3
+    exit
+fi
 if [[ ${1:-} == -j ]]; then
     [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || { usage >&2; exit 2; }
     jobs=$2
