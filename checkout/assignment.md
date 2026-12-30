@@ -28,3 +28,16 @@ The [first paired run](https://github.com/imraghavojha/owndesk/actions/runs/5268
 The [final driver](assign.py) replays the five inputs in order in a private index. It independently applies the combined patch from HEAD and compares the complete trees. It checks the emitted diff line by line against Git's full-index output, including file modes. Every shortened ID must be a prefix of the corresponding full ID. All 32 executions gave the same tree and the same SHA-256 digest for the full-index patch. Raw digests were stable within each version and matched those of the earlier failed run. The source checkout retained its staged and unstaged edits.
 
 To repeat, dispatch `assignment` on the [pinned workflow](https://github.com/imraghavojha/owndesk/blob/d2c98291c9e41e3b9c940e2360aa7c533436cd10/.github/workflows/ci.yml). It uses [Git 2.56.1 on both architectures](../52685338507/24.04-arm/host.txt). The regression test also failed before the change and passed after it on Git 2.43.0 and 2.56.1 locally.
+
+## Keep the normal index
+
+A second experiment changed only the index on the temporary checkout that runs the final tests. The [first run](https://github.com/imraghavojha/owndesk/actions/runs/52686908489) finished [24 Arm64](../52686908489/24.04-arm/assignment.jsonl) and [six x86-64](../52686908489/24.04/assignment.jsonl) assignments. On x86-64 the seventh combined check, on the existing implementation, exceeded 75 seconds. The logs do not identify the cause.
+
+A [repeat with process diagnostics](https://github.com/imraghavojha/owndesk/actions/runs/52687456787) completed all 48 assignments. Each host ran both transfer methods six times per version. Every completed assignment in both runs produced the original tree and full-index digest.
+
+| Host | Normal index, total median | Sparse index, total median |
+| --- | ---: | ---: |
+| [x86-64](../52687456787/24.04/assignment.jsonl) | 845 ms | 855.5 ms |
+| [Arm64](../52687456787/24.04-arm/assignment.jsonl) | 1017 ms | 1036 ms |
+
+These measurements give no reason to change the default. To repeat this comparison, use `assignment` with the [diagnostic workflow](https://github.com/imraghavojha/owndesk/blob/1aa641833e2619f5b3f9518ea15481d1664f8f32/.github/workflows/ci.yml).
