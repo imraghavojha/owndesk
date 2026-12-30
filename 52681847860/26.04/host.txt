@@ -1,0 +1,74 @@
+download_build_s 82
+Linux 7.0.0-1020-azure x86_64
+virt-customize 1.52.0
+846831616	built/base.qcow2
+ordinary
+Startup finished in 1.410s (kernel) + 9.580s (userspace) = 10.991s 
+4.220s cloud-init-network.service
+2.031s apparmor.service
+1.400s systemd-networkd-wait-online.service
+1.148s cloud-init-local.service
+ 680ms snapd.service
+ 616ms cloud-init-main.service
+-- Boot Record 01 --
+     01.64900s (init-network/config-growpart)
+     00.27800s (init-network/config-ssh)
+     00.22100s (init-network/config-mounts)
+     00.12700s (modules-config/config-apt_configure)
+     00.11900s (init-local/search-NoCloud)
+     00.07200s (modules-final/config-keys_to_console)
+     00.04900s (init-network/config-users_groups)
+8.18 cloud-init-main.service exec success 2.911
+4.221 cloud-init-network.service setup success 4.682
+4.221 cloud-init-network.service exec success 4.681
+2.033 apparmor.service exec success 4.335
+2.032 apparmor.service setup success 4.336
+1.401 systemd-networkd-wait-online.service setup success 5.032
+1.149 cloud-init-local.service setup success 3.531
+1.149 cloud-init-local.service exec success 3.531
+0.68 snapd.service setup success 9.039
+0.617 cloud-init-main.service setup success 2.911
+0.589 cloud-config.service setup success 8.978
+0.588 cloud-config.service exec success 8.977
+cloud-final 10985401
+systemd-networkd-wait-online 6432645
+ssh 9226129
+Result=success
+ExecMainStartTimestampMonotonic=0
+ExecMainExitTimestampMonotonic=0
+ExecMainStatus=0
+first
+Startup finished in 1.397s (kernel) + 8.086s (userspace) = 9.484s 
+2.900s cloud-init-network.service
+2.506s apparmor.service
+1.443s cloud-init-local.service
+ 781ms netplan-configure.service
+ 647ms snapd.service
+ 609ms cloud-init-main.service
+-- Boot Record 01 --
+     01.72700s (init-network/config-growpart)
+     00.37500s (init-network/config-ssh)
+     00.22900s (init-network/config-mounts)
+     00.14600s (modules-config/config-apt_configure)
+     00.11600s (init-local/search-NoCloud)
+     00.06700s (modules-final/config-keys_to_console)
+     00.05400s (init-network/config-resizefs)
+6.607 cloud-init-main.service exec success 2.914
+2.903 cloud-init-network.service exec success 4.982
+2.9 cloud-init-network.service setup success 4.985
+2.509 apparmor.service exec success 3.921
+2.506 apparmor.service setup success 3.924
+1.444 cloud-init-local.service exec success 3.528
+1.443 cloud-init-local.service setup success 3.529
+0.781 netplan-configure.service setup success 3.944
+0.648 snapd.service setup success 8.06
+0.61 cloud-init-main.service setup success 2.914
+0.508 apport.service setup success 7.963
+0.508 apport.service exec success 7.962
+cloud-final 9472488
+systemd-networkd-wait-online 0
+ssh 8288428
+Result=success
+ExecMainStartTimestampMonotonic=0
+ExecMainExitTimestampMonotonic=0
+ExecMainStatus=0

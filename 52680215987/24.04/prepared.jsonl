@@ -1,0 +1,2 @@
+{"worker":"first","ready_ms":42682,"finish_ms":61385,"system_bytes":31334400,"calls":8}
+{"worker":"second","ready_ms":42506,"finish_ms":61277,"system_bytes":31203328,"calls":8}

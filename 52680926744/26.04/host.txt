@@ -1,0 +1,9 @@
+23216 owndesk-headless.yaml
+ 7959 owndesk-headless.yaml.gz
+31175 total
+672eadfabdd1078d3f44dcb64b4f984e1872b0aac72bafc14d040b24cb314b17  owndesk-headless.yaml
+9b0524b8c3c777bc29807f17677a7eafde88debd7069794b5f221bc22f33a5fd  owndesk-headless.yaml.gz
+Linux 7.0.0-1020-azure x86_64
+git version 2.53.0
+Python 3.14.4
+/usr/bin/cloud-init 26.2-0ubuntu1~26.04.3

@@ -1,0 +1,2 @@
+{"worker":"ordinary","first_login_ms":11694,"transfer_ms":2250,"ready_ms":13092,"finish_ms":24210,"system_bytes":27402240,"calls":8}
+{"worker":"first","first_login_ms":10667,"transfer_ms":2197,"ready_ms":11556,"finish_ms":32477,"system_bytes":27336704,"calls":8}

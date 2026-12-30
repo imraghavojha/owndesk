@@ -6,7 +6,7 @@ Reproduction data for [OwnDesk](https://github.com/imraghavojha/owndesk). The ex
 
 [A disposable kernel](boot/direct.md) added about a second to a single build. [Offline patch checks](checks/README.md#check-a-patch-on-an-offline-worker) avoided two DNS timeouts on workers without a Git identity.
 
-[The focused branch](https://github.com/imraghavojha/owndesk/tree/06cfbc6d043361b35fce549a558cebc87a587e1e) ships four shell tools, a KVM worker launcher and an optional [Linux build container](boot/portable.md). [Prepared workers](boot/templates.md#from-a-new-machine-to-a-checked-patch) kept the OS and project separate and reused a sandboxed client installation across 16 verified patches. [Reproduction advice](live/probe.md) changed none of the 64 paired outcomes across 32 public issues. [Named jobs](boot/README.md#named-jobs-on-the-three-tool-profile) check process exit, logs and cleanup across SSH sessions. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. [C++ and TypeScript repairs](live/README.md#live-c-and-typescript-repairs) exposed a slowdown across 48 attempts. These repairs compare earlier shell profiles and guidance.
+[The focused branch](https://github.com/imraghavojha/owndesk/tree/bd60fed6f71a961a0b894472435c6b55232da13e) ships four shell tools, a KVM worker launcher and an optional [Linux build container](boot/portable.md). [Prepared workers](boot/templates.md#from-a-new-machine-to-a-checked-patch) kept the OS and project separate and reused a sandboxed client installation across 16 verified patches. [Reproduction advice](live/probe.md) changed none of the 64 paired outcomes across 32 public issues. [Named jobs](boot/README.md#named-jobs-on-the-three-tool-profile) check process exit, logs and cleanup across SSH sessions. [CPU quota tests](capacity/README.md#choosing-the-worker-count) explain how it limits concurrency. [Harder repository repairs](live/README.md#harder-python-repairs) include failures and model time. [C++ and TypeScript repairs](live/README.md#live-c-and-typescript-repairs) exposed a slowdown across 48 attempts. These repairs compare earlier shell profiles and guidance.
 
 [Remote command reuse](boot/links.md) cut the median time to repair and return a patch by 39–46% in eight-call tasks. [Collecting four jobs together](boot/waiting.md#collect-several-jobs-at-once) took 32–33% less time than four parallel status calls. [Git candidates](boot/branches.md#faster-candidates-with-compatibility-costs) include faster variants rejected after additional correctness checks.
 
@@ -26,7 +26,7 @@ The [source map](boot/source.md) explains which settings are inherited from the 
 
 ## Starting a coding VM
 
-[Reusable workers](boot/templates.md) measure OS and project storage, fresh identities and verified edits on both Ubuntu releases.
+[Reusable workers](boot/templates.md) measure OS and project storage, fresh identities and verified edits on both Ubuntu releases. [A preinstalled Codex client](boot/templates.md#put-the-agent-client-in-the-base-image) returned verified patches on 12 fresh guests. [Compressed cloud user data](boot/templates.md#smaller-cloud-user-data) fits in 16 KiB.
 
 [The two-tool profile](boot/README.md#sandboxed-client-on-the-two-tool-profile) passed 2,688 sandboxed tool calls on fresh Ubuntu Minimal guests. Both shell profiles had similar elapsed time on each guest.
 

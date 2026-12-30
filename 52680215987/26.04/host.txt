@@ -1,0 +1,4 @@
+download_build_s 76
+Linux 7.0.0-1020-azure x86_64
+virt-customize 1.52.0
+846761984	built/base.qcow2

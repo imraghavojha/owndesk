@@ -1,0 +1,26 @@
+download_build_s 88
+Linux 7.0.0-1020-azure x86_64
+virt-customize 1.52.0
+682745856	built/base.qcow2
+ordinary
+Startup finished in 1.394s (kernel) + 7.799s (userspace) = 9.193s 
+1.565s cloud-init-local.service
+1.521s cloud-init.service
+1.450s systemd-networkd-wait-online.service
+1.394s apparmor.service
+ 885ms cloud-config.service
+ 770ms pollinate.service
+cloud-final 9189294
+systemd-networkd-wait-online 5032117
+ssh 7524723
+first
+Startup finished in 1.389s (kernel) + 37.560s (userspace) = 38.949s 
+ 1.579s cloud-init-local.service
+ 1.507s apparmor.service
+ 1.447s cloud-init.service
+  985ms cloud-config.service
+  434ms cloud-final.service
+  394ms apport.service
+cloud-final 38948592
+systemd-networkd-wait-online 0
+ssh 5515129

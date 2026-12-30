@@ -1,0 +1,68 @@
+download_build_s 84
+Linux 7.0.0-1020-azure x86_64
+virt-customize 1.52.0
+682643456	built/base.qcow2
+ordinary
+Startup finished in 1.315s (kernel) + 7.196s (userspace) = 8.511s 
+1.811s cloud-init.service
+1.320s systemd-networkd-wait-online.service
+1.154s cloud-init-local.service
+ 972ms apparmor.service
+ 663ms cloud-config.service
+ 576ms pollinate.service
+-- Boot Record 01 --
+     00.90300s (init-network/config-ssh)
+     00.34900s (init-network/config-growpart)
+     00.14400s (init-network/config-mounts)
+     00.11400s (modules-config/config-grub_dpkg)
+     00.08000s (init-local/search-NoCloud)
+     00.04500s (modules-final/config-keys_to_console)
+     00.03800s (init-network/config-resizefs)
+1.812 cloud-init.service setup success 4.299
+1.812 cloud-init.service exec success 4.299
+1.321 systemd-networkd-wait-online.service setup success 2.975
+1.155 cloud-init-local.service setup success 1.768
+1.155 cloud-init-local.service exec success 1.768
+0.972 apparmor.service setup success 2.035
+0.972 apparmor.service exec success 2.035
+0.664 cloud-config.service setup success 6.175
+0.664 cloud-config.service exec success 6.175
+0.576 pollinate.service exec success 6.217
+cloud-final 8506216
+systemd-networkd-wait-online 4295793
+ssh 6825396
+Result=success
+ExecMainStartTimestampMonotonic=6217382
+ExecMainExitTimestampMonotonic=6793662
+ExecMainStatus=0
+first
+Startup finished in 1.288s (kernel) + 7.394s (userspace) = 8.683s 
+4.431s cloud-init.service
+1.122s cloud-init-local.service
+1.005s apparmor.service
+ 648ms cloud-config.service
+ 373ms systemd-resolved.service
+ 365ms snapd.service
+-- Boot Record 01 --
+     02.65900s (init-network/config-resizefs)
+     00.92200s (init-network/config-growpart)
+     00.26700s (init-network/config-mounts)
+     00.17100s (init-network/config-ssh)
+     00.14800s (modules-config/config-grub_dpkg)
+     00.08000s (init-local/search-NoCloud)
+     00.04300s (modules-final/config-keys_to_console)
+4.432 cloud-init.service setup success 2.89
+4.432 cloud-init.service exec success 2.89
+1.122 cloud-init-local.service setup success 1.708
+1.122 cloud-init-local.service exec success 1.708
+1.005 apparmor.service setup success 1.977
+1.005 apparmor.service exec success 1.977
+0.648 cloud-config.service setup success 7.375
+0.648 cloud-config.service exec success 7.375
+cloud-final 8678896
+systemd-networkd-wait-online 0
+ssh 7709073
+Result=success
+ExecMainStartTimestampMonotonic=7422139
+ExecMainExitTimestampMonotonic=7610438
+ExecMainStatus=0

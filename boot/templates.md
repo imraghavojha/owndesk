@@ -63,3 +63,35 @@ The ready timer includes disk creation. Add `setup_ms` and `tests_ms` to `ready_
 Each release also ran a seed, two fresh installs and two prepared workers with QEMU external networking disabled. The four disconnected workers completed the coding task without mirror downloads. The [24.04](../52653554742/24.04/minimal/packages.txt) and [26.04](../52653554742/26.04/minimal/packages.txt) package inventory digests matched across all 13 guests within each release. Prepared images need regular rebuilds to pick up updates.
 
 Run the [pinned workflow](https://github.com/imraghavojha/owndesk/blob/03033e0609109b37b2f5c2952e00afd881ac205d/.github/workflows/ci.yml) with `offline`. The [driver](https://github.com/imraghavojha/owndesk/blob/03033e0609109b37b2f5c2952e00afd881ac205d/boot/workers.sh) checks first-boot logs, package consistency, separate identities and unchanged backing images.
+
+## Put the agent client in the base image
+
+The [optional recipe](https://github.com/imraghavojha/owndesk/blob/d24829d0132a6657ae9cbc26738df4f169e7acd5/tools/codex.sh) installs a checksum-pinned [Codex CLI 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0) and a link to the shell guide for new users. Login credentials stay out of the base. Run `tools/ubuntu.sh --prepare 26.04 ../prepared tools/codex.sh` on a build host with the [image tools](https://github.com/imraghavojha/owndesk/blob/d24829d0132a6657ae9cbc26738df4f169e7acd5/docs/agents.md#prepare-a-base-for-repeated-vm-launches).
+
+The [first trial](https://github.com/imraghavojha/owndesk/actions/runs/52680215987) prepared two images and ran two fresh workers per release with external networking disabled. The [driver](https://github.com/imraghavojha/owndesk/blob/60557f02c93c0f23393d22e5ba483e638fe2655e/boot/prebuilt.sh) applied the [recipe patch](https://github.com/imraghavojha/owndesk/blob/60557f02c93c0f23393d22e5ba483e638fe2655e/boot/client.patch) before building. The two scripts match the files shipped in [d24829d](https://github.com/imraghavojha/owndesk/commit/d24829d0132a6657ae9cbc26738df4f169e7acd5).
+
+| Ubuntu | Download, build and check base | Allocated base | Client checked, s | Through verified patch and sync, s |
+| --- | ---: | ---: | ---: | ---: |
+| [24.04](../52680215987/24.04/prepared.jsonl) | [78 s](../52680215987/24.04/host.txt) | 683 MB | 42.68, 42.51 | 61.39, 61.28 |
+| [26.04](../52680215987/26.04/prepared.jsonl) | [76 s](../52680215987/26.04/host.txt) | 847 MB | 11.70, 11.60 | 32.31, 30.61 |
+
+Worker timers start before disk creation. Each guest received a fresh [zlib checkout](https://github.com/madler/zlib/tree/51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf), configured and built it, ran eight scripted calls through the sandboxed CLI and tested the edit in a clean checkout with `make test test64`. The driver required three successful test markers, matched the patch to the edited source and checked for credential files. After the timer it retrieved the patch and checked it against the original on the host. Machine, host key and login identities differed. The base retained its digest. This measures provisioning and execution with fixed calls. A live model would need access to a provider.
+
+### First login and cloud initialization
+
+Two follow-ups used the released recipe and logged the first successful SSH command and the end of `cloud-init status --wait` separately. Each pair started with ordinary networking, then ran a new guest with QEMU external traffic blocked, a static address and no default route. Both columns give seconds from worker creation. The follow-up `ready_ms` ends before the client checks. The `transfer_ms` field includes collecting diagnostics and inspecting identity as well as the source transfer.
+
+| Ubuntu | Network | First SSH | Cloud initialization complete |
+| --- | --- | ---: | ---: |
+| 24.04 | Ordinary | [9.47](../52681206968/24.04/prepared.jsonl), [8.54](../52681847860/24.04/prepared.jsonl) | 11.10, 10.31 |
+| 24.04 | Disconnected | 7.70, 9.53 | 41.13, 10.53 |
+| 26.04 | Ordinary | [13.49](../52681206968/26.04/prepared.jsonl), [11.69](../52681847860/26.04/prepared.jsonl) | 15.44, 13.09 |
+| 26.04 | Disconnected | 11.72, 10.67 | 12.14, 11.56 |
+
+All eight additional workers returned valid patches. The 24.04 delay [occurred after SSH was available](../52681206968/24.04/host.txt) and [did not recur with more detailed timing](../52681847860/24.04/host.txt). The responsible service is unknown. Retain the initialization check. To reproduce, run `prebuilt` with the [first](https://github.com/imraghavojha/owndesk/blob/9d94327f5075ded560f69c2ec2dc82f83e91fa1b/boot/prebuilt.sh) or [instrumented](https://github.com/imraghavojha/owndesk/blob/f695f893e0117176208b2d6b00dc4898cb1b89b0/boot/prebuilt.sh) driver.
+
+## Smaller cloud user data
+
+[Cloud-init accepts gzip](https://docs.cloud-init.io/en/latest/explanation/format/gzip.html) and [EC2 limits raw user data to 16 KiB](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/user-data.html). The [workflow](https://github.com/imraghavojha/owndesk/blob/bd60fed6f71a961a0b894472435c6b55232da13e/.github/workflows/ci.yml) includes both forms. The compressed payload took [7,959 bytes](../52680926744/24.04/host.txt), down from 23,216. This packages the four shell tools and guide. It excludes the optional client.
+
+The [boot test](https://github.com/imraghavojha/owndesk/blob/d7a9ac8b17503a66f8ceffb3ecbba6bffabde66f/boot/compressed.sh) supplied the gzip file through QEMU NoCloud and compared the installed bytes with their sources. [Ubuntu 24.04](../52680926744/24.04/compressed.jsonl) and [26.04](../52680926744/26.04/compressed.jsonl) both rejected a test-only regression patch and returned a [complete T3 OS fix](https://github.com/pingdotgg/t3os/commit/ef47bd50154a4e56a5189a71fbbe90059a343e8f) byte for byte over SSH. The compressed digest matched the [downloaded release candidate](https://github.com/imraghavojha/owndesk/actions/runs/52681477899). EC2 itself was outside this test.
