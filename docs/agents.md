@@ -42,6 +42,25 @@ Diagnostics go to stderr. An empty change or failed check exits nonzero without 
 
 Remove the work directory only after saving the work. Deleting it discards the task's commits, edits and untracked files.
 
+### Check several agents together
+
+Give the agents the same starting commit. Have each run its focused tests and stage its files. From the unchanged starting clone, export their changes. Include the base revision so commits in a worker count too.
+
+```sh
+base=$(git rev-parse HEAD)
+owndesk --copy ../api git diff --cached --binary "$base" > ../api.patch
+owndesk --copy ../client git diff --cached --binary "$base" > ../client.patch
+```
+
+Review the inputs, then run the expensive suite once on the combination. In the receiving checkout, use the same starting commit as `HEAD`.
+
+```sh
+agent-check --combine ../api.patch ../client.patch -- \
+  'git diff --cached --check' 'python -m pytest -q' > ../combined.patch
+```
+
+OwnDesk uses `git apply --3way` in a private clone, in the supplied order. Review overlapping edits and deletions because Git can resolve them differently from a branch merge. A conflict or failed check stops the handoff and leaves the output empty. Resolve conflicts in the workers and try again. Local staged and unstaged edits in the receiving checkout are excluded. Review the result before applying it to a clean checkout with `git apply --index ../combined.patch`.
+
 ## Parallel worktrees
 
 Keep worktrees and package caches on the same filesystem so package managers can link files. Give each agent its own writable checkout. Leave Git's worker count unset unless you measure a benefit for your workload. In [756 verified checkouts](https://github.com/imraghavojha/owndesk/tree/efb49f2bb55ce65401e315f23ca45f15d58d45fe/checkout), automatic workers helped a single checkout and slowed four simultaneous checkouts on both four-CPU hosts.
