@@ -25,7 +25,7 @@ owndesk --copy ../fix git status --short
 owndesk --copy ../fix git diff --cached --binary "$(git rev-parse HEAD)"
 ```
 
-Stage the files you want to include. The diff shows staged and committed work together. Review it before applying it elsewhere. The checkout is also available directly at `../fix/repo`.
+Stage the files you want to include. The diff shows staged and committed work together. To [verify the patch](docs/agents.md#hand-off-a-change) without unstaged or untracked files, use `agent-check --patch`. The checkout is also available directly at `../fix/repo`.
 
 Copies use filesystem reflinks where available. Otherwise budget space for the entire clone per worker. For builds that need the original path, use a [writable view](docs/agents.md#work-from-a-prepared-clone). Use either workflow only for trusted code. Keep the source unchanged and the client's sandbox enabled. Use [Git worktrees](docs/agents.md#parallel-worktrees) if the source is in active use.
 
