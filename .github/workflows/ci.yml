@@ -65,9 +65,17 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update -qq
-          sudo apt-get install -y bubblewrap
+          sudo apt-get install -y --no-install-recommends bubblewrap qemu-utils genisoimage
           tests/owndesk.sh
           tests/owndesk.sh --copy
+          qemu-img create -q -f qcow2 ubuntu.img 2G
+          tools/worker.sh ubuntu.img seed 2222
+          chmod 400 seed/project.qcow2
+          tools/worker.sh ubuntu.img worker 2223 seed/project.qcow2
+          bash -n worker/start
+          qemu-img compare seed/project.qcow2 worker/project.qcow2
+          test -s worker/seed.iso
+          if cmp -s seed/key.pub worker/key.pub; then exit 1; fi
   installed:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     strategy:

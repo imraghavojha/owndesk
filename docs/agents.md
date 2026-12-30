@@ -131,6 +131,52 @@ Only status 0 confirms success. A running job returns 124 when the wait ends. A 
 
 The logs command prints the last 4 KiB. Start prints the full log path. When finished, run `owndesk-job clean project-test` to remove the job and its log. Cleaning a running job stops it. To turn off lingering later, use `sudo loginctl disable-linger "$USER"`.
 
+## Give each agent a Linux VM
+
+Use this when a sandboxed client needs a project at a fixed path or its own OS. Projects live on a separate disk at `/work`. A new VM can start with the same Python virtualenv, compiled files and Git checkout. Its system disk, user home and SSH keys are fresh.
+
+Use an x86-64 Linux host with KVM access, QEMU, `qemu-img`, `genisoimage`, OpenSSH and `mkfs.ext4`. On Ubuntu the packages include `qemu-system-x86 qemu-utils genisoimage openssh-client e2fsprogs`. Run the launcher as your normal user. Choose a verified, never-booted [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) 24.04 or 26.04 amd64 qcow2 image or a [prepared base](#prepare-a-base-for-repeated-vm-launches). Keep it read-only at a fixed path. The guest needs access to Ubuntu mirrors.
+
+From the OwnDesk checkout, create a new directory with a free loopback port and start the machine in the foreground.
+
+```bash
+ubuntu=/absolute/path/to/ubuntu-minimal.img
+tools/worker.sh "$ubuntu" ../seed 2222
+../seed/start
+```
+
+From another terminal in the OwnDesk checkout, enter the worker directory. QEMU writes the serial console to `boot.log`. Once SSH is listening, wait for installation and verify the project mount before logging in.
+
+```sh
+cd ../seed
+tail -n 20 boot.log
+ssh -F ssh.conf worker 'cloud-init status --wait && mountpoint -q /work && test -w /work' &&
+  ssh -F ssh.conf worker
+```
+
+Inside the VM, set up a trusted project under `/work`. Keep credentials, personal configuration and login sessions out of that disk. Everything on it, including ignored files and Git remotes, will be visible to each worker.
+
+```sh
+cd /work
+git clone https://github.com/pallets/flask.git
+cd flask
+python -m venv .venv
+.venv/bin/pip install -e . pytest
+```
+
+Stop the seed VM cleanly after setup. With QEMU stopped, make the project disk read-only. From the OwnDesk checkout on the host, use a different directory and port for each worker.
+
+```bash
+chmod 400 ../seed/project.qcow2
+tools/worker.sh "$ubuntu" ../fix 2223 ../seed/project.qcow2
+tools/worker.sh "$ubuntu" ../review 2224 ../seed/project.qcow2
+../fix/start
+```
+
+Run `../review/start` separately. Connect from each worker's directory as above. The project is still at `/work/flask`. Install and authenticate the client in each worker's home. Use the same Ubuntu release and system dependencies as the seed. New workers inherit only the project disk.
+
+Restart the same worker with its `start` script to keep its edits. Each defaults to two virtual CPUs, 3 GiB RAM and two sparse 16 GiB disks. Set `CPUS` and `MEMORY` on `start` to change the first two. Keep the generated directories private. Never modify, move or delete either backing image while any worker depends on it. Keep the seed stopped.
+
 ## Prepare a base for repeated VM launches
 
 On a Linux builder with QEMU and libguestfs, you can install the common packages once. Each new VM gets a private writable overlay and runs the normal cloud-init profile. This trades a larger base and a one-time build for smaller worker disks and a shorter first boot.
