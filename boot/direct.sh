@@ -7,7 +7,7 @@ mkdir reports
 d=$(mktemp -d)
 trap 'rm -rf -- "$d"' EXIT
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils fakeroot busybox-static acl
+sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils fakeroot busybox-static
 git -C focused archive HEAD tools/Containerfile LICENSE bin | docker build -t owndesk -f tools/Containerfile -
 mkdir -p "$d/app"
 git -C source archive --prefix=zlib/ HEAD | tar xf - -C "$d/app"
@@ -51,24 +51,15 @@ chmod 400 root.raw
     sha256sum linux
     du -B1 linux root.raw
 } | tee "$repo/reports/host.txt"
-# These ephemeral runners reset /dev/kvm access after the last VM exits.
-# Keep runner setup out of the guest launcher.
-QEMU=$(command -v qemu-system-x86_64)
-export QEMU
-mkdir ci
-cat > ci/qemu-system-x86_64 <<'WRAPPER'
-#!/usr/bin/env bash
-set -eu
-sudo setfacl -m "u:$USER:rw" /dev/kvm
-exec "$QEMU" "$@"
-WRAPPER
-chmod +x ci/qemu-system-x86_64
-export PATH="$PWD/ci:$PATH"
-run() { timeout 60 bash "$repo/boot/runvm.sh" root.raw linux "$1"; }
+# Run as the hosted account with the normal KVM group, including parallel boots.
+ls -l /dev/kvm
+getent group kvm
+sudo -n -u "$USER" -g kvm -- id
+run() { timeout 60 sudo -n -u "$USER" -g kvm -- bash "$repo/boot/runvm.sh" root.raw linux "$1"; }
 # shellcheck disable=SC2016
 run 'id; uname -sr; test "$(id -u)" = 1000; test -w /work; test ! -w /etc; test ! -e /sys/class/net/eth0; agent-capacity; python -m venv /work/env; env/bin/python -c "import sqlite3"; git --version' </dev/null | tee -a "$repo/reports/host.txt"
 head -c 131073 /dev/urandom > sample
 rc=0
 run 'test ! -e env; cat; echo check >&2; exit 37' <sample >copy 2>err || rc=$?
 if [[ $rc != 37 ]] || ! cmp sample copy || ! grep -qx check err; then tail -12 err; exit 1; fi
-python3 -Bu "$repo/boot/direct.py" | tee "$repo/reports/direct.jsonl"
+sudo -n -u "$USER" -g kvm -- python3 -Bu "$repo/boot/direct.py" | tee "$repo/reports/direct.jsonl"
