@@ -1,0 +1,79 @@
+diff --git a/bin/owndesk b/bin/owndesk
+index cfc912b..170ee36 100755
+--- a/bin/owndesk
++++ b/bin/owndesk
+@@ -1,23 +1,25 @@
+ #!/usr/bin/env bash
+-# Create a scoped worktree or run a command with a prepared checkout.
++# Give an agent its own files from a Git project or a prepared checkout.
+ set -euo pipefail
+ 
+ mode=view
+ case ${1:-} in
+-    --copy|--worktree) mode=$1; shift ;;
++    --copy|--worktree|--snapshot) mode=$1; shift ;;
+ esac
+ if [[ ${1:-} == --help || $# -lt 2 ]]; then
+     echo "Usage: owndesk [--copy] WORK_DIRECTORY COMMAND [ARG ...]"
+     echo "       owndesk --worktree NEW_DIRECTORY DIR ..."
++    echo "       owndesk --snapshot NEW_DIRECTORY PATH ..."
+     echo "Run from a Git root. Choose a new directory outside it for each agent."
+     echo "Use --worktree to check out selected directories at HEAD. Resume with cd."
++    echo "Use --snapshot for a new repo with the current contents of selected tracked files."
+     echo "Views and copies require an unchanged standalone clone. Reuse a directory to resume."
+     echo "Use --copy for relocatable projects when the client needs its own sandbox."
+     [[ ${1:-} == --help ]] && exit 0
+     exit 2
+ fi
+-if [[ ! -e .git || -L .git ]] || [[ $mode != --worktree && ! -d .git ]]; then
+-    echo "Run from the root of a Git clone. Only --worktree supports linked checkouts." >&2
++if [[ ! -e .git || -L .git ]] || [[ ! -d .git && $mode != --worktree && $mode != --snapshot ]]; then
++    echo "Run from the root of a Git clone. Use --worktree or --snapshot from linked checkouts." >&2
+     exit 1
+ fi
+ if [[ $mode == view && $(bwrap --help) != *--overlay-src* ]]; then
+@@ -35,6 +37,18 @@ fi
+ 
+ # A parent Git command can point child processes back at its own index.
+ unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
++if [[ $mode == --snapshot ]]; then
++    # Create a private baseline from just the named, tracked files as they are on disk.
++    mkdir -m 700 -- "$state"
++    trap 'rm -rf -- "$state"' EXIT
++    git init -qb main "$state"
++    git --literal-pathspecs ls-files --error-unmatch -z -- "$@" |
++        git --git-dir="$state/.git" --work-tree="$root" update-index --add -z --stdin
++    git -C "$state" -c user.name=OwnDesk -c user.email=worker@localhost commit --no-gpg-sign -qm "Working copy"
++    git -C "$state" checkout-index -a
++    trap - EXIT
++    exit
++fi
+ if [[ $mode == --worktree ]]; then
+     # Git registers the worktree and enables worktree config in the shared repo.
+     # Serialize just that setup. File checkout can run in parallel.
+diff --git a/tests/owndesk.sh b/tests/owndesk.sh
+index c203078..cd5fbe4 100755
+--- a/tests/owndesk.sh
++++ b/tests/owndesk.sh
+@@ -29,6 +29,21 @@ echo prepared > cache/deps
+ if [[ ${1:-} == --copy ]]; then
+     # A fresh repo has no shared worktree settings yet.
+     desk_bin=${desk[0]}
++    # The snapshot starts at the owner's current files, even for unstaged edits.
++    echo private > src/local
++    "$desk_bin" --snapshot "../task files" generated src
++    (
++        cd "../task files"
++        [[ $(git ls-files) == $'generated\nsrc/item' && -z $(git status --porcelain) ]]
++        [[ $(cat generated) == built && ! -e src/local && ! -e colour && -z $(git remote) ]]
++        echo fix >> generated
++        "${desk_bin%/*}/agent-check" --files generated -- 'grep -qx fix generated' > ../task.patch
++    )
++    git apply --check ../task.patch
++    [[ $(cat generated) == built && $(git rev-parse HEAD) == "$original" ]]
++    git diff --quiet --cached
++    if "$desk_bin" --snapshot ../task2 src missing; then exit 1; fi
++    [[ ! -e ../task2 ]]
+     "$desk_bin" --worktree "../one job" src tests &
+     first=$!
+     "$desk_bin" --worktree ../two docs

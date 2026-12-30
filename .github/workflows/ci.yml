@@ -1742,12 +1742,13 @@ jobs:
           { uname -srm; git --version; node --version; python3 --version; git -C project ls-files | wc -l; } > reports/host.txt
           export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
           if [[ "${{ inputs.suite }}" == owner ]]; then
-            git -C focused apply ../checkout/from.patch
+            git -C focused apply ../checkout/snapshot.patch
             (cd focused && tests/owndesk.sh --copy)
             for source in sparse full; do
-              python3 -B checkout/owner.py project 3 4 "$source" plain switch from | tee -a reports/owner.jsonl
+              if [[ "$source" == sparse ]]; then existing=plain; else existing=switch; fi
+              python3 -B checkout/owner.py project 6 4 "$source" "$existing" snapshot copy | tee -a reports/owner.jsonl
             done
-            jq -se 'length == 18 and (map(.digest) | unique == ["c3e6c3af7baca95b1eb39f6174354202719385ab3d119453730fcf739492c72d"])' reports/owner.jsonl
+            jq -se 'length == 36 and (map(.files) | unique == [53]) and (map(.digest) | unique == ["c3e6c3af7baca95b1eb39f6174354202719385ab3d119453730fcf739492c72d"])' reports/owner.jsonl
             exit
           fi
           cp -a focused changed
