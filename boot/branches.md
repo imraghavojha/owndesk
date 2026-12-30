@@ -38,3 +38,22 @@ Each cell uses four batches. For Btrfs snapshots, cleanup includes an explicit w
 ## Reproduce
 
 Use the [pinned verification workflow](https://github.com/imraghavojha/owndesk/blob/914a179172531a673b5f6556eadd3cfeddb6ed17/.github/workflows/ci.yml) on disposable runners with `handoff`, or the [earlier version](https://github.com/imraghavojha/owndesk/blob/2bb52b33ecfc43c91701d7cbc152358ea7164cff/.github/workflows/ci.yml) with `branches`. Group rows by `n` and `mode` and take medians of `total_s`, `cleanup_s` and `disk`. The two sparse paths in the first table are `limited` and `targeted`.
+
+## Faster candidates with compatibility costs
+
+[Another 240 repairs](https://github.com/imraghavojha/owndesk/actions/runs/52662503199) used six configurations on [Ubuntu 24.04](../52662503199/24.04/minimal/branches.jsonl) and [26.04](../52662503199/26.04/minimal/branches.jsonl). Each row gives the median of four trials in seconds through patch generation and an independent comparison with Git. The driver also reapplied every patch into a fresh index after timing. All configurations returned the same Git trees for a given assignment.
+
+| Configuration | 24.04 single | 24.04 four | 26.04 single | 26.04 four |
+| --- | ---: | ---: | ---: | ---: |
+| Plain Git, two known tracked files | 0.849 | 1.377 | 0.762 | 1.179 |
+| [OwnDesk](https://github.com/imraghavojha/owndesk/tree/2cfcac53b29bf66a6645532806e56cb98d6ef819) | 1.072 | 1.846 | 0.960 | 1.523 |
+| Include agent project settings | 1.101 | 1.852 | 0.961 | 1.541 |
+| Also use a sparse Git index | 0.881 | 1.500 | 0.828 | 1.305 |
+| Change only verification | 1.026 | 1.753 | 0.900 | 1.422 |
+| Sparse index with settings and new verification | 0.860 | 1.417 | 0.757 | 1.202 |
+
+The sparse index cut retained space per worker from about 7.5 MB to 2.3 MB. Checking out `.agents` and `.codex` avoided index expansion during the repair's status checks. A separate local check with Git 2.43.0 and 2.56.1 under the Codex workspace-write sandbox found that `git ls-files` and `git ls-files --stage` still emitted read-only filesystem errors. The same issue appeared with Django, Vue, Flask and fmt checkouts. The shipped worktree keeps a full index.
+
+The [verification experiment](stages.patch) applied a patch to an index, then materialized the result. On a separate regression case a changed test outside the chosen scope stayed absent. A check using test discovery could therefore pass while the original verification failed. A checkout with changed line-ending attributes could also differ from the actual receiver. OwnDesk keeps the check that applies the patch to an existing checkout.
+
+For reproduction use the [pinned workflow](https://github.com/imraghavojha/owndesk/blob/d1138b38f2e4c0df73cdf3a473291856a3041929/.github/workflows/ci.yml) with `stages`. The [harness](stages.sh) uses six vCPUs per VM, 10 GiB of RAM, Codex CLI 0.180.0 and the same 41,725-path T3 Code checkout for every trial. Plain Git uses a diff of existing tracked files. The general helper also handles new files and selected changes from an unstaged, sandboxed working copy.

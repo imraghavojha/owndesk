@@ -66,6 +66,10 @@ if [[ ${EXPERIMENT:-} == workersvm || ${EXPERIMENT:-} == packed ]]; then
     source "$repo/boot/workers.sh"
     exit
 fi
+if [[ ${EXPERIMENT:-} == linger ]]; then
+    source "$repo/boot/linger.sh"
+    exit
+fi
 if [[ ${EXPERIMENT:-} == team ]]; then
     source "$repo/boot/team.sh"
     exit

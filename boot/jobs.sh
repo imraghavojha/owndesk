@@ -2,7 +2,7 @@
 # Start and check are separate SSH logins to a fresh instance.
 set -euo pipefail
 [[ $1 == start || $1 == check ]]
-[[ $2 == stock || $2 == linger ]]
+[[ $2 == stock || $2 == linger || $2 == configured ]]
 ok="$2-build"
 bad="$2-fail"
 

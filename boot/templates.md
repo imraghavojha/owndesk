@@ -46,3 +46,20 @@ The storage total counts the allocated system and project disks for all four wor
 After acquiring Ubuntu, preparing the OS and one project cost [63 seconds](../52645752948/24.04/minimal/template.jsonl) on 24.04 and [96 seconds](../52645752948/26.04/minimal/template.jsonl) on 26.04. At these measured rates the time investment would pay back during the third pair of workers. A [follow-up with the download included](https://github.com/imraghavojha/owndesk/actions/runs/52646643108) built and checked the OS alone in [64.7](../52646643108/24.04/minimal/template.jsonl) and [72.2](../52646643108/26.04/minimal/template.jsonl) seconds. Both runs required KVM for the image preparation appliance as well as for the workers.
 
 The [driver](https://github.com/imraghavojha/owndesk/blob/05227d0a1d3403565e1b2c1a6b4cf90ab6c60d2f/boot/workers.sh) checked the Python environment, upstream T3 OS tests and zlib build. The [client](worker_client.py) drove eight fixed tool calls per worker through Codex CLI 0.180.0 with its normal workspace-write sandbox and a local response server. Each worker changed a different diagnostic, tested the recompiled library and exported a binary Git patch. All 16 patches applied to the original checkout. Machine IDs, host keys and login keys differed. The read-only bases retained their digests. This compares two ways to run OwnDesk. A model did not choose the calls.
+
+## Skip package installation on a prepared worker
+
+A prepared OS already contains the command-line tools. [The first-boot change](https://github.com/imraghavojha/owndesk/commit/3b0b1e938f6d5a9b0d2bd03894646a9a10ba6381) checks package status locally and contacts the Ubuntu mirrors only if a required package is missing. A [26-guest experiment](https://github.com/imraghavojha/owndesk/actions/runs/52653554742) compared the two startup paths with the same package and project disks. Each release started two pairs per path, in opposite orders. Times and sizes are medians per worker.
+
+| Ubuntu | Package handling | Ready, s | Through successful tests, s | System overlay, MB |
+| --- | --- | ---: | ---: | ---: |
+| [24.04](../52653554742/24.04/minimal/workers.jsonl) | Refresh | 16.27 | 22.75 | 157.3 |
+| 24.04 | Already installed | 12.97 | 19.23 | 31.6 |
+| [26.04](../52653554742/26.04/minimal/workers.jsonl) | Refresh | 14.05 | 21.23 | 149.3 |
+| 26.04 | Already installed | 12.55 | 18.79 | 28.1 |
+
+The ready timer includes disk creation. Add `setup_ms` and `tests_ms` to `ready_ms` for the second time column. It ends when the worker finishes checking its edit. Patch transfer back to the host and the final application check come later. The 24 non-seed workers passed both checks. The two releases added about 2.8 and 3.0 MB per prepared worker respectively.
+
+Each release also ran a seed, two fresh installs and two prepared workers with QEMU external networking disabled. The four disconnected workers completed the coding task without mirror downloads. The [24.04](../52653554742/24.04/minimal/packages.txt) and [26.04](../52653554742/26.04/minimal/packages.txt) package inventory digests matched across all 13 guests within each release. Prepared images need regular rebuilds to pick up updates.
+
+Run the [pinned workflow](https://github.com/imraghavojha/owndesk/blob/03033e0609109b37b2f5c2952e00afd881ac205d/.github/workflows/ci.yml) with `offline`. The [driver](https://github.com/imraghavojha/owndesk/blob/03033e0609109b37b2f5c2952e00afd881ac205d/boot/workers.sh) checks first-boot logs, package consistency, separate identities and unchanged backing images.

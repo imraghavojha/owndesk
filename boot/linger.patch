@@ -1,0 +1,22 @@
+--- a/tools/cloud-init.sh
++++ b/tools/cloud-init.sh
+@@ -41,6 +41,8 @@
+     sysctl -p /etc/sysctl.d/90-owndesk.conf
+ YAML
+ install_packages | sed 's/^/    /'
++# The private KVM worker accepts jobs that outlive its SSH session.
++if [[ ${1:-} == --worker ]]; then echo '    loginctl enable-linger ubuntu'; fi
+ cat <<'YAML'
+     if [ ! -e "$profile" ] && [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+         install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
+--- a/tools/worker.sh
++++ b/tools/worker.sh
+@@ -29,7 +29,7 @@
+ fi
+ ssh-keygen -q -t ed25519 -N '' -C worker -f key
+ printf 'instance-id: %s\n' "$(cat /proc/sys/kernel/random/uuid)" > meta-data
+-"$profile" > user-data
++"$profile" --worker > user-data
+ cat >> user-data <<EOF
+ mounts:
+   - ["LABEL=owndesk", /work, ext4, "defaults,nodev,nosuid", "0", "2"]
