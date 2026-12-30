@@ -139,9 +139,11 @@ pair() {
 }
 if [[ $EXPERIMENT == packed ]]; then
     pair warm1 warm2
-    pair cold1 cold2
-    pair cold3 cold4
-    pair warm3 warm4
+    if [[ ${prepared_only:-false} != true ]]; then
+        pair cold1 cold2
+        pair cold3 cold4
+        pair warm3 warm4
+    fi
 else
     pair first second
 fi

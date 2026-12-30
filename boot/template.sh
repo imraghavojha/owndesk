@@ -38,13 +38,24 @@ done
 test -r "$SUPERMIN_KERNEL"
 start=$(tick)
 builder=()
-if [[ $EXPERIMENT == packed ]]; then
+if [[ $EXPERIMENT == packed || $EXPERIMENT == factory ]]; then
     # Change only this subprocess's group, leaving the account unchanged.
     builder=(sudo runuser -u "$USER" -g kvm -- env "LIBGUESTFS_BACKEND=direct"
         "LIBGUESTFS_BACKEND_SETTINGS=force_kvm" "SUPERMIN_KERNEL=$SUPERMIN_KERNEL"
         "SUPERMIN_KERNEL_VERSION=$SUPERMIN_KERNEL_VERSION" "SUPERMIN_MODULES=$SUPERMIN_MODULES")
     "${builder[@]}" id
     "${builder[@]}" test -w /dev/kvm
+fi
+if [[ $EXPERIMENT == factory ]]; then
+    install -m 755 "$repo/boot/ubuntu.sh" "$repo/focused/tools/ubuntu.sh"
+    "${builder[@]}" "$repo/focused/tools/ubuntu.sh" --prepare "$1" built
+    test ! -w built/base.qcow2
+    mv built/base.qcow2 ready.img
+    qemu-img check ready.img
+    sha256sum "$stock" ready.img > roots
+    printf '{"download_and_build_ms":%d,"stock_bytes":%s,"ready_bytes":%s}\n' \
+        "$(( $(tick) - start ))" "$(size "$stock")" "$(size ready.img)" > "$reports/template.jsonl"
+    return
 fi
 qemu-img create -q -f qcow2 -F qcow2 -b "$dir/$stock" stage.qcow2
 # The appliance only touches the disposable copy. The source is read-only.

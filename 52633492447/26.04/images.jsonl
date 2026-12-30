@@ -1,0 +1,4 @@
+{"format":"plain","disk_bytes":10267258880,"base_bytes":10233974784,"create_ms":45189}
+{"format":"zstd","disk_bytes":10267258880,"base_bytes":4683296768,"create_ms":60260}
+{"training_reads": 18987, "training_bytes": 852021248, "active_bytes": 953417728, "writes": 1513}
+{"format":"mixed","base_bytes":5216366592,"create_ms":113555,"training_ms":204179}

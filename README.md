@@ -20,6 +20,8 @@ The [source map](boot/source.md) explains which settings are inherited from the 
 
 ## Starting a coding VM
 
+[Reusable workers](boot/templates.md) measure OS and project storage, fresh identities and verified edits on both Ubuntu releases.
+
 [The two-tool profile](boot/README.md#sandboxed-client-on-the-two-tool-profile) passed 2,688 sandboxed tool calls on fresh Ubuntu Minimal guests. Both shell profiles had similar elapsed time on each guest.
 
 [Fresh Ubuntu guests](boot/README.md) verified the coding tools and ran a real C build over SSH. The comparison with the published T3 OS package list uses the same cloud image. It separates the benefits of shipping fewer tools from build speed.

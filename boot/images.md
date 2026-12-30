@@ -24,6 +24,21 @@ All four workers saw the same 1,188-package count, 63 available commands and Pyt
 
 Two runs per format on a single AMD worker do not establish a throughput win. The cold penalty is visible for Claude and Node as well. The stock disk performed similarly in the longer checkouts and tool runs.
 
+## Leave commonly read data uncompressed
+
+[Six additional boots](https://github.com/imraghavojha/owndesk/actions/runs/52633492447) used a separate training boot to identify frequently read blocks on the full installation. [The converter](mixed.py) saved 953 MB of active ranges at 64 KiB granularity from 18,987 reads, compressed the rest and restored those ranges without compression. The converter and [driver](snapshot.sh) verify the logical disk before use. The training trace and disks remain private.
+
+| [Format](../52633492447/26.04/images.jsonl) | Shared GB | Cold Codex ms | Warm Codex ms | 960 operations s | Four checkouts s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Plain 1](../52633492447/26.04/plain-1) | 10.234 | 49.3 | 9.5 | 53.85 | 12.42 |
+| [Mixed 2](../52633492447/26.04/mixed-2) | 5.216 | 48.7 | 9.6 | 53.77 | 12.83 |
+| [Zstd 3](../52633492447/26.04/zstd-3) | 4.683 | 84.1 | 9.7 | 54.01 | 12.93 |
+| [Zstd 4](../52633492447/26.04/zstd-4) | 4.683 | 86.3 | 9.6 | 54.27 | 12.37 |
+| [Mixed 5](../52633492447/26.04/mixed-5) | 5.216 | 48.9 | 9.5 | 53.71 | 12.14 |
+| [Plain 6](../52633492447/26.04/plain-6) | 10.234 | 50.2 | 9.1 | 53.61 | 12.62 |
+
+All 3,600 Codex calls and 180 individual checkouts passed with 1,188 packages and 63 commands available. These launch measurements are for programs exercised by the training run. The mixed image saved 49% of base storage while keeping the measured launch times close to plain. It cost 204 seconds to train and 114 seconds to convert after making the plain image. This would need repeating as the image changes. **Leave the converter out of the standard build.**
+
 ## Use a clean template
 
 This is a storage experiment. The initialized test disk contains a machine identity, SSH keys and account state. It is unsuitable for deployment or for sharing between users. Only aggregate reports were exported. For a worker fleet, start with a verified image prepared before machine initialization. Give every instance its own credentials, identity and private writes.
