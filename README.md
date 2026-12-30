@@ -62,7 +62,15 @@ The archive contains the four executables, the license and the [shell instructio
 
 Start with a fresh Ubuntu 24.04 or 26.04 cloud image. [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) used less disk in [matched boot tests](https://github.com/imraghavojha/owndesk/actions/runs/52580375531) and can take longer to provision. Run `tools/cloud-init.sh > owndesk.yaml` on your workstation. You can also use `owndesk-headless.yaml` from the CI artifact after checking its SHA-256 sum. Review the file and supply it as cloud-init user data when you create the VM. Set up SSH access through your provider as usual.
 
-For local Linux/KVM, [start a worker](docs/agents.md#give-each-agent-a-linux-vm) with `tools/worker.sh /path/to/ubuntu-minimal.img ../worker 2222` and run `../worker/start`. Each VM gets its own system and SSH keys. A shared read-only project disk lets workers reuse prepared builds at the original path, including virtual environments. For repeated launches you can also [prepare the packages once](docs/agents.md#prepare-a-base-for-repeated-vm-launches).
+On Linux with KVM, [check the host requirements](docs/agents.md#give-each-agent-a-linux-vm), then run
+
+```sh
+tools/ubuntu.sh 26.04 ../ubuntu
+tools/worker.sh ../ubuntu/base.qcow2 ../worker 2222
+../worker/start
+```
+
+Each VM gets its own system and SSH keys. A shared read-only project disk lets workers reuse prepared builds at the original path, including virtual environments. For repeated launches you can also [prepare the packages once](docs/agents.md#prepare-a-base-for-repeated-vm-launches).
 
 First boot installs the tools in `/usr/local/bin`, plus Git, C/C++ build tools, ripgrep, SQLite and Python with virtual environments, Requests, Beautiful Soup and Pillow. It needs access to the Ubuntu package mirrors. Install your agent client and project-specific runtimes as the login user. The profile targets a dedicated development VM. It starts no OwnDesk service. The [T3 OS installer option](docs/agents.md#build-on-the-full-t3-os-installer) is available separately.
 

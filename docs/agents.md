@@ -135,12 +135,15 @@ The logs command prints the last 4 KiB. Start prints the full log path. When fin
 
 Use this when a sandboxed client needs a project at a fixed path or its own OS. Projects live on a separate disk at `/work`. A new VM can start with the same Python virtualenv, compiled files and Git checkout. Its system disk, user home and SSH keys are fresh.
 
-Use an x86-64 Linux host with KVM access, QEMU, `qemu-img`, `genisoimage`, OpenSSH and `mkfs.ext4`. On Ubuntu the packages include `qemu-system-x86 qemu-utils genisoimage openssh-client e2fsprogs`. Run the launcher as your normal user. Choose a verified, never-booted [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) 24.04 or 26.04 amd64 qcow2 image or a [prepared base](#prepare-a-base-for-repeated-vm-launches). Keep it read-only at a fixed path. The guest needs access to Ubuntu mirrors.
+Use an x86-64 Linux host with KVM access, QEMU, `qemu-img`, `genisoimage`, OpenSSH and `mkfs.ext4`. On Ubuntu the packages include `qemu-system-x86 qemu-utils genisoimage openssh-client e2fsprogs curl gpgv ubuntu-keyring`. Run as your normal user. Both host and guest need access to Ubuntu mirrors.
 
-From the OwnDesk checkout, create a new directory with a free loopback port and start the machine in the foreground.
+From the OwnDesk checkout, download [Ubuntu Minimal](https://cloud-images.ubuntu.com/minimal/releases/) 24.04 or 26.04 amd64. The first command checks the Ubuntu signature and image digest. Run it once. You can substitute a verified, never-booted qcow2 image or [prepare the packages once](#prepare-a-base-for-repeated-vm-launches). Keep the image read-only at a fixed path.
+
+Create a worker on a free loopback port and start it in the foreground.
 
 ```bash
-ubuntu=/absolute/path/to/ubuntu-minimal.img
+tools/ubuntu.sh 26.04 ../ubuntu
+ubuntu=../ubuntu/base.qcow2
 tools/worker.sh "$ubuntu" ../seed 2222
 ../seed/start
 ```
@@ -179,32 +182,15 @@ Restart the same worker with its `start` script to keep its edits. Each defaults
 
 ## Prepare a base for repeated VM launches
 
-On a Linux builder with QEMU and libguestfs, you can install the common packages once. Each new VM gets a private writable overlay and runs the normal cloud-init profile. This trades a larger base and a one-time build for smaller worker disks and a shorter first boot.
-
-Start with a verified, **never booted** Ubuntu Minimal 24.04 or 26.04 amd64 qcow2 image. Set `ubuntu` to its absolute path. Check that `libguestfs-test-tool` works for the builder account and that the appliance can reach the Ubuntu mirrors. Run this in Bash from the OwnDesk checkout.
-
-```bash
-ubuntu=/path/to/ubuntu-minimal.img
-work="$HOME/owndesk-images"
-mkdir -m 700 "$work" &&
-  tools/cloud-init.sh > "$work/owndesk.yaml" &&
-  tools/cloud-init.sh --preinstall > "$work/preinstall.sh" &&
-  cd "$work" &&
-  qemu-img create -f qcow2 -F qcow2 -b "$ubuntu" stage.qcow2 &&
-  virt-customize --format qcow2 -a stage.qcow2 --run preinstall.sh --truncate /etc/machine-id --no-logfile &&
-  virt-sparsify --in-place --format qcow2 stage.qcow2 &&
-  qemu-img convert -f qcow2 -O qcow2 -c -o compression_type=zstd stage.qcow2 base.qcow2 &&
-  qemu-img compare -f qcow2 -F qcow2 stage.qcow2 base.qcow2 &&
-  chmod 400 base.qcow2
-```
-
-After a successful build, keep `base.qcow2` read-only and discard the temporary stage. For each worker, choose a new disk name and create an overlay.
+When starting many workers, install the coding packages once. Use a Linux builder with the [worker prerequisites](#give-each-agent-a-linux-vm), `virt-customize` and `virt-sparsify` from `guestfs-tools`. Check that `libguestfs-test-tool` works as the builder user and that the appliance can reach the Ubuntu mirrors. Run from the OwnDesk checkout with a new directory.
 
 ```sh
-qemu-img create -f qcow2 -F qcow2 -b "$PWD/base.qcow2" worker-1.qcow2 15G
+tools/ubuntu.sh --prepare 26.04 ../prepared
+tools/worker.sh ../prepared/base.qcow2 ../agent 2222
+../agent/start
 ```
 
-Boot the overlay with its own instance ID and SSH key. Supply `owndesk.yaml` as cloud-init user data. Keep the base in place while any worker depends on it. Each worker still needs mirror access. Build replacement bases from fresh Ubuntu images to pick up system updates.
+The builder installs packages in an unbooted overlay. It resets the machine ID, sparsifies the filesystem, compresses the disk, then compares it with the uncompressed overlay. Each VM still checks for package updates on first boot. A prepared image takes longer to build and has a larger shared base. The [worker disks are smaller](https://github.com/imraghavojha/owndesk/blob/4ad185d48831accdb8df2d5897ef0f5ff1c989e6/boot/templates.md). When updating the base, use a new directory and leave the old base in place until all its workers are retired.
 
 ## Build on the full T3 OS installer
 
