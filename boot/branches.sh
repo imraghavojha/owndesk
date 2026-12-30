@@ -7,7 +7,7 @@ cd workstation
 # Disks have no data or partitions. Give each a stable serial for the guest.
 for disk in ext4 xfs btrfs; do
     qemu-img create -q -f qcow2 "$disk.img" 9G
-    sed -i "/^exec qemu-system-x86_64 /a\\    -drive file=$disk.img,if=none,format=qcow2,id=$disk,discard=unmap -device virtio-blk-pci,drive=$disk,serial=branch-$disk \\\\" start
+    sed -i "/^    -device virtio-rng-pci /i\\    -drive file=$disk.img,if=none,format=qcow2,id=$disk,discard=unmap -device virtio-blk-pci,drive=$disk,serial=branch-$disk \\\\" start
 done
 bash -n start
 sudo setfacl -m "u:$USER:rw" /dev/kvm
@@ -17,7 +17,10 @@ run() { ssh -F ssh.conf -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=4 w
 limit=$((SECONDS + 180))
 until run true 2>/dev/null; do
     kill -0 "$pid"
-    (( SECONDS < limit )) || exit 1
+    if (( SECONDS >= limit )); then
+        grep -aiE "failed|error|panic|mounting|booting" boot.log | tail -18 >&2 || :
+        exit 1
+    fi
     sleep 1
 done
 run 'cloud-init status --wait && test -w /work'
