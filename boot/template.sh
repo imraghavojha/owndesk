@@ -40,7 +40,7 @@ start=$(tick)
 builder=()
 if [[ $EXPERIMENT == packed ]]; then
     # Change only this subprocess's group, leaving the account unchanged.
-    builder=(sudo -H -u "$USER" -g kvm env "LIBGUESTFS_BACKEND=direct"
+    builder=(sudo runuser -u "$USER" -g kvm -- env "LIBGUESTFS_BACKEND=direct"
         "LIBGUESTFS_BACKEND_SETTINGS=force_kvm" "SUPERMIN_KERNEL=$SUPERMIN_KERNEL"
         "SUPERMIN_KERNEL_VERSION=$SUPERMIN_KERNEL_VERSION" "SUPERMIN_MODULES=$SUPERMIN_MODULES")
     "${builder[@]}" id
