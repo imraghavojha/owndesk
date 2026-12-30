@@ -1,0 +1,25 @@
+--- a/bin/agent-check
++++ b/bin/agent-check
+@@ -90,14 +90,16 @@
+     exec 3< "$work/change"
+     (
+         cd "$work/review"
+-        if (( ${#scope[@]} )); then
+-            git read-tree --empty
+-            git sparse-checkout set --cone -- "${scope[@]}"
+-        fi
+-        git checkout -qf --detach "$base"
+-        git apply --index ../change
++        git read-tree "$base"
++        git apply --cached ../change
+         rm ../change
+         [[ $(git write-tree) == "$tree" ]] || { echo "Applied tree differs from the staged tree."; exit 1; }
++        git update-ref --no-deref HEAD "$base"
++        rm .git/index
++        if (( ${#scope[@]} )); then
++            git sparse-checkout set --cone --sparse-index -- "${scope[@]}"
++        fi
++        git read-tree -mu "$tree"
+         "$runner" "$@" 3<&-
+     ) >&2
+     cat <&3

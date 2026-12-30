@@ -66,6 +66,10 @@ if [[ ${EXPERIMENT:-} == workersvm || ${EXPERIMENT:-} == packed ]]; then
     source "$repo/boot/workers.sh"
     exit
 fi
+if [[ ${EXPERIMENT:-} == stages ]]; then
+    source "$repo/boot/stages.sh"
+    exit
+fi
 if [[ ${EXPERIMENT:-} == links || ${EXPERIMENT:-} == sshvm ]]; then
     source "$repo/boot/links.sh"
     exit

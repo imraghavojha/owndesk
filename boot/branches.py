@@ -13,7 +13,8 @@ source = Path.home() / "code"
 module = ".github/scripts/stage-preview-bundle.py"
 suite = ".github/scripts/stage-preview-bundle.test.py"
 scope = ".github/scripts"
-verify_export = "handoff" in sys.argv[1:] or "duel" in sys.argv[1:]
+stages = "stages" in sys.argv[1:]
+verify_export = stages or "handoff" in sys.argv[1:] or "duel" in sys.argv[1:]
 
 # An error message should identify which required files are missing. Exercise the
 # real upstream unit suite plus a new assertion, with a different label per worker.
@@ -69,7 +70,10 @@ def batch(root, seed, mode, count, trial):
         tree = state / "repo"
         state.mkdir(mode=0o700)
         begin = clock()
-        if mode in ("worktree", "full", "gitfull"):
+        if stages and mode != "gitcone":
+            dirs = [scope] if mode in ("current", "review") else [scope, ".agents", ".codex"]
+            run(seed, "owndesk", "--worktree", tree, *dirs)
+        elif mode in ("worktree", "full", "gitfull"):
             git(seed, "worktree", "add", "--quiet", "--detach", tree, "HEAD")
         elif mode in ("targeted", "limited", "gitcone"):
             git(seed, "worktree", "add", "--quiet", "--no-checkout", "--detach", tree, "HEAD")
@@ -95,8 +99,9 @@ def batch(root, seed, mode, count, trial):
         label = "worker-" + str(i)
         scratch = state / "scratch"
         scratch.mkdir()
+        test_mode = "targeted" if stages and mode != "gitcone" else mode
         answer = run(tree, "codex", "sandbox", "-c", 'sandbox_mode="workspace-write"',
-                     "--", "bash", "-c", edit, "--", module, suite, label, mode if verify_export else "local",
+                     "--", "bash", "-c", edit, "--", module, suite, label, test_mode if verify_export else "local",
                      scope, env=dict(os.environ, TMPDIR=str(scratch)))
         if verify_export:
             assert answer == ""
@@ -126,7 +131,7 @@ def batch(root, seed, mode, count, trial):
 
     def clean(result):
         tree = result[0]
-        if mode in ("worktree", "full", "limited", "targeted", "gitfull", "gitcone"):
+        if stages or mode in ("worktree", "full", "limited", "targeted", "gitfull", "gitcone"):
             git(seed, "worktree", "remove", "--force", tree)
         if mode == "snapshot":
             run(seed, "btrfs", "subvolume", "delete", tree)
@@ -147,7 +152,11 @@ def batch(root, seed, mode, count, trial):
         list(pool.map(verify, group))
         assert git(seed, "status", "--porcelain") == ""
         start_clean = clock()
-        list(pool.map(clean, group))
+        if stages:
+            for result in group:
+                clean(result)
+        else:
+            list(pool.map(clean, group))
         for i in range(count):
             shutil.rmtree(root / ("agent-" + str(i)))
         if mode == "snapshot":
@@ -159,6 +168,18 @@ def batch(root, seed, mode, count, trial):
                               trees=[r[1] for r in group])), flush=True)
 
 def main():
+    if stages:
+        assert len(git(source, "ls-files").splitlines()) == 41725
+        root = source.parent / "checkouts"
+        root.mkdir()
+        modes = ["gitcone", "current", "context", "editor", "review", "both"]
+        path = os.environ["PATH"]
+        for trial in range(4):
+            for n in ([1, 4] if trial % 2 == 0 else [4, 1]):
+                for mode in (modes if trial in (0, 3) else reversed(modes)):
+                    os.environ["PATH"] = str(Path.home() / "choices" / mode) + ":" + path
+                    batch(root, source, mode, n, trial)
+        return
     if "duel" in sys.argv[1:]:
         import tempfile
         assert len(git(source, "ls-files").splitlines()) == 41725

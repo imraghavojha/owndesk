@@ -1,0 +1,40 @@
+# From a checkout to a verified change
+
+## Scope for a known task
+
+The [verification run](https://github.com/imraghavojha/owndesk/actions/runs/52655689583) completed 180 sandboxed edits on [Ubuntu 24.04](../52655689583/24.04/minimal/branches.jsonl) and [Ubuntu 26.04](../52655689583/26.04/minimal/branches.jsonl). Each VM had four vCPUs, 6 GiB of memory and three independent data volumes. A local shallow Git repository already contained [41,725 tracked paths](https://github.com/pingdotgg/t3code/tree/5a750d1a8cbf7911424c0d3515eadaba4a784d44). The task changed the diagnostic for a missing entry point in the preview bundle script. Each worker had a different label. The [driver](https://github.com/imraghavojha/owndesk/blob/914a179172531a673b5f6556eadd3cfeddb6ed17/boot/branches.py) first changed a test and required that exact failure. After editing the implementation, the worker exported two files with `agent-check --files`. The tests ran in a clean checkout inside the Codex workspace-write sandbox.
+
+| Workers | Editing checkout | Test checkout | Until verified, s | Cleanup, s | Remaining disk, MB |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 1 | Full | Full | 10.476 | 1.180 | 625.1 |
+| 1 | Sparse | Full | 4.954 | 0.058 | 7.5 |
+| 1 | Sparse | Sparse | 0.730 | 0.046 | 7.5 |
+| 4 | Full | Full | 34.871 | 4.907 | 2,500.4 |
+| 4 | Sparse | Full | 17.520 | 0.180 | 30.0 |
+| 4 | Sparse | Sparse | 1.122 | 0.172 | 30.0 |
+
+Each cell is the median of 12 observations, two orders on ext4, XFS and Btrfs on each guest. The time column ends after all workers have checked their patches against a staged Git diff. Outside the clock, the harness also applied each patch against the base in a separate index and verified its full Git tree. The tree lists were identical across modes for each worker count. Disk is the change in filesystem usage after sync, with temporary review checkouts already gone. It excludes peak temporary space and the initial repository. Cleanup includes removing worker directories and waiting for the filesystem.
+
+For four workers, reducing only the editing checkout cut elapsed time by 45–55% on the three filesystems. The second reduction is specific to tests with a known dependency boundary. These trials ran the same explicit upstream test file in all modes. A sparse checkout can silently skip other test files or mask dependencies. Start with a full checkout if you do not know what a job needs. These measurements exclude model time, OS setup, network fetches and package installation.
+
+This run used Git commands directly for workspace creation and enabled worktree configuration before timing. The [launcher](https://github.com/imraghavojha/owndesk/commit/9841b1fa01b68b6e7d3867819ffc9cbebda1649c) added later coordinates concurrent starts from an unprepared repository. It holds a lock only while registering a worktree and setting sparse configuration. The [matched comparison](duel.md) includes ordinary Git on T3 OS.
+
+## Alternatives with different tradeoffs
+
+An [earlier run](https://github.com/imraghavojha/owndesk/actions/runs/52650588772) exercised 220 sandboxed edits across [24.04](../52650588772/24.04/minimal/branches.jsonl) and [26.04](../52650588772/26.04/minimal/branches.jsonl). It ran the suite directly in the working checkout. The harness staged and checked the patch separately. The extra clean check in the table above changes the workload, so compare methods within each run.
+
+| Four workers | Volume | Until checked, s | Cleanup, s | Remaining disk, MB |
+| --- | --- | ---: | ---: | ---: |
+| Linked worktrees | ext4 | 11.945 | 2.147 | 2,500 |
+| Ordinary copies | ext4 | 37.856 | 6.377 | 3,135 |
+| FUSE overlay | ext4 | 6.057 | 0.344 | 23 |
+| Sparse local clones | ext4 | 10.134 | 0.177 | 665 |
+| Linked worktrees | XFS | 17.738 | 9.008 | 2,515 |
+| Reflink copies | XFS | 42.425 | 9.827 | 138 |
+| Snapshots | Btrfs | 2.268 | 14.770 | 24 |
+
+Each cell uses four batches. For Btrfs snapshots, cleanup includes an explicit wait for deleted subvolumes to finish reclaiming space. This matters for sustained throughput, even when a user can start the next task first. The local sparse clone borrowed from a shallow repository, which can cause Git to copy objects. It used more space than the sparse linked worktrees. No additional filesystem or desktop service is required for the linked workflow.
+
+## Reproduce
+
+Use the [pinned verification workflow](https://github.com/imraghavojha/owndesk/blob/914a179172531a673b5f6556eadd3cfeddb6ed17/.github/workflows/ci.yml) on disposable runners with `handoff`, or the [earlier version](https://github.com/imraghavojha/owndesk/blob/2bb52b33ecfc43c91701d7cbc152358ea7164cff/.github/workflows/ci.yml) with `branches`. Group rows by `n` and `mode` and take medians of `total_s`, `cleanup_s` and `disk`. The two sparse paths in the first table are `limited` and `targeted`.

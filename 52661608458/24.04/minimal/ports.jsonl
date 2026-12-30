@@ -1,0 +1,16 @@
+{"mode": "serial", "ok": 4, "seconds": 0.2323}
+{"mode": "private", "ok": 4, "seconds": 0.0902}
+{"mode": "distinct", "ok": 4, "seconds": 0.0846}
+{"mode": "compete", "ok": 1, "seconds": 0.1517}
+{"mode": "private", "ok": 4, "seconds": 0.0908}
+{"mode": "distinct", "ok": 4, "seconds": 0.0863}
+{"mode": "compete", "ok": 1, "seconds": 0.1496}
+{"mode": "serial", "ok": 4, "seconds": 0.2347}
+{"mode": "distinct", "ok": 4, "seconds": 0.0842}
+{"mode": "compete", "ok": 1, "seconds": 0.1486}
+{"mode": "serial", "ok": 4, "seconds": 0.2401}
+{"mode": "private", "ok": 4, "seconds": 0.0919}
+{"mode": "compete", "ok": 1, "seconds": 0.152}
+{"mode": "serial", "ok": 4, "seconds": 0.2366}
+{"mode": "private", "ok": 4, "seconds": 0.0944}
+{"mode": "distinct", "ok": 4, "seconds": 0.0863}
