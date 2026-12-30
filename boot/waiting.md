@@ -34,3 +34,11 @@ All 240 observations matched the expected return codes and retained exit statuse
 The group call won all 24 comparisons against the parallel shell. It saves shell and systemctl launches. The median cost of collecting a single job rose by 0.15–0.21 ms. Execution of the underlying jobs, agent decisions and transport are outside this timer.
 
 The [pinned workflow](https://github.com/imraghavojha/owndesk/blob/360fa08bf0022d5f4b27d411b9b655d0d546bad9/.github/workflows/ci.yml) takes `team`. It applies [the change](team.patch) to the previous installation in a separate directory, tests it, then compares it to the unchanged installed tool.
+
+## Jobs across a disconnect
+
+[Private workers](https://github.com/imraghavojha/owndesk/commit/1b875716e19a6e9ed6373f38653355dbc3c5e071) enable user lingering for the Ubuntu account during first boot. This lets a build continue without an open SSH connection. It also keeps that account’s systemd user manager running. The generic cloud profile leaves the choice to the operator.
+
+[Run 52665873429](https://github.com/imraghavojha/owndesk/actions/runs/52665873429) booted four new Ubuntu Minimal guests. For each release a control used the previous profile and a second worker enabled lingering. The [driver](linger.sh) closed the SSH master, waited 32 seconds, then connected again. In each control the jobs had disappeared. Both updated workers kept their [jobs](jobs.sh) and logs. One job passed three zlib tests and a compression round trip. The other deliberately exited with code 7. Group status returned 1 with the correct individual outcomes. Cleanup passed on all four.
+
+Use the [pinned workflow](https://github.com/imraghavojha/owndesk/blob/f1e46c8682b8ba97f0e8e5a1cdc5e2796e027b78/.github/workflows/ci.yml) with `linger`. Compare the results for [Ubuntu 24.04](../52665873429/24.04/minimal/linger.txt) and [26.04](../52665873429/26.04/minimal/linger.txt). A reboot still ends these transient jobs.

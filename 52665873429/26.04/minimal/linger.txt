@@ -1,0 +1,16 @@
+stock Linger=no
+disconnected_s 32
+missing_rejected stock
+cleaned stock
+configured Linger=yes
+disconnected_s 32
+Id=owndesk-job-configured-build.service
+SubState=exited
+Result=success
+ExecMainStatus=0
+Id=owndesk-job-configured-fail.service
+SubState=failed
+Result=exit-code
+ExecMainStatus=7
+jobs_verified configured
+cleaned configured

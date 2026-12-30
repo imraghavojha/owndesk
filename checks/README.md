@@ -32,3 +32,25 @@ while read -r arm mask; do
   systemd-run --user --scope --quiet -- python3 -B "$checks/checks.py" "$arm" "$mask" </dev/null || exit 1
 done
 ```
+
+## Check independent contributions together
+
+[Replay eight upstream changes](integration.sh) to the T3 OS doctor, update command and desktop client, all starting at [the same commit](https://github.com/pingdotgg/t3os/commit/6d44d36a1740f80d694da95fbcb7c09fc533113d). Four workers commit, four only stage. The receiver has unrelated local edits and a staged file. The timer starts with the edits ready. It includes exporting the eight patches, checking the combined diff and running the three affected test modules on that combination.
+
+| Handoff from the eight workers | First pair, s | Second pair, s |
+| --- | ---: | ---: |
+| Each worker also verifies a clean patch and reruns its module | 31.349 | 25.742 |
+| Workers export directly, receiver verifies once | 5.693 | 7.106 |
+
+The [raw observations](integration.jsonl) are in execution order. Both orders used two check slots on a shared two-core Linux laptop with Git 2.43.0, Bash 5 and Python 3.12.3. The 91 final tests passed. Each output matched the [upstream diff](https://github.com/pingdotgg/t3os/compare/6d44d36a1740f80d694da95fbcb7c09fc533113d...c868558d1020a46bc60aa2462bd372739df70f60) byte for byte, all 17,374 bytes. The receiver's own work stayed in place. Applying the final patch in an independent clone produced tree `394633f2acc1e54453952bfebc652b8fd37c4581`. Use the two pairs to estimate duplicate check costs on this workload. They exclude authoring, iteration, model time and the independent application check. Keep individual verification when patches must stand alone.
+
+[An interaction test](interaction.sh) shows why the combined test still matters. Three local edits to [json.lua](https://github.com/rxi/json.lua/tree/dbf4b2dd2eb7c23be2773c89eb059dadd6436f94) add a null value, a fast path for empty tables and exact integer output. In the Codex CLI 0.180.0 workspace-write sandbox each change passed the 14 existing tests plus its own new test. Git accepted all three together, but the fast path encoded the null value as an empty array. The combined check reported `[[]]` instead of `[null]` and emitted no patch. After excluding the null value from the fast path, the 1,582-byte patch applied in a fresh clone and passed all 17 tests. The deliberately interacting changes test failure handling. Their frequency in production is unknown.
+
+Run from a checkout of this evidence revision with [the tested tools](https://github.com/imraghavojha/owndesk/tree/1b875716e19a6e9ed6373f38653355dbc3c5e071) on Linux. Use a complete T3 OS clone. The second case also needs Lua 5.4 and Codex CLI with its Linux sandbox.
+
+```sh
+bash checks/integration.sh /path/to/owndesk/bin /path/to/t3os 2
+git clone https://github.com/rxi/json.lua
+git -C json.lua checkout --detach dbf4b2dd2eb7c23be2773c89eb059dadd6436f94
+bash checks/interaction.sh /path/to/owndesk/bin json.lua
+```
