@@ -29,6 +29,21 @@ echo prepared > cache/deps
 if [[ ${1:-} == --copy ]]; then
     # A fresh repo has no shared worktree settings yet.
     desk_bin=${desk[0]}
+    # The snapshot starts at the owner's current files, even for unstaged edits.
+    echo private > src/local
+    "$desk_bin" --snapshot "../task files" generated src
+    (
+        cd "../task files"
+        [[ $(git ls-files) == $'generated\nsrc/item' && -z $(git status --porcelain) ]]
+        [[ $(cat generated) == built && ! -e src/local && ! -e colour && -z $(git remote) ]]
+        echo fix >> generated
+        "${desk_bin%/*}/agent-check" --files generated -- 'grep -qx fix generated' > ../task.patch
+    )
+    git apply --check ../task.patch
+    [[ $(cat generated) == built && $(git rev-parse HEAD) == "$original" ]]
+    git diff --quiet --cached
+    if "$desk_bin" --snapshot ../task2 src missing; then exit 1; fi
+    [[ ! -e ../task2 ]]
     "$desk_bin" --worktree "../one job" src tests &
     first=$!
     "$desk_bin" --worktree ../two docs
