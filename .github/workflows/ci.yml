@@ -45,7 +45,7 @@ jobs:
         run: |
           sed '/^# Private desktop/,$d' AGENTS.md > shell.md
           git archive --format=tar.gz --prefix=owndesk/ --add-file=shell.md -o owndesk-headless.tar.gz HEAD -- \
-            LICENSE bin/agent-capacity bin/agent-check bin/owndesk bin/owndesk-job
+            LICENSE SKILL.md bin/agent-capacity bin/agent-check bin/owndesk bin/owndesk-job
           sha256sum owndesk-headless.tar.gz > owndesk-headless.tar.gz.sha256
           tools/cloud-init.sh > owndesk-headless.yaml
           cloud-init schema -c owndesk-headless.yaml

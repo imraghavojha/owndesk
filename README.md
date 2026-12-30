@@ -76,16 +76,28 @@ For repeated Python analysis, the [experimental workspace server in this checkou
 
 ## Use the tools from another project
 
-From this checkout, run `export PATH="$PWD/bin:$PATH"` before starting the agent. Or download the `owndesk-headless` artifact from a successful [CI run](https://github.com/imraghavojha/owndesk/actions/workflows/ci.yml). Unzip it in an empty directory and run
+From this checkout, run `export PATH="$PWD/bin:$PATH"` before starting the agent. Or download the `owndesk-headless` artifact from a successful [CI run](https://github.com/imraghavojha/owndesk/actions/workflows/ci.yml). Unzip it in an empty directory where you want to keep the tools and run
 
 ```sh
 sha256sum -c owndesk-headless.tar.gz.sha256
 tar -xzf owndesk-headless.tar.gz
+```
+
+For Codex, you can use the archive as a [skill](SKILL.md) without changing your path or project instructions. From the same directory, run
+
+```sh
+mkdir -p "$HOME/.agents/skills"
+ln -sT "$PWD/owndesk" "$HOME/.agents/skills/verify-git-patch"
+```
+
+In your project, ask Codex to `Use $verify-git-patch to test my changes on a clean checkout and save the patch.`
+
+To use the tools directly or with other clients, run these commands after extraction. The archive includes [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`.
+
+```sh
 export PATH="$PWD/owndesk/bin:$PATH"
 agent-capacity
 ```
-
-The archive contains `agent-capacity`, `agent-check`, `owndesk`, `owndesk-job`, the license and the [shell instructions](AGENTS.md#shell-and-code) in `owndesk/shell.md`. Copy the instructions into your project’s agent notes to make the tools discoverable.
 
 ## Start a coding VM
 
