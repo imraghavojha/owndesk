@@ -7,7 +7,6 @@ sudo apt-get update -qq
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
     guestfs-tools isc-dhcp-client passt- qemu-system-x86 qemu-utils genisoimage ubuntu-keyring seabios
 mkdir reports runner
-git -C focused apply ../boot/client.patch
 cp benchmark/bench/agents/{replay,workloads}.py runner/
 sed 's/assert not (Path.home()\/"\.codex").exists()/assert (Path.home()\/".codex"\/"AGENTS.md").is_file()/' \
     boot/worker_client.py > runner/worker_client.py
@@ -46,6 +45,7 @@ check_worker() (
     start=$(tick)
     "$repo/focused/tools/worker.sh" "$image" "$name" "$2"
     cd "$name"
+    if [[ $name != ordinary ]]; then
     sed -i 's/user,id=net,hostfwd=/user,id=net,restrict=on,hostfwd=/' start
     grep -q restrict=on start
     cat > network-config <<'NET'
@@ -57,6 +57,7 @@ ethernets:
     optional: true
 NET
     genisoimage -quiet -output seed.iso -volid cidata -joliet -rock user-data meta-data network-config
+    fi
     run() { ssh -F ssh.conf -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=4 worker "$@"; }
     "${as_worker[@]}" ./start &
     pid=$!
@@ -67,26 +68,41 @@ NET
         if (( SECONDS > limit )); then tail -20 boot.log; exit 1; fi
         sleep 1
     done
+    login=$(tick)
     timeout 120 ssh -F ssh.conf worker 'cloud-init status --wait'
-    run 'bash -seu' <<'SH'
+    cloud=$(tick)
+    run "bash -seu -- $name" <<'TRACE' | tee -a "$repo/reports/host.txt"
+echo "$1"
+systemd-analyze time | head -1
+systemd-analyze blame | head -8 | grep -E ' [a-z0-9-]+[.](service|target|socket|mount)$' || true
+sudo cloud-init analyze blame | grep -E '^[0-9][0-9.]*s \(' | head -8 || true
+for service in cloud-final systemd-networkd-wait-online ssh; do
+    printf '%s ' "$service"
+    systemctl show -p ActiveEnterTimestampMonotonic --value "$service"
+done
+TRACE
+    run "bash -seu -- $name" <<'SH'
 test ! -e .codex/auth.json
 test -L .codex/AGENTS.md
 cmp .codex/AGENTS.md /usr/local/share/owndesk/shell.md
 codex --version | grep -Fx "codex-cli 0.180.0"
 test -d /work && test -w /work
 test ! -w /opt/codex/bin/codex
-test -z "$(ip route show default)"
+if [[ $1 != ordinary ]]; then test -z "$(ip route show default)"; fi
 SH
-    ready=$(tick)
+    ready=$cloud
     run 'cat /etc/machine-id /etc/ssh/ssh_host_ed25519_key.pub .ssh/authorized_keys' > ids
     test "$(wc -l < ids)" == 3
     grep -Fxq "$(cat key.pub)" ids
     tar -C "$repo" -cf - runner source | run 'tar xf - && mv source /work/source'
+    transfer=$(tick)
     run "bash -seu -- $name" <<'SH'
 cd /work/source
 ./configure > build.log
 make -sj2 all >> build.log
+echo "start client $(date +%s%3N)"
 python3 -B "$HOME/runner/worker_client.py" "$1"
+echo "stop client $(date +%s%3N)"
 agent-check --files zutil.c -- -j1 'git diff --cached --check' './configure > build.log && make -sj2 test test64 >> build.log && test "$(grep -c "test OK" build.log)" = 3' > /work/change
 git diff --binary -- zutil.c | cmp /work/change -
 test ! -e "$HOME/.codex/auth.json"
@@ -96,11 +112,11 @@ SH
     run 'cat /work/change' > received
     git -C "$repo/source" apply --check "$PWD/received"
     grep -Fq "diagnostic $name" received
-    printf '{"worker":"%s","ready_ms":%d,"finish_ms":%d,"system_bytes":%s,"calls":8}\n' \
-       "$name" "$((ready-start))" "$((finish-start))" "$(du -B1 system.qcow2 | cut -f1)" \
+    printf '{"worker":"%s","first_login_ms":%d,"transfer_ms":%d,"ready_ms":%d,"finish_ms":%d,"system_bytes":%s,"calls":8}\n' \
+       "$name" "$((login-start))" "$((transfer-ready))" "$((ready-start))" "$((finish-start))" "$(du -B1 system.qcow2 | cut -f1)" \
        | tee -a "$repo/reports/prepared.jsonl"
 )
+check_worker ordinary 22350
 check_worker first 22351
-check_worker second 22352
-for n in 1 2 3; do test "$(sed -n "${n}p" first/ids)" != "$(sed -n "${n}p" second/ids)"; done
+for n in 1 2 3; do test "$(sed -n "${n}p" ordinary/ids)" != "$(sed -n "${n}p" first/ids)"; done
 sha256sum -c original

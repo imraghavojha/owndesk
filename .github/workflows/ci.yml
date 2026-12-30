@@ -1660,7 +1660,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
-          ref: 06cfbc6d043361b35fce549a558cebc87a587e1e
+          ref: d24829d0132a6657ae9cbc26738df4f169e7acd5
           persist-credentials: false
           path: focused
       - uses: actions/checkout@v6
