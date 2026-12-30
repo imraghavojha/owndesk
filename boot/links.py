@@ -12,7 +12,15 @@ assert Path("ssh.conf").is_file() and Path("key").is_file()
 clock = time.perf_counter
 opts = ["ssh", "-F", "ssh.conf", "-oBatchMode=yes", "-oConnectTimeout=8", "-oLogLevel=ERROR"]
 shared = ["-oControlMaster=auto", "-oControlPersist=60", "-oControlPath=control"]
-direct = ["-oControlPath=none"]
+direct = ["-S", "none"]
+if os.getenv("EXPERIMENT") == "sshvm":
+    shared = []
+    config = sp.check_output([*opts, "-G", "worker"], text=True).splitlines()
+    assert "controlmaster auto" in config and "controlpersist 60" in config
+    socket_path = Path(next(x.split()[1] for x in config if x.startswith("controlpath ")))
+    assert socket_path.name.startswith("control-")
+else:
+    socket_path = Path("control")
 suite = "python3 -B -m unittest discover -s tests -p test_doctor.py"
 files = "bin/t3os-doctor tests/test_doctor.py"
 
@@ -51,7 +59,7 @@ def main():
     for trial in range(4):
         for n in ([1, 4] if trial % 2 == 0 else [4, 1]):
             for use in ([False, True] if trial in (0, 3) else [True, False]):
-                assert not Path("control").exists()
+                assert not socket_path.exists()
                 flags = shared if use else direct
                 with ThreadPoolExecutor(n) as pool:
                     begin = clock()

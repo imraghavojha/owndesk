@@ -1,0 +1,14 @@
+diff --git a/tools/worker.sh b/tools/worker.sh
+index 0fe2ffa..d381c89 100755
+--- a/tools/worker.sh
++++ b/tools/worker.sh
+@@ -44,6 +44,9 @@ Host worker
+     User ubuntu
+     IdentityFile key
+     IdentitiesOnly yes
++    ControlMaster auto
++    ControlPath control-%C
++    ControlPersist 60
+     UserKnownHostsFile known_hosts
+     StrictHostKeyChecking accept-new
+ EOF
